@@ -3,8 +3,17 @@
 import { App, Page, Navbar, Tabbar, TabbarLink } from 'konsta/react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import type { ReactNode } from 'react';
-import { IconBriefcase, IconChart, IconDumbbell, IconHome, IconReceipt } from './icons';
+import { useState, type ReactNode } from 'react';
+import { useStore } from '@/lib/store';
+import {
+  IconBriefcase,
+  IconChart,
+  IconDumbbell,
+  IconHome,
+  IconReceipt,
+  IconWarning,
+} from './icons';
+import { GlassCard } from './ui';
 
 /**
  * Navigationen.
@@ -37,8 +46,15 @@ function isActive(href: string, pathname: string): boolean {
   return href === '/' ? pathname === '/' : pathname.startsWith(href);
 }
 
-export default function Shell({ title, subtitle, right, tron, children }: ShellProps) {
+export default function Shell({ title, tron, children, ...props }: ShellProps) {
   const pathname = usePathname();
+  const { loadFailed } = useStore();
+  // Kunde inget hämtas är sidan inte tom, den är okänd. Då visas varken
+  // innehåll, "0 affärer" i underrubriken eller en knapp för att lägga till.
+  // Kontot behöver ingen data och ska gå att nå ändå.
+  const okand = loadFailed && pathname !== '/konto';
+  const subtitle = okand ? undefined : props.subtitle;
+  const right = okand ? undefined : props.right;
   const accent = tron ?? TABS.find((t) => isActive(t.href, pathname))?.tron ?? 'bla';
 
   return (
@@ -93,13 +109,18 @@ export default function Shell({ title, subtitle, right, tron, children }: ShellP
             </header>
 
             <div className="page-pad">
-              <div className="mx-auto w-full max-w-[1180px] lg:px-8">{children}</div>
+              <div className="mx-auto w-full max-w-[1180px] lg:px-8">
+                <Statusrad />
+                {okand ? null : children}
+              </div>
             </div>
 
             <Tabbar
               labels
               icons
-              className="fixed bottom-0 left-0 z-40 lg:hidden"
+              /* Under arken: Konstas Sheet ligger på z-40, och tabbaren kommer
+                 senare i DOM:en. På samma nivå täckte den arkens Spara-knapp. */
+              className="fixed bottom-0 left-0 z-30 lg:hidden"
               /* Ingen colors-override här: Konstas bgIos sätts med `!` och
                  skulle slå ut .chrome, så innehållet lyste rakt igenom. */
               bgClassName="chrome border-t-[0.5px] border-[var(--hair)]"
@@ -126,6 +147,48 @@ export default function Shell({ title, subtitle, right, tron, children }: ShellP
           </Page>
         </App>
       </div>
+    </div>
+  );
+}
+
+/** Läs- och skrivfel, på samma plats på varje skärm. */
+function Statusrad() {
+  const { error, loadFailed, clearError, reload } = useStore();
+  const [laddar, setLaddar] = useState(false);
+  if (!error && !loadFailed) return null;
+
+  return (
+    <div className="px-4 pt-3 lg:px-0" role="alert">
+      <GlassCard className="flex items-start gap-3">
+        <IconWarning className="w-5 h-5 shrink-0 text-[#ff6b4a]" />
+        <div className="min-w-0 flex-1 text-[14px] leading-relaxed">
+          {loadFailed && (
+            <p className="font-medium text-white">
+              Din data gick inte att hämta. Den är inte borta, bara oåtkomlig just nu.
+            </p>
+          )}
+          <p className="break-words text-[var(--ink-2)]">{error}</p>
+          <div className="mt-1 flex gap-5 font-medium text-[var(--accent)]">
+            <button
+              type="button"
+              className="py-1.5"
+              disabled={laddar}
+              onClick={async () => {
+                setLaddar(true);
+                await reload();
+                setLaddar(false);
+              }}
+            >
+              {laddar ? 'Hämtar…' : 'Hämta igen'}
+            </button>
+            {!loadFailed && (
+              <button type="button" className="py-1.5" onClick={clearError}>
+                Stäng
+              </button>
+            )}
+          </div>
+        </div>
+      </GlassCard>
     </div>
   );
 }

@@ -29,8 +29,14 @@ interface StoreValue {
   state: HubState;
   /** False tills första hämtningen är klar. Vyer visar skelett så länge. */
   ready: boolean;
-  /** Senaste skrivfel, på svenska. Null när allt gått bra. */
+  /** Senaste läs- eller skrivfel, på svenska. Null när allt gått bra. */
   error: string | null;
+  /**
+   * True när inget någonsin gått att hämta. Då är `state` tomt för att vi inte
+   * vet, inte för att det saknas data — vyerna får inte visas som tomma.
+   */
+  loadFailed: boolean;
+  reload: () => Promise<void>;
   clearError: () => void;
   user: User | null;
   signOut: () => Promise<void>;
@@ -42,23 +48,30 @@ interface StoreValue {
    */
   activeCompany: Company | null;
   setActiveCompany: (id: string) => void;
-  saveCompany: (company: Company) => Promise<void>;
-  removeCompany: (id: string) => Promise<void>;
+  /*
+   * Alla skrivningar svarar `true` först när databasen tagit emot raden.
+   * Vid `false` ligger skälet i `error`, och den som anropar ska behålla
+   * det användaren skrivit.
+   */
+  saveCompany: (company: Company) => Promise<boolean>;
+  removeCompany: (id: string) => Promise<boolean>;
 
-  addReceipt: (receipt: Omit<Receipt, 'id' | 'createdAt'>) => Promise<void>;
-  removeReceipt: (receipt: Receipt) => Promise<void>;
-  saveHolding: (holding: Holding) => Promise<void>;
-  removeHolding: (id: string) => Promise<void>;
+  addReceipt: (receipt: Omit<Receipt, 'id' | 'createdAt'>) => Promise<boolean>;
+  removeReceipt: (receipt: Receipt) => Promise<boolean>;
+  saveHolding: (holding: Holding) => Promise<boolean>;
+  removeHolding: (id: string) => Promise<boolean>;
   addExercise: (exercise: Omit<Exercise, 'id'>) => Promise<Exercise | null>;
-  addWorkout: (workout: Omit<Workout, 'id' | 'createdAt'>) => Promise<void>;
-  removeWorkout: (id: string) => Promise<void>;
-  saveDeal: (deal: Deal) => Promise<void>;
-  removeDeal: (id: string) => Promise<void>;
-  saveFixedCost: (cost: FixedCost) => Promise<void>;
-  removeFixedCost: (id: string) => Promise<void>;
+  addWorkout: (workout: Omit<Workout, 'id' | 'createdAt'>) => Promise<boolean>;
+  removeWorkout: (id: string) => Promise<boolean>;
+  saveDeal: (deal: Deal) => Promise<boolean>;
+  removeDeal: (id: string) => Promise<boolean>;
+  saveFixedCost: (cost: FixedCost) => Promise<boolean>;
+  removeFixedCost: (id: string) => Promise<boolean>;
   uploadImage: (blob: Blob) => Promise<string | undefined>;
   imageUrl: (path: string) => Promise<string | null>;
 }
+
+type Utfall<T> = { ok: true; value: T } | { ok: false };
 
 const StoreContext = createContext<StoreValue | null>(null);
 
@@ -66,6 +79,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<HubState>(EMPTY_STATE);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const harHamtat = useRef(false);
   const [user, setUser] = useState<User | null>(null);
   const [activeCompanyId, setActiveCompanyId] = useState<string | null>(null);
 
@@ -81,34 +96,52 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!db) return;
     try {
       setState(await repo.loadAll(db, userId));
+      harHamtat.current = true;
+      setLoadFailed(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Kunde inte hämta data.');
+      if (!harHamtat.current) setLoadFailed(true);
     }
   }, []);
+
+  const reload = useCallback(async () => {
+    const db = dbRef.current;
+    if (!db) return;
+    setError(null);
+    try {
+      const { data, error: authError } = await db.auth.getUser();
+      if (!data.user) throw new Error(authError?.message ?? 'Du är inte inloggad.');
+      setUser(data.user);
+      await refresh(data.user.id);
+    } catch (e) {
+      setError(`Kunde inte läsa inloggningen: ${e instanceof Error ? e.message : 'okänt fel'}`);
+      if (!harHamtat.current) setLoadFailed(true);
+    }
+  }, [refresh]);
 
   useEffect(() => {
     const db = dbRef.current;
     if (!db) return;
 
-    let cancelled = false;
+    // Inloggningssidan har ingen session att läsa; där är det inget fel.
+    if (window.location.pathname === '/login') setReady(true);
+    else void reload().finally(() => setReady(true));
 
-    db.auth.getUser().then(async ({ data }) => {
-      if (cancelled) return;
-      setUser(data.user);
-      if (data.user) await refresh(data.user.id);
-      setReady(true);
-    });
-
-    const { data: sub } = db.auth.onAuthStateChange((_event, session) => {
+    const { data: sub } = db.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
-      if (!session?.user) setState(EMPTY_STATE);
+      if (session?.user) return;
+      setState(EMPTY_STATE);
+      if (event === 'SIGNED_OUT') {
+        harHamtat.current = false;
+        setLoadFailed(true);
+        setError('Du är utloggad. Ladda om sidan för att logga in igen.');
+      }
     });
 
     return () => {
-      cancelled = true;
       sub.subscription.unsubscribe();
     };
-  }, [refresh]);
+  }, [reload]);
 
   useEffect(() => {
     if (state.companies.length === 0) return;
@@ -133,20 +166,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
    * känsla och en hel klass av buggar på köpet.
    */
   const write = useCallback(
-    async <T,>(fn: (db: repo.Db, userId: string) => Promise<T>): Promise<T | undefined> => {
+    async <T,>(fn: (db: repo.Db, userId: string) => Promise<T>): Promise<Utfall<T>> => {
       const db = dbRef.current;
       if (!db || !user) {
         setError('Du är inte inloggad.');
-        return undefined;
+        return { ok: false };
       }
       setError(null);
       try {
         const result = await fn(db, user.id);
         await refresh(user.id);
-        return result;
+        return { ok: true, value: result };
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Något gick fel vid sparandet.');
-        return undefined;
+        return { ok: false };
       }
     },
     [user, refresh],
@@ -157,6 +190,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       state,
       ready,
       error,
+      loadFailed,
+      reload,
       user,
       clearError: () => setError(null),
 
@@ -168,35 +203,37 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       addReceipt: async (receipt) => {
-        await write((db, uid) => repo.insertReceipt(db, uid, receipt));
+        return (await write((db, uid) => repo.insertReceipt(db, uid, receipt))).ok;
       },
 
       removeReceipt: async (receipt) => {
-        await write(async (db) => {
-          if (receipt.imageKey) await repo.deleteReceiptImage(db, receipt.imageKey);
+        // Kvittot först: misslyckas det ska bilden finnas kvar.
+        const utfall = await write(async (db) => {
           await repo.deleteReceipt(db, receipt.id);
+          if (receipt.imageKey) await repo.deleteReceiptImage(db, receipt.imageKey);
         });
+        return utfall.ok;
       },
 
       saveHolding: async (holding) => {
-        await write((db, uid) => repo.upsertHolding(db, uid, holding));
+        return (await write((db, uid) => repo.upsertHolding(db, uid, holding))).ok;
       },
 
       removeHolding: async (id) => {
-        await write((db) => repo.deleteHolding(db, id));
+        return (await write((db) => repo.deleteHolding(db, id))).ok;
       },
 
       addExercise: async (exercise) => {
-        const created = await write((db, uid) => repo.insertExercise(db, uid, exercise));
-        return created ?? null;
+        const utfall = await write((db, uid) => repo.insertExercise(db, uid, exercise));
+        return utfall.ok ? utfall.value : null;
       },
 
       addWorkout: async (workout) => {
-        await write((db, uid) => repo.insertWorkout(db, uid, workout));
+        return (await write((db, uid) => repo.insertWorkout(db, uid, workout))).ok;
       },
 
       removeWorkout: async (id) => {
-        await write((db) => repo.deleteWorkout(db, id));
+        return (await write((db) => repo.deleteWorkout(db, id))).ok;
       },
 
       activeCompany,
@@ -206,11 +243,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       saveCompany: async (company) => {
-        await write((db, uid) => repo.upsertCompany(db, uid, company));
+        return (await write((db, uid) => repo.upsertCompany(db, uid, company))).ok;
       },
 
       removeCompany: async (id) => {
-        await write((db) => repo.deleteCompany(db, id));
+        return (await write((db) => repo.deleteCompany(db, id))).ok;
       },
 
       saveDeal: async (deal) => {
@@ -220,26 +257,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const companyId = deal.companyId || activeCompanyId;
         if (!companyId) {
           setError('Inget bolag valt.');
-          return;
+          return false;
         }
-        await write((db, uid) => repo.upsertDeal(db, uid, { ...deal, companyId }));
+        return (await write((db, uid) => repo.upsertDeal(db, uid, { ...deal, companyId }))).ok;
       },
 
       removeDeal: async (id) => {
-        await write((db) => repo.deleteDeal(db, id));
+        return (await write((db) => repo.deleteDeal(db, id))).ok;
       },
 
       saveFixedCost: async (cost) => {
         const companyId = cost.companyId || activeCompanyId;
         if (!companyId) {
           setError('Inget bolag valt.');
-          return;
+          return false;
         }
-        await write((db, uid) => repo.upsertFixedCost(db, uid, { ...cost, companyId }));
+        return (await write((db, uid) => repo.upsertFixedCost(db, uid, { ...cost, companyId }))).ok;
       },
 
       removeFixedCost: async (id) => {
-        await write((db) => repo.deleteFixedCost(db, id));
+        return (await write((db) => repo.deleteFixedCost(db, id))).ok;
       },
 
       // Bilduppladdning hämtar inte om — kvittot är inte sparat ännu.
@@ -260,7 +297,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return repo.receiptImageUrl(db, path);
       },
     }),
-    [state, ready, error, user, write, activeCompany, activeCompanyId],
+    [state, ready, error, loadFailed, reload, user, write, activeCompany, activeCompanyId],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

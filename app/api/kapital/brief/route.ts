@@ -1,6 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { client, errorResponse, MODEL } from '@/lib/anthropic';
 import { requireUser } from '@/lib/supabase/server';
+import { today } from '@/lib/utils';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -76,7 +77,7 @@ export async function POST(request: Request) {
     const messages: Anthropic.MessageParam[] = [
       {
         role: 'user',
-        content: `Dagens datum: ${new Date().toISOString().slice(0, 10)}.
+        content: `Dagens datum: ${today()}.
 
 Portfölj (totalt ca ${Math.round(body.totalValue).toLocaleString('sv-SE')} SEK):
 ${portfolio}

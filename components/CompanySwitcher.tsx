@@ -3,6 +3,7 @@
 import { Button, Sheet } from 'konsta/react';
 import { useState } from 'react';
 import { IconPlus } from './icons';
+import { SparFel } from './sparning';
 import { useStore } from '@/lib/store';
 import type { Company } from '@/lib/types';
 import { uid } from '@/lib/utils';
@@ -15,64 +16,52 @@ import { uid } from '@/lib/utils';
  * skärm, det här byter vilket bolag hela dashboarden handlar om. Det ska
  * kännas som ett större val.
  */
-export function CompanySwitcher() {
-  const { state, activeCompany, setActiveCompany, saveCompany } = useStore();
-  const [open, setOpen] = useState(false);
+export function CompanySwitcher({ onNytt }: { onNytt: () => void }) {
+  const { state, activeCompany, setActiveCompany } = useStore();
 
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {state.companies.map((c) => {
-          const active = c.id === activeCompany?.id;
-          return (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setActiveCompany(c.id)}
-              aria-pressed={active}
-              className="rounded-full border px-3 py-1.5 text-[13px] font-medium transition-all duration-200"
-              style={
-                active
-                  ? {
-                      color: 'var(--accent)',
-                      borderColor: 'rgb(var(--accent-rgb) / 0.45)',
-                      background: 'rgb(var(--accent-rgb) / 0.12)',
-                      boxShadow: '0 0 18px -6px rgb(var(--accent-rgb) / 0.6)',
-                    }
-                  : {
-                      color: 'var(--ink-2)',
-                      borderColor: 'var(--hair)',
-                      background: 'rgb(255 255 255 / 0.03)',
-                    }
-              }
-            >
-              <span className="mr-1.5 font-semibold tracking-[0.08em] uppercase opacity-70">
-                {kortnamn(c)}
-              </span>
-              {c.namn}
-            </button>
-          );
-        })}
+    <div className="flex flex-wrap items-center gap-1.5">
+      {state.companies.map((c) => {
+        const active = c.id === activeCompany?.id;
+        return (
+          <button
+            key={c.id}
+            type="button"
+            onClick={() => setActiveCompany(c.id)}
+            aria-pressed={active}
+            className="rounded-full border px-3 py-1.5 text-[13px] font-medium transition-all duration-200"
+            style={
+              active
+                ? {
+                    color: 'var(--accent)',
+                    borderColor: 'rgb(var(--accent-rgb) / 0.45)',
+                    background: 'rgb(var(--accent-rgb) / 0.12)',
+                    boxShadow: '0 0 18px -6px rgb(var(--accent-rgb) / 0.6)',
+                  }
+                : {
+                    color: 'var(--ink-2)',
+                    borderColor: 'var(--hair)',
+                    background: 'rgb(255 255 255 / 0.03)',
+                  }
+            }
+          >
+            <span className="mr-1.5 font-semibold tracking-[0.08em] uppercase opacity-70">
+              {kortnamn(c)}
+            </span>
+            {c.namn}
+          </button>
+        );
+      })}
 
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="Nytt bolag"
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--hair)] text-[var(--ink-2)] transition-colors hover:text-[var(--accent)]"
-        >
-          <IconPlus className="w-4 h-4" />
-        </button>
-      </div>
-
-      <CompanyForm
-        opened={open}
-        onClose={() => setOpen(false)}
-        onSave={(c) => {
-          void saveCompany(c);
-          setOpen(false);
-        }}
-      />
-    </>
+      <button
+        type="button"
+        onClick={onNytt}
+        aria-label="Nytt bolag"
+        className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--hair)] text-[var(--ink-2)] transition-colors hover:text-[var(--accent)]"
+      >
+        <IconPlus className="w-4 h-4" />
+      </button>
+    </div>
   );
 }
 
@@ -87,23 +76,25 @@ export function kortnamn(c: Company): string {
     .join('');
 }
 
-function CompanyForm({
-  opened,
-  onClose,
-  onSave,
-}: {
-  opened: boolean;
-  onClose: () => void;
-  onSave: (c: Company) => void;
-}) {
+/**
+ * Arket för ett nytt bolag. Renderas av sidan och inte av växlaren: Konstas
+ * Block har z-10 och egen stacking context, så ett ark därinne hamnar under
+ * tabbaren hur högt z-index det än har.
+ */
+export function CompanyForm({ opened, onClose }: { opened: boolean; onClose: () => void }) {
+  const { saveCompany } = useStore();
+  const [sparar, setSparar] = useState(false);
+  const [misslyckades, setMisslyckades] = useState(false);
   const [namn, setNamn] = useState('');
   const [kort, setKort] = useState('');
   const [orgnr, setOrgnr] = useState('');
 
   const giltig = namn.trim().length > 0;
 
-  function spara() {
-    onSave({
+  async function spara() {
+    setSparar(true);
+    setMisslyckades(false);
+    const ok = await saveCompany({
       id: uid('b'),
       namn: namn.trim(),
       kortnamn: kort.trim() || undefined,
@@ -111,6 +102,12 @@ function CompanyForm({
       aktiv: true,
       createdAt: new Date().toISOString(),
     });
+    setSparar(false);
+    if (!ok) {
+      setMisslyckades(true);
+      return;
+    }
+    onClose();
     setNamn('');
     setKort('');
     setOrgnr('');
@@ -159,12 +156,14 @@ function CompanyForm({
           </div>
         </div>
 
+        {misslyckades && <SparFel />}
+
         <div className="sheet-footer sticky bottom-0 -mx-4 mt-5 flex gap-2 border-t-[0.5px] border-[var(--hair)] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <Button rounded outline onClick={onClose} className="flex-1">
             Avbryt
           </Button>
-          <Button rounded onClick={spara} disabled={!giltig} className="btn-tron flex-[2]">
-            Skapa
+          <Button rounded onClick={() => void spara()} disabled={!giltig || sparar} className="btn-tron flex-[2]">
+            {sparar ? 'Sparar…' : 'Skapa'}
           </Button>
         </div>
       </div>

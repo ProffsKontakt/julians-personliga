@@ -1,0 +1,39 @@
+import { defineConfig } from '@playwright/test';
+
+/*
+ * Kör mot produktionsbygget och en låtsasdatabas. Den riktiga databasen rörs
+ * aldrig: adressen bakas in i bygget här, och .env.local läses inte över en
+ * variabel som redan är satt. Bygget hamnar i .next, så kör `npm run build`
+ * igen innan du startar appen lokalt mot riktig data.
+ */
+const APP = 3999;
+const DB = 54999;
+
+export default defineConfig({
+  testDir: './test/e2e',
+  fullyParallel: true,
+  timeout: 20_000,
+  reporter: 'list',
+  use: {
+    baseURL: `http://localhost:${APP}`,
+    viewport: { width: 393, height: 852 },
+    locale: 'sv-SE',
+    actionTimeout: 5_000,
+  },
+  webServer: [
+    {
+      command: 'node test/e2e/databas.mjs',
+      url: `http://localhost:${DB}/`,
+      env: { STUB_PORT: String(DB) },
+    },
+    {
+      command: `npx next build && npx next start -p ${APP}`,
+      url: `http://localhost:${APP}/login`,
+      timeout: 180_000,
+      env: {
+        NEXT_PUBLIC_SUPABASE_URL: `http://localhost:${DB}`,
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'stub',
+      },
+    },
+  ],
+});

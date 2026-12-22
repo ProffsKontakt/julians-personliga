@@ -3,9 +3,10 @@
 import { Block, Button, Sheet } from 'konsta/react';
 import { useMemo, useState } from 'react';
 import { BarList, ColumnChart } from '@/components/charts';
-import { CompanySwitcher } from '@/components/CompanySwitcher';
-import { IconPlus, IconTrash, IconWarning } from '@/components/icons';
+import { CompanyForm, CompanySwitcher } from '@/components/CompanySwitcher';
+import { IconPlus } from '@/components/icons';
 import Shell from '@/components/Shell';
+import { Hinder, RaderaKnapp, SparFel } from '@/components/sparning';
 import {
   Chip,
   EmptyState,
@@ -26,6 +27,7 @@ import {
 } from '@/lib/analytics';
 import { COST_META, STATUS_META } from '@/lib/foretag';
 import { useStore } from '@/lib/store';
+import { talTillText, tolkaTal } from '@/lib/tal';
 import {
   COST_CATEGORIES,
   DEAL_STATUSES,
@@ -47,12 +49,15 @@ export default function ForetagPage() {
     removeDeal,
     saveFixedCost,
     removeFixedCost,
-    error,
   } = useStore();
   const [view, setView] = useState<View>('oversikt');
   const [dealOpen, setDealOpen] = useState(false);
   const [editing, setEditing] = useState<Deal | undefined>();
   const [costOpen, setCostOpen] = useState(false);
+  const [bolagOpen, setBolagOpen] = useState(false);
+  // Byts efter varje sparad rad, så nästa formulär börjar tomt. Avbryter man
+  // ligger det påbörjade kvar.
+  const [omgang, setOmgang] = useState(0);
 
   // Allt på den här skärmen handlar om ett bolag i taget.
   const bolagId = activeCompany?.id;
@@ -95,7 +100,7 @@ export default function ForetagPage() {
     >
       <Block className="!mt-3 !mb-0 !px-4 lg:!px-0">
         <div className="mb-3">
-          <CompanySwitcher />
+          <CompanySwitcher onNytt={() => setBolagOpen(true)} />
         </div>
 
         <Tabs
@@ -109,13 +114,6 @@ export default function ForetagPage() {
             ] as const
           }
         />
-
-        {error && (
-          <GlassCard className="mt-3 flex items-start gap-3">
-            <IconWarning className="w-5 h-5 shrink-0 text-[#ff6b4a]" />
-            <p className="text-[14px] leading-relaxed text-[var(--ink-2)]">{error}</p>
-          </GlassCard>
-        )}
       </Block>
 
       {tomt ? (
@@ -148,13 +146,13 @@ export default function ForetagPage() {
                 setEditing(d);
                 setDealOpen(true);
               }}
-              onRemove={(id) => void removeDeal(id)}
+              onRemove={removeDeal}
             />
           )}
           {view === 'kostnader' && (
             <Kostnader
               costs={fixedCosts}
-              onRemove={(id) => void removeFixedCost(id)}
+              onRemove={removeFixedCost}
               onAdd={() => setCostOpen(true)}
             />
           )}
@@ -162,28 +160,35 @@ export default function ForetagPage() {
       )}
 
       <DealForm
-        key={editing?.id ?? 'ny'}
+        key={editing?.id ?? `ny-${omgang}`}
         opened={dealOpen}
         initial={editing}
         onClose={() => {
           setDealOpen(false);
           setEditing(undefined);
         }}
-        onSave={(d) => {
-          void saveDeal(d);
+        onSave={async (d) => {
+          if (!(await saveDeal(d))) return false;
           setDealOpen(false);
           setEditing(undefined);
+          setOmgang((n) => n + 1);
+          return true;
         }}
       />
 
       <CostForm
+        key={`kostnad-${omgang}`}
         opened={costOpen}
         onClose={() => setCostOpen(false)}
-        onSave={(c) => {
-          void saveFixedCost(c);
+        onSave={async (c) => {
+          if (!(await saveFixedCost(c))) return false;
           setCostOpen(false);
+          setOmgang((n) => n + 1);
+          return true;
         }}
       />
+
+      <CompanyForm opened={bolagOpen} onClose={() => setBolagOpen(false)} />
     </Shell>
   );
 }
@@ -318,7 +323,7 @@ function Affarer({
 }: {
   deals: Deal[];
   onEdit: (d: Deal) => void;
-  onRemove: (id: string) => void;
+  onRemove: (id: string) => Promise<boolean>;
 }) {
   const [filter, setFilter] = useState<'alla' | 'oppna' | 'vunna'>('alla');
 
@@ -368,13 +373,11 @@ function Affarer({
                     value={kr(d.varde)}
                   />
                 </div>
-                <button
-                  onClick={() => onRemove(d.id)}
-                  className="px-3 py-4 text-[var(--ink-3)] active:text-[#ff6b4a]"
-                  aria-label={`Ta bort ${d.titel}`}
-                >
-                  <IconTrash className="w-5 h-5" />
-                </button>
+                <RaderaKnapp
+                  etikett={`Ta bort ${d.titel}`}
+                  fraga={`Affären ${d.kund} · ${d.titel} på ${kr(d.varde)} försvinner.`}
+                  onRadera={() => onRemove(d.id)}
+                />
               </li>
             );
           })}
@@ -390,7 +393,7 @@ function Kostnader({
   onAdd,
 }: {
   costs: FixedCost[];
-  onRemove: (id: string) => void;
+  onRemove: (id: string) => Promise<boolean>;
   onAdd: () => void;
 }) {
   const perManad = useMemo(() => {
@@ -441,13 +444,11 @@ function Kostnader({
                         <div className="min-w-0 flex-1">
                           <Row label={COST_META[c.kategori]} sub={c.note} value={kr(c.belopp)} />
                         </div>
-                        <button
-                          onClick={() => onRemove(c.id)}
-                          className="px-3 py-4 text-[var(--ink-3)] active:text-[#ff6b4a]"
-                          aria-label={`Ta bort ${COST_META[c.kategori]}`}
-                        >
-                          <IconTrash className="w-5 h-5" />
-                        </button>
+                        <RaderaKnapp
+                          etikett={`Ta bort ${COST_META[c.kategori]}`}
+                          fraga={`${COST_META[c.kategori]} ${kr(c.belopp)} för ${monthLabel(c.manad)} försvinner.`}
+                          onRadera={() => onRemove(c.id)}
+                        />
                       </li>
                     ))}
                 </ul>
@@ -473,32 +474,67 @@ function DealForm({
   opened: boolean;
   initial?: Deal;
   onClose: () => void;
-  onSave: (d: Deal) => void;
+  onSave: (d: Deal) => Promise<boolean>;
 }) {
   const [kund, setKund] = useState(initial?.kund ?? '');
   const [titel, setTitel] = useState(initial?.titel ?? '');
   const [status, setStatus] = useState<DealStatus>(initial?.status ?? 'offert');
-  const [varde, setVarde] = useState(initial ? String(initial.varde) : '');
-  const [kostnad, setKostnad] = useState(initial ? String(initial.rorligKostnad) : '');
+  const [varde, setVarde] = useState(initial ? talTillText(initial.varde) : '');
+  const [kostnad, setKostnad] = useState(initial ? talTillText(initial.rorligKostnad) : '');
   const [sannolikhet, setSannolikhet] = useState(
     typeof initial?.sannolikhet === 'number' ? String(initial.sannolikhet) : '',
   );
-  const [oppnad, setOppnad] = useState(initial?.oppnad ?? today());
-  const [stangd, setStangd] = useState(initial?.stangd ?? today());
+  // Null = orört. Dagens datum räknas ut vid visning, för formuläret ligger
+  // monterat så länge appen är öppen och skulle annars minnas gårdagen.
+  const [valdOppnad, setOppnad] = useState<string | null>(initial?.oppnad ?? null);
+  const [valdStangd, setStangd] = useState<string | null>(initial?.stangd ?? null);
+  const oppnad = valdOppnad ?? today();
+  const stangd = valdStangd ?? today();
   const [kalla, setKalla] = useState(initial?.kalla ?? '');
 
   const avgjord = !STATUS_META[status].oppen;
-  const v = Number(varde.replace(',', '.')) || 0;
-  const k = Number(kostnad.replace(',', '.')) || 0;
+  const [sparar, setSparar] = useState(false);
+  const [misslyckades, setMisslyckades] = useState(false);
+
+  const tolkatVarde = tolkaTal(varde);
+  const tolkadKostnad = kostnad.trim() === '' ? 0 : tolkaTal(kostnad);
+  const chans = sannolikhet.trim() === '' ? undefined : tolkaTal(sannolikhet);
+  const v = tolkatVarde ?? 0;
+  const k = tolkadKostnad ?? 0;
   const bidrag = v - k;
   const grad = v > 0 ? (bidrag / v) * 100 : undefined;
   // En affär från ett CRM ägs av CRM:et. Sparas den här skrivs ändringen
   // över vid nästa synk, och användaren tror att något ändrats.
   const franCrm = initial?.ursprung === 'crm';
-  const giltig = !franCrm && kund.trim() !== '' && titel.trim() !== '' && v > 0 && k <= v;
 
-  function spara() {
-    onSave({
+  // Första skälet till att det inte går att spara, i den ordning fälten står.
+  const hinder =
+    kund.trim() === ''
+      ? 'Fyll i kund.'
+      : titel.trim() === ''
+        ? 'Fyll i vad affären gäller.'
+        : varde.trim() === ''
+          ? 'Fyll i värdet.'
+          : tolkatVarde === undefined
+            ? `Värdet "${varde}" går inte att tolka. Skriv till exempel 120 000 eller 1250,50.`
+            : tolkatVarde <= 0
+              ? 'Värdet måste vara större än noll.'
+              : tolkadKostnad === undefined || tolkadKostnad < 0
+                ? `Kostnaden "${kostnad}" går inte att tolka. Skriv till exempel 45 000.`
+                : sannolikhet.trim() !== '' &&
+                    (chans === undefined || !Number.isInteger(chans) || chans < 0 || chans > 100)
+                  ? 'Sannolikheten ska vara ett heltal mellan 0 och 100.'
+                  : oppnad === ''
+                    ? 'Fyll i när affären öppnades.'
+                    : avgjord && (stangd === '' || stangd < oppnad)
+                      ? 'Stängningsdatumet måste vara samma dag som öppningen eller senare.'
+                      : null;
+  const giltig = !franCrm && hinder === null;
+
+  async function spara() {
+    setSparar(true);
+    setMisslyckades(false);
+    const ok = await onSave({
       id: initial?.id ?? uid('d'),
       // Tomt companyId → butiken fyller i det aktiva bolaget.
       companyId: initial?.companyId ?? '',
@@ -510,14 +546,17 @@ function DealForm({
       status,
       varde: v,
       rorligKostnad: k,
-      sannolikhet: sannolikhet.trim() === '' ? undefined : Number(sannolikhet),
+      sannolikhet: chans,
       oppnad,
       // Databasen kräver att stängningsdatum följer status — skicka aldrig
       // ett datum för en affär som fortfarande är öppen.
       stangd: avgjord ? stangd : undefined,
       kalla: kalla.trim() || undefined,
+      note: initial?.note,
       createdAt: initial?.createdAt ?? new Date().toISOString(),
     });
+    setSparar(false);
+    setMisslyckades(!ok);
   }
 
   return (
@@ -619,12 +658,15 @@ function DealForm({
           )}
         </div>
 
+        {!franCrm && <Hinder text={hinder} />}
+        {misslyckades && <SparFel />}
+
         <div className="sticky bottom-0 -mx-4 mt-5 flex gap-2 border-t-[0.5px] border-[var(--hair)] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sheet-footer">
           <Button rounded outline onClick={onClose} className="flex-1">
             Avbryt
           </Button>
-          <Button rounded onClick={spara} disabled={!giltig} className="btn-tron flex-[2]">
-            Spara
+          <Button rounded onClick={() => void spara()} disabled={!giltig || sparar} className="btn-tron flex-[2]">
+            {sparar ? 'Sparar…' : 'Spara'}
           </Button>
         </div>
       </div>
@@ -639,14 +681,42 @@ function CostForm({
 }: {
   opened: boolean;
   onClose: () => void;
-  onSave: (c: FixedCost) => void;
+  onSave: (c: FixedCost) => Promise<boolean>;
 }) {
-  const [manad, setManad] = useState(today().slice(0, 7));
+  const [valdManad, setManad] = useState<string | null>(null);
+  const manad = valdManad ?? today().slice(0, 7);
   const [kategori, setKategori] = useState<CostCategory>('lokal');
   const [belopp, setBelopp] = useState('');
   const [note, setNote] = useState('');
 
-  const b = Number(belopp.replace(',', '.')) || 0;
+  const [sparar, setSparar] = useState(false);
+  const [misslyckades, setMisslyckades] = useState(false);
+
+  const b = tolkaTal(belopp) ?? 0;
+  const hinder =
+    manad === ''
+      ? 'Välj månad.'
+      : belopp.trim() === ''
+        ? 'Fyll i beloppet.'
+        : b <= 0
+          ? `Beloppet "${belopp}" går inte att spara. Skriv till exempel 12 500.`
+          : null;
+
+  async function spara() {
+    setSparar(true);
+    setMisslyckades(false);
+    const ok = await onSave({
+      id: uid('c'),
+      companyId: '',
+      manad,
+      kategori,
+      belopp: b,
+      note: note.trim() || undefined,
+      createdAt: new Date().toISOString(),
+    });
+    setSparar(false);
+    setMisslyckades(!ok);
+  }
 
   return (
     <Sheet opened={opened} onBackdropClick={onClose} className="max-h-[88vh] overflow-auto pb-safe">
@@ -678,27 +748,20 @@ function CostForm({
           <Falt label="Anteckning" value={note} onChange={setNote} placeholder="valfritt" />
         </div>
 
+        <Hinder text={hinder} />
+        {misslyckades && <SparFel />}
+
         <div className="sticky bottom-0 -mx-4 mt-5 flex gap-2 border-t-[0.5px] border-[var(--hair)] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sheet-footer">
           <Button rounded outline onClick={onClose} className="flex-1">
             Avbryt
           </Button>
           <Button
             rounded
-            disabled={b <= 0}
+            disabled={hinder !== null || sparar}
             className="btn-tron flex-[2]"
-            onClick={() =>
-              onSave({
-                id: uid('c'),
-                companyId: '',
-                manad,
-                kategori,
-                belopp: b,
-                note: note.trim() || undefined,
-                createdAt: new Date().toISOString(),
-              })
-            }
+            onClick={() => void spara()}
           >
-            Spara
+            {sparar ? 'Sparar…' : 'Spara'}
           </Button>
         </div>
       </div>

@@ -38,8 +38,21 @@ export function num(value: number, digits = 0): string {
   }).format(value);
 }
 
-export function today(): string {
-  return new Date().toISOString().slice(0, 10);
+const svensktDatum = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Stockholm',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/**
+ * Dagens datum i Sverige, som ISO-datum.
+ *
+ * Inte `toISOString()`: den räknar i UTC, så mellan midnatt och 01–02 svensk
+ * tid blev det gårdagens datum — och vid månadsskiften fel månad i resultatet.
+ */
+export function today(now: Date = new Date()): string {
+  return svensktDatum.format(now);
 }
 
 export function monthKey(isoDate: string): string {
@@ -71,9 +84,10 @@ export function monthLongLabel(key: string): string {
 }
 
 /** Datum N dagar bakåt, som ISO-datum. */
-export function daysAgo(n: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
+export function daysAgo(n: number, now: Date = new Date()): string {
+  // Räknas på kalenderdatumet i UTC, så sommartidsskiften inte flyttar dagen.
+  const d = new Date(today(now) + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - n);
   return d.toISOString().slice(0, 10);
 }
 

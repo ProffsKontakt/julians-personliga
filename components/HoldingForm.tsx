@@ -3,6 +3,8 @@
 import { Button, List, ListInput, Sheet } from 'konsta/react';
 import { useEffect, useRef, useState } from 'react';
 import { IconCheck, IconSparkle, IconWarning } from '@/components/icons';
+import { Hinder, SparFel } from '@/components/sparning';
+import { talTillText, tolkaTal } from '@/lib/tal';
 import {
   ACCOUNT_TYPES,
   HOLDING_KINDS,
@@ -46,7 +48,8 @@ export default function HoldingForm({
 }: {
   opened: boolean;
   onClose: () => void;
-  onSave: (holding: Holding) => void;
+  /** Ska ge `false` när innehavet inte gick att spara. */
+  onSave: (holding: Holding) => Promise<boolean>;
   initial?: Holding;
 }) {
   const [form, setForm] = useState(() =>
@@ -55,9 +58,9 @@ export default function HoldingForm({
           name: initial.name,
           ticker: initial.ticker ?? '',
           kind: initial.kind,
-          quantity: String(initial.quantity),
-          avgCost: String(initial.avgCost),
-          lastPrice: initial.lastPrice ? String(initial.lastPrice) : '',
+          quantity: talTillText(initial.quantity),
+          avgCost: talTillText(initial.avgCost),
+          lastPrice: initial.lastPrice ? talTillText(initial.lastPrice) : '',
           currency: initial.currency,
           account: initial.account,
           tags: initial.tags.join(', '),
@@ -127,22 +130,50 @@ export default function HoldingForm({
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
-  const quantity = parseFloat(form.quantity.replace(',', '.'));
-  const avgCost = parseFloat(form.avgCost.replace(',', '.'));
-  const lastPrice = form.lastPrice ? parseFloat(form.lastPrice.replace(',', '.')) : undefined;
-  const valid = form.name.trim().length > 0 && quantity > 0 && avgCost >= 0;
+  const [sparar, setSparar] = useState(false);
+  const [misslyckades, setMisslyckades] = useState(false);
 
-  function submit() {
-    if (!valid) return;
-    onSave({
+  const quantity = tolkaTal(form.quantity);
+  const avgCost = tolkaTal(form.avgCost);
+  const lastPrice = tolkaTal(form.lastPrice);
+
+  const otolkat = (falt: string, text: string) =>
+    `${falt} "${text}" går inte att tolka. Skriv till exempel 1 250 eller 248,50.`;
+  const hinder =
+    form.name.trim() === ''
+      ? 'Fyll i namn.'
+      : form.quantity.trim() === ''
+        ? 'Fyll i antal.'
+        : quantity === undefined || quantity <= 0
+          ? otolkat('Antalet', form.quantity)
+          : form.avgCost.trim() === ''
+            ? 'Fyll i GAV per andel.'
+            : avgCost === undefined || avgCost < 0
+              ? otolkat('GAV', form.avgCost)
+              : form.lastPrice.trim() !== '' && (lastPrice === undefined || lastPrice <= 0)
+                ? otolkat('Kursen', form.lastPrice)
+                : null;
+
+  async function submit() {
+    if (hinder !== null || quantity === undefined || avgCost === undefined) return;
+    setSparar(true);
+    setMisslyckades(false);
+    const ok = await onSave({
       id: initial?.id ?? uid('h'),
       kind: form.kind,
       name: form.name.trim(),
       ticker: form.ticker.trim() || undefined,
       quantity,
       avgCost,
-      lastPrice: lastPrice && lastPrice > 0 ? lastPrice : undefined,
-      lastPriceAt: lastPrice && lastPrice > 0 ? new Date().toISOString() : undefined,
+      isin: initial?.isin,
+      lastPrice,
+      // Tidsstämpeln följer kursen: ändras bara taggarna är kursen lika gammal.
+      lastPriceAt:
+        lastPrice === undefined
+          ? undefined
+          : lastPrice === initial?.lastPrice
+            ? initial.lastPriceAt
+            : new Date().toISOString(),
       currency: form.currency,
       account: form.account,
       tags: form.tags
@@ -153,8 +184,8 @@ export default function HoldingForm({
       borsapiId: form.borsapiId || undefined,
       borsapiNamn: form.borsapiNamn || undefined,
     });
-    setForm(EMPTY);
-    onClose();
+    setSparar(false);
+    setMisslyckades(!ok);
   }
 
   return (
@@ -319,12 +350,17 @@ export default function HoldingForm({
           />
         </List>
 
+        <div className="px-1 pb-4 [&>*]:mt-0">
+          <Hinder text={hinder} />
+          {misslyckades && <SparFel />}
+        </div>
+
         <div className="flex gap-2 px-1 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <Button rounded outline onClick={onClose} className="flex-1">
             Avbryt
           </Button>
-          <Button rounded onClick={submit} disabled={!valid} className="flex-[2]">
-            Spara
+          <Button rounded onClick={() => void submit()} disabled={hinder !== null || sparar} className="flex-[2]">
+            {sparar ? 'Sparar…' : 'Spara'}
           </Button>
         </div>
       </div>

@@ -44,6 +44,15 @@ export async function loadAll(db: Db, userId: string): Promise<HubState> {
       db.from('fixed_costs').select('*').order('manad', { ascending: false }),
     ]);
 
+  // Ett läsfel får aldrig se ut som en tom databas. Då hade appen visat
+  // "inga affärer" — och dessutom lagt in startdatan en gång till nedan.
+  check(holdings.error, 'Kunde inte läsa innehaven');
+  check(cashflows.error, 'Kunde inte läsa kassaflödena');
+  check(exercises.error, 'Kunde inte läsa övningarna');
+  check(companies.error, 'Kunde inte läsa bolagen');
+  check(deals.error, 'Kunde inte läsa affärerna');
+  check(fixedCosts.error, 'Kunde inte läsa de fasta kostnaderna');
+
   const exerciseRows = exercises.data ?? [];
   const companyRows = companies.data ?? [];
 
@@ -150,10 +159,11 @@ export async function loadAll(db: Db, userId: string): Promise<HubState> {
 }
 
 async function loadReceipts(db: Db): Promise<Receipt[]> {
-  const { data } = await db
+  const { data, error } = await db
     .from('receipts')
     .select('*, receipt_items(*)')
     .order('purchased_at', { ascending: false });
+  check(error, 'Kunde inte läsa kvittona');
 
   return (data ?? []).map((r) => ({
     id: r.id,
@@ -185,10 +195,11 @@ async function loadReceipts(db: Db): Promise<Receipt[]> {
 }
 
 async function loadWorkouts(db: Db): Promise<Workout[]> {
-  const { data } = await db
+  const { data, error } = await db
     .from('workouts')
     .select('*, workout_sets(*)')
     .order('date', { ascending: false });
+  check(error, 'Kunde inte läsa passen');
 
   return (data ?? []).map((w) => {
     // Seten ligger platt i databasen. Gruppera per övning och behåll ordningen.
