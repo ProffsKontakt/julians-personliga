@@ -1,14 +1,17 @@
 'use client';
 
 import { Block, Button, Sheet } from 'konsta/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { LineChart, ColumnChart } from '@/components/charts';
 import { IconCheck, IconPlus, IconTrash } from '@/components/icons';
 import Shell from '@/components/Shell';
+import { RaderaKnapp, SparFel } from '@/components/sparning';
 import { EmptyState, GlassCard, Inset, Row, SectionTitle, StatTile, Tabs } from '@/components/ui';
 import { estimate1RM, progressFor, weeklyLoad, workoutVolume } from '@/lib/analytics';
 import { MUSCLE_LABELS } from '@/lib/seed';
+import { lasPassutkast, sparaPassutkast } from '@/lib/passutkast';
 import { useStore } from '@/lib/store';
+import { talTillText, tolkaTal } from '@/lib/tal';
 import type { Exercise, SetEntry, Workout, WorkoutExercise } from '@/lib/types';
 import { num, today, uid } from '@/lib/utils';
 
@@ -53,7 +56,7 @@ export default function KraftPage() {
           exercises={state.exercises}
           weeks={weeks}
           lastVolume={last ? workoutVolume(last) : 0}
-          onRemove={(id) => void removeWorkout(id)}
+          onRemove={removeWorkout}
         />
       )}
     </Shell>
@@ -65,11 +68,32 @@ export default function KraftPage() {
 /* ------------------------------------------------------------------ */
 
 function Logger() {
-  const { state, addWorkout, addExercise, error: storeError } = useStore();
+  const { state, addWorkout, addExercise } = useStore();
   const [name, setName] = useState('');
   const [entries, setEntries] = useState<WorkoutExercise[]>([]);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [misslyckades, setMisslyckades] = useState(false);
+  // Dagen passet påbörjades. Ett pass som slutar efter midnatt hör dit.
+  const [datum, setDatum] = useState<string | null>(null);
+
+  // Utkastet ligger i webbläsaren tills databasen tagit emot passet, så det
+  // överlever flikbyte, omladdning och att telefonen stänger appen. Läses i en
+  // effekt: servern har ingen localStorage och hade ritat något annat.
+  const [utkastLast, setUtkastLast] = useState(false);
+  useEffect(() => {
+    const utkast = lasPassutkast();
+    if (utkast) {
+      setName(utkast.name);
+      setEntries(utkast.entries);
+      setDatum(utkast.datum);
+    }
+    setUtkastLast(true);
+  }, []);
+  useEffect(() => {
+    if (!utkastLast) return;
+    sparaPassutkast(entries.length > 0 ? { name, entries, datum: datum ?? today() } : null);
+  }, [utkastLast, name, entries, datum]);
 
   const byId = useMemo(
     () => new Map(state.exercises.map((e) => [e.id, e])),
@@ -93,6 +117,7 @@ function Logger() {
   function addToWorkout(exercise: Exercise) {
     if (entries.some((e) => e.exerciseId === exercise.id)) return;
     const previous = lastTime(exercise.id);
+    if (entries.length === 0) setDatum(today());
     setEntries((prev) => [
       ...prev,
       {
@@ -158,12 +183,17 @@ function Logger() {
   async function save() {
     if (!canSave) return;
     setSaving(true);
-    await addWorkout({
-      date: today(),
+    setMisslyckades(false);
+    const ok = await addWorkout({
+      date: datum ?? today(),
       name: name.trim() || 'Pass',
       exercises: entries,
     });
     setSaving(false);
+    if (!ok) {
+      setMisslyckades(true);
+      return;
+    }
     setEntries([]);
     setName('');
     setSaved(true);
@@ -171,127 +201,147 @@ function Logger() {
   }
 
   return (
-    <Block className="!mt-0 space-y-0">
-      {saved && (
-        <GlassCard className="mt-3 flex items-center gap-3">
-          <IconCheck className="w-5 h-5 text-[var(--accent)]" />
-          <p className="text-[14px] text-white/80">Passet sparat.</p>
-        </GlassCard>
-      )}
+    <>
+      <Block className="!mt-0 space-y-0">
+        {saved && (
+          <GlassCard className="mt-3 flex items-center gap-3">
+            <IconCheck className="w-5 h-5 text-[var(--accent)]" />
+            <p className="text-[14px] text-white/80">Passet sparat.</p>
+          </GlassCard>
+        )}
 
-      <SectionTitle>Dagens pass</SectionTitle>
-      <GlassCard className="space-y-3">
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Push A, Ben, Helkropp…"
-          className="w-full rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-[16px] text-white outline-none placeholder:text-[var(--ink-3)] focus:border-[var(--accent)]/60"
-        />
-        <div className="flex gap-3 text-[13px] text-[var(--ink-3)]">
-          <span className="tnum">{entries.length} övningar</span>
-          <span className="tnum">{totalSets} set</span>
-          <span className="tnum">{num(volume)} kg volym</span>
-        </div>
-      </GlassCard>
-
-      {entries.length === 0 ? (
-        <div className="mt-3">
-          <EmptyState
-            title="Tomt pass"
-            body="Lägg till en övning. Vikt och reps förifylls med ditt bästa set senast — utgångspunkten för att lägga på lite."
-            action={
-              <Button rounded onClick={() => setPickerOpen(true)} className="mt-2">
-                Lägg till övning
-              </Button>
-            }
+        <SectionTitle>Dagens pass</SectionTitle>
+        <GlassCard className="space-y-3">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Push A, Ben, Helkropp…"
+            className="w-full rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-[16px] text-white outline-none placeholder:text-[var(--ink-3)] focus:border-[var(--accent)]/60"
           />
-        </div>
-      ) : (
-        <div className="mt-3 space-y-3">
-          {entries.map((entry) => {
-            const exercise = byId.get(entry.exerciseId);
-            const previous = lastTime(entry.exerciseId);
-            return (
-              <GlassCard key={entry.exerciseId} className="space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h3 className="truncate text-[16px] font-semibold text-white">
-                      {exercise?.name ?? 'Okänd övning'}
-                    </h3>
-                    <p className="text-[12px] text-[var(--ink-3)]">
-                      {exercise ? MUSCLE_LABELS[exercise.muscle] : ''}
-                      {previous ? ` · senast ${previous.weight} kg × ${previous.reps}` : ' · första gången'}
-                    </p>
+          <div className="flex gap-3 text-[13px] text-[var(--ink-3)]">
+            <span className="tnum">{entries.length} övningar</span>
+            <span className="tnum">{totalSets} set</span>
+            <span className="tnum">{num(volume)} kg volym</span>
+          </div>
+          {entries.length > 0 && datum !== null && datum !== today() && (
+            <p className="text-[13px] leading-relaxed text-[var(--ink-2)]">
+              Passet påbörjades {datum} och sparas på den dagen.{' '}
+              <button
+                type="button"
+                onClick={() => setDatum(today())}
+                className="font-medium text-[var(--accent)]"
+              >
+                Använd i dag
+              </button>
+            </p>
+          )}
+        </GlassCard>
+
+        {entries.length === 0 ? (
+          <div className="mt-3">
+            <EmptyState
+              title="Tomt pass"
+              body="Lägg till en övning. Vikt och reps förifylls med ditt bästa set senast — utgångspunkten för att lägga på lite."
+              action={
+                <Button rounded onClick={() => setPickerOpen(true)} className="mt-2">
+                  Lägg till övning
+                </Button>
+              }
+            />
+          </div>
+        ) : (
+          <div className="mt-3 space-y-3">
+            {entries.map((entry) => {
+              const exercise = byId.get(entry.exerciseId);
+              const previous = lastTime(entry.exerciseId);
+              return (
+                <GlassCard key={entry.exerciseId} className="space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h3 className="truncate text-[16px] font-semibold text-white">
+                        {exercise?.name ?? 'Okänd övning'}
+                      </h3>
+                      <p className="text-[12px] text-[var(--ink-3)]">
+                        {exercise ? MUSCLE_LABELS[exercise.muscle] : ''}
+                        {previous ? ` · senast ${talTillText(previous.weight)} kg × ${previous.reps}` : ' · första gången'}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() =>
+                        setEntries((prev) => prev.filter((e) => e.exerciseId !== entry.exerciseId))
+                      }
+                      className="p-1 text-[var(--ink-3)] active:text-[#ff6b4a]"
+                      aria-label={`Ta bort ${exercise?.name}`}
+                    >
+                      <IconTrash className="w-5 h-5" />
+                    </button>
                   </div>
+
+                  <Inset className="divide-y divide-[var(--hair)]">
+                    {entry.sets.map((set, i) => {
+                      const est = estimate1RM(set.weight, set.reps);
+                      return (
+                        <div key={set.id} className="flex items-center gap-2 p-2.5">
+                          <span className="w-6 shrink-0 text-center text-[13px] font-medium text-[var(--ink-3)]">
+                            {i + 1}
+                          </span>
+                          <NumberField
+                            value={set.weight}
+                            suffix="kg"
+                            step={2.5}
+                            onChange={(weight) => updateSet(entry.exerciseId, set.id, { weight })}
+                          />
+                          <span className="text-[var(--ink-3)]">×</span>
+                          <NumberField
+                            value={set.reps}
+                            suffix="rep"
+                            step={1}
+                            heltal
+                            onChange={(reps) => updateSet(entry.exerciseId, set.id, { reps })}
+                          />
+                          <span className="tnum w-16 shrink-0 text-right text-[12px] text-[var(--ink-3)]">
+                            {est > 0 ? `${est.toFixed(0)} 1RM` : ''}
+                          </span>
+                          <button
+                            onClick={() => removeSet(entry.exerciseId, set.id)}
+                            className="shrink-0 px-1 text-[var(--ink-3)] active:text-[#ff6b4a]"
+                            aria-label={`Ta bort set ${i + 1}`}
+                          >
+                            <IconTrash className="w-4 h-4" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </Inset>
+
                   <button
-                    onClick={() =>
-                      setEntries((prev) => prev.filter((e) => e.exerciseId !== entry.exerciseId))
-                    }
-                    className="p-1 text-[var(--ink-3)] active:text-[#ff6b4a]"
-                    aria-label={`Ta bort ${exercise?.name}`}
+                    onClick={() => addSet(entry.exerciseId)}
+                    className="w-full rounded-2xl border border-dashed border-white/15 py-2.5 text-[14px] font-medium text-[var(--accent)] active:bg-white/[0.05]"
                   >
-                    <IconTrash className="w-5 h-5" />
+                    + Set
                   </button>
-                </div>
+                </GlassCard>
+              );
+            })}
 
-                <Inset className="divide-y divide-[var(--hair)]">
-                  {entry.sets.map((set, i) => {
-                    const est = estimate1RM(set.weight, set.reps);
-                    return (
-                      <div key={set.id} className="flex items-center gap-2 p-2.5">
-                        <span className="w-6 shrink-0 text-center text-[13px] font-medium text-[var(--ink-3)]">
-                          {i + 1}
-                        </span>
-                        <NumberField
-                          value={set.weight}
-                          suffix="kg"
-                          step={2.5}
-                          onChange={(weight) => updateSet(entry.exerciseId, set.id, { weight })}
-                        />
-                        <span className="text-[var(--ink-3)]">×</span>
-                        <NumberField
-                          value={set.reps}
-                          suffix="rep"
-                          step={1}
-                          onChange={(reps) => updateSet(entry.exerciseId, set.id, { reps })}
-                        />
-                        <span className="tnum w-16 shrink-0 text-right text-[12px] text-[var(--ink-3)]">
-                          {est > 0 ? `${est.toFixed(0)} 1RM` : ''}
-                        </span>
-                        <button
-                          onClick={() => removeSet(entry.exerciseId, set.id)}
-                          className="shrink-0 px-1 text-[var(--ink-3)] active:text-[#ff6b4a]"
-                          aria-label={`Ta bort set ${i + 1}`}
-                        >
-                          <IconTrash className="w-4 h-4" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </Inset>
+            <Button rounded outline onClick={() => setPickerOpen(true)}>
+              <span className="flex items-center gap-2">
+                <IconPlus className="w-5 h-5" /> Lägg till övning
+              </span>
+            </Button>
 
-                <button
-                  onClick={() => addSet(entry.exerciseId)}
-                  className="w-full rounded-2xl border border-dashed border-white/15 py-2.5 text-[14px] font-medium text-[var(--accent)] active:bg-white/[0.05]"
-                >
-                  + Set
-                </button>
-              </GlassCard>
-            );
-          })}
+            {misslyckades && <SparFel className="" />}
 
-          <Button rounded outline onClick={() => setPickerOpen(true)}>
-            <span className="flex items-center gap-2">
-              <IconPlus className="w-5 h-5" /> Lägg till övning
-            </span>
-          </Button>
+            <Button large rounded onClick={() => void save()} disabled={!canSave || saving}>
+              {saving ? 'Sparar…' : 'Spara passet'}
+            </Button>
+          </div>
+        )}
 
-          <Button large rounded onClick={() => void save()} disabled={!canSave || saving}>
-            {saving ? 'Sparar…' : 'Spara passet'}
-          </Button>
-        </div>
-      )}
+      </Block>
 
+      {/* Utanför Block med flit: Block har egen stacking context på z-10, och
+          ett ark därinne hamnar under tabbaren. */}
       <ExercisePicker
         opened={pickerOpen}
         exercises={state.exercises}
@@ -302,24 +352,44 @@ function Logger() {
           // Övningen måste finnas i databasen innan ett set kan peka på den.
           const created = await addExercise({ name: namn, muscle: 'helkropp' });
           if (created) addToWorkout(created);
+          return created !== null;
         }}
       />
-    </Block>
+    </>
   );
 }
 
-/** Steppar i rimliga kliv och låter ändå tangentbordet skriva exakt värde. */
+/**
+ * Steppar i rimliga kliv och låter ändå tangentbordet skriva exakt värde.
+ *
+ * Fältet visar det du skriver tills du lämnar det. Tolkades texten om vid
+ * varje tangenttryck försvann kommat i "82,5" och kvar blev 825.
+ */
 function NumberField({
   value,
   onChange,
   step,
   suffix,
+  heltal = false,
 }: {
   value: number;
   onChange: (n: number) => void;
   step: number;
   suffix: string;
+  heltal?: boolean;
 }) {
+  const [text, setText] = useState<string | null>(null);
+
+  function skriv(nytt: string) {
+    setText(nytt);
+    if (nytt.trim() === '') return onChange(0);
+    const tal = tolkaTal(nytt);
+    // Går det inte att tolka ligger senaste giltiga värde kvar, och det är
+    // det som visas igen när fältet lämnas.
+    if (tal === undefined || tal < 0 || (heltal && !Number.isInteger(tal))) return;
+    onChange(tal);
+  }
+
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1 rounded-xl bg-white/[0.07]">
       <button
@@ -330,13 +400,11 @@ function NumberField({
         −
       </button>
       <input
-        inputMode="decimal"
-        value={value === 0 ? '' : String(value)}
+        inputMode={heltal ? 'numeric' : 'decimal'}
+        value={text ?? (value === 0 ? '' : talTillText(value))}
         placeholder="0"
-        onChange={(e) => {
-          const parsed = parseFloat(e.target.value.replace(',', '.'));
-          onChange(Number.isFinite(parsed) ? parsed : 0);
-        }}
+        onChange={(e) => skriv(e.target.value)}
+        onBlur={() => setText(null)}
         className="tnum w-full min-w-0 bg-transparent py-2 text-center text-[15px] text-white outline-none placeholder:text-[var(--ink-3)]"
         aria-label={suffix}
       />
@@ -364,9 +432,12 @@ function ExercisePicker({
   taken: string[];
   onPick: (e: Exercise) => void;
   onClose: () => void;
-  onCreate: (namn: string) => void;
+  /** Ska ge `false` när övningen inte gick att spara. */
+  onCreate: (namn: string) => Promise<boolean>;
 }) {
   const [query, setQuery] = useState('');
+  const [skapar, setSkapar] = useState(false);
+  const [misslyckades, setMisslyckades] = useState(false);
 
   const filtered = exercises.filter((e) =>
     e.name.toLowerCase().includes(query.trim().toLowerCase()),
@@ -393,14 +464,19 @@ function ExercisePicker({
           <Button
             rounded
             className="mt-3"
-            onClick={() => {
-              onCreate(query.trim());
-              setQuery('');
+            disabled={skapar}
+            onClick={async () => {
+              setSkapar(true);
+              const ok = await onCreate(query.trim());
+              setSkapar(false);
+              setMisslyckades(!ok);
+              if (ok) setQuery('');
             }}
           >
             Skapa &quot;{query.trim()}&quot;
           </Button>
         )}
+        {misslyckades && <SparFel />}
 
         <div className="mt-4 space-y-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           {Object.entries(grouped).map(([muscle, list]) => (
@@ -579,7 +655,7 @@ function History({
   exercises: Exercise[];
   weeks: ReturnType<typeof weeklyLoad>;
   lastVolume: number;
-  onRemove: (id: string) => void;
+  onRemove: (id: string) => Promise<boolean>;
 }) {
   const byId = useMemo(() => new Map(exercises.map((e) => [e.id, e])), [exercises]);
 
@@ -630,13 +706,12 @@ function History({
                   {workout.exercises.reduce((a, e) => a + e.sets.length, 0)} set
                 </p>
               </div>
-              <button
-                onClick={() => onRemove(workout.id)}
-                className="p-1.5 text-[var(--ink-3)] active:text-[#ff6b4a]"
-                aria-label={`Ta bort ${workout.name}`}
-              >
-                <IconTrash className="w-5 h-5" />
-              </button>
+              <RaderaKnapp
+                etikett={`Ta bort ${workout.name}`}
+                fraga={`Passet ${workout.name} från ${workout.date} försvinner, med alla set.`}
+                onRadera={() => onRemove(workout.id)}
+                className="p-1.5"
+              />
             </div>
             <ul className="hair-t divide-y divide-[var(--hair)]">
               {workout.exercises.map((entry) => (
@@ -644,7 +719,7 @@ function History({
                   <Row
                     label={byId.get(entry.exerciseId)?.name ?? 'Okänd övning'}
                     sub={entry.sets
-                      .map((s) => `${s.weight}×${s.reps}`)
+                      .map((s) => `${talTillText(s.weight)}×${s.reps}`)
                       .join('  ·  ')}
                     value={`${num(
                       entry.sets.filter((s) => !s.warmup).reduce((a, s) => a + s.weight * s.reps, 0),

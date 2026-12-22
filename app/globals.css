@@ -568,3 +568,22 @@
     display: none;
   }
 }
+
+/*
+ * Bekräftelserutan. Ligger i webbläsarens topplager via showModal(), så den
+ * behöver inget z-index. Opak yta och ingen backdrop-filter: filterbudgeten
+ * är två per skärm och tillhör navigationen.
+ */
+.bekrafta {
+  margin: auto;
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 0.5px solid var(--hair);
+  border-radius: var(--r-card);
+  background: #14171d;
+  text-align: left;
+  white-space: normal;
+}
+.bekrafta::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}

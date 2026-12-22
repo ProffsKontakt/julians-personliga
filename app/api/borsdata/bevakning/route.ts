@@ -7,6 +7,7 @@ import {
   type Kalenderhandelse,
 } from '@/lib/borsapi';
 import { requireUser } from '@/lib/supabase/server';
+import { today } from '@/lib/utils';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -61,7 +62,7 @@ async function samlaFor(bolagId: string): Promise<Bevakning> {
     blankningsstatistik(bolagId),
   ]);
 
-  const idag = new Date().toISOString().slice(0, 10);
+  const idag = today();
   const nasta =
     rapporter.status === 'fulfilled'
       ? rapporter.value

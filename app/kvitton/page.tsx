@@ -3,8 +3,9 @@
 import { Block, Button, Sheet } from 'konsta/react';
 import { useMemo, useRef, useState } from 'react';
 import { BarList, StackedShare, TIER_COLORS, ColumnChart } from '@/components/charts';
-import { IconCamera, IconSparkle, IconTrash, IconWarning } from '@/components/icons';
+import { IconCamera, IconSparkle, IconWarning } from '@/components/icons';
 import Shell from '@/components/Shell';
+import { RaderaKnapp, SparFel } from '@/components/sparning';
 import { Chip, EmptyState, GlassCard, Row, SectionTitle, StatTile, Tabs } from '@/components/ui';
 import {
   buildInsights,
@@ -19,14 +20,15 @@ import { prepareImage } from '@/lib/image';
 import type { ParsedReceipt } from '@/lib/receipt-schema';
 import { useStore } from '@/lib/store';
 import type { Receipt, ReceiptItem } from '@/lib/types';
-import { kr, monthLabel, num, uid } from '@/lib/utils';
+import { kr, monthLabel, num, today, uid } from '@/lib/utils';
 
 type View = 'oversikt' | 'varor' | 'kvitton';
 
 export default function KvittonPage() {
-  const { state, ready, addReceipt, removeReceipt, uploadImage, error: storeError } = useStore();
+  const { state, ready, addReceipt, removeReceipt, uploadImage } = useStore();
   const [view, setView] = useState<View>('oversikt');
   const [busy, setBusy] = useState(false);
+  const [misslyckades, setMisslyckades] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ parsed: ParsedReceipt; imageKey?: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -75,9 +77,10 @@ export default function KvittonPage() {
     const { parsed, imageKey } = draft;
 
     setBusy(true);
-    await addReceipt({
+    setMisslyckades(false);
+    const ok = await addReceipt({
       store: parsed.store || 'Okänd butik',
-      purchasedAt: parsed.purchasedAt || new Date().toISOString().slice(0, 10),
+      purchasedAt: parsed.purchasedAt || today(),
       total: parsed.total,
       currency: 'SEK',
       source: 'llm',
@@ -99,13 +102,16 @@ export default function KvittonPage() {
       })),
     });
     setBusy(false);
-    setDraft(null);
+    // Tolkningen har kostat ett modellanrop. Den släpps först när den är sparad.
+    if (ok) setDraft(null);
+    else setMisslyckades(true);
   }
 
   function discardDraft() {
     // Den uppladdade bilden blir kvar i storage. Det är ett medvetet val:
     // hellre en föräldralös bild än ett raderingsanrop som kan misslyckas
     // och lämna kvittot utan bild.
+    setMisslyckades(false);
     setDraft(null);
   }
 
@@ -140,10 +146,10 @@ export default function KvittonPage() {
           </span>
         </Button>
 
-        {(error ?? storeError) && (
+        {error && (
           <GlassCard className="flex items-start gap-3">
             <IconWarning className="w-5 h-5 shrink-0 text-[#ff6b4a]" />
-            <p className="text-[14px] leading-relaxed text-white/80">{error ?? storeError}</p>
+            <p className="text-[14px] leading-relaxed text-white/80">{error}</p>
           </GlassCard>
         )}
 
@@ -185,9 +191,10 @@ export default function KvittonPage() {
         <ReceiptList receipts={receipts} onRemove={removeReceipt} />
       )}
 
+      {/* Inget onBackdropClick: ett feltryck bredvid arket kastade en tolkning
+          som redan kostat pengar. Kasta är ett eget, uttalat val. */}
       <Sheet
         opened={draft !== null}
-        onBackdropClick={discardDraft}
         className="max-h-[88vh] overflow-auto pb-safe"
       >
         {draft && (
@@ -246,6 +253,13 @@ export default function KvittonPage() {
                 );
               })}
             </ul>
+
+            {!draft.imageKey && (
+              <p className="mt-3 text-[13px] leading-relaxed text-[var(--ink-2)]">
+                Bilden gick inte att spara. Varorna går att spara ändå.
+              </p>
+            )}
+            {misslyckades && <SparFel />}
 
             <div className="sticky bottom-0 -mx-4 mt-4 flex gap-2 border-t-[0.5px] border-white/10 bg-black/70 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
               <Button rounded outline onClick={discardDraft} className="flex-1">
@@ -434,7 +448,7 @@ function ReceiptList({
   onRemove,
 }: {
   receipts: Receipt[];
-  onRemove: (r: Receipt) => void;
+  onRemove: (r: Receipt) => Promise<boolean>;
 }) {
   return (
     <Block className="!mt-0 space-y-0">
@@ -457,13 +471,12 @@ function ReceiptList({
                   <span className="tnum text-[16px] font-semibold text-white">
                     {kr(receipt.total)}
                   </span>
-                  <button
-                    onClick={() => onRemove(receipt)}
-                    className="p-1.5 text-[var(--ink-3)] active:text-[#ff6b4a]"
-                    aria-label={`Ta bort kvitto från ${receipt.store}`}
-                  >
-                    <IconTrash className="w-5 h-5" />
-                  </button>
+                  <RaderaKnapp
+                    etikett={`Ta bort kvitto från ${receipt.store}`}
+                    fraga={`Kvittot från ${receipt.store} på ${kr(receipt.total)} försvinner, med alla varor och bilden.`}
+                    onRadera={() => onRemove(receipt)}
+                    className="p-1.5"
+                  />
                 </div>
               </div>
 

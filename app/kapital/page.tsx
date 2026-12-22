@@ -4,21 +4,25 @@ import { Block, Button } from 'konsta/react';
 import { useMemo, useState } from 'react';
 import { BarList } from '@/components/charts';
 import HoldingForm from '@/components/HoldingForm';
-import { IconPlus, IconSparkle, IconTrash, IconWarning } from '@/components/icons';
+import { IconPlus, IconSparkle, IconWarning } from '@/components/icons';
 import Shell from '@/components/Shell';
+import { RaderaKnapp } from '@/components/sparning';
 import { Chip, EmptyState, GlassCard, Row, SectionTitle, StatTile, Tabs } from '@/components/ui';
 import { concentrationWarnings, exposureBy, summarize, valuate } from '@/lib/analytics';
 import { useStore } from '@/lib/store';
+import { talTillText } from '@/lib/tal';
 import type { Holding } from '@/lib/types';
 import { kr, pct } from '@/lib/utils';
 
 type View = 'portfolj' | 'exponering' | 'bevakning' | 'briefing';
 
 export default function KapitalPage() {
-  const { state, ready, saveHolding, removeHolding, error: storeError } = useStore();
+  const { state, ready, saveHolding, removeHolding } = useStore();
   const [view, setView] = useState<View>('portfolj');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Holding | undefined>();
+  // Byts efter varje sparat innehav, så nästa formulär börjar tomt.
+  const [omgang, setOmgang] = useState(0);
 
   const holdings = state.holdings;
   const summary = useMemo(() => summarize(holdings, state.cashflows), [holdings, state.cashflows]);
@@ -29,8 +33,11 @@ export default function KapitalPage() {
   const warnings = useMemo(() => concentrationWarnings(holdings), [holdings]);
 
   async function handleSave(holding: Holding) {
-    await saveHolding(holding);
+    if (!(await saveHolding(holding))) return false;
+    setFormOpen(false);
     setEditing(undefined);
+    setOmgang((n) => n + 1);
+    return true;
   }
 
   return (
@@ -85,7 +92,7 @@ export default function KapitalPage() {
             setEditing(h);
             setFormOpen(true);
           }}
-          onRemove={(id) => void removeHolding(id)}
+          onRemove={removeHolding}
         />
       ) : view === 'exponering' ? (
         <Exposure holdings={holdings} />
@@ -96,14 +103,14 @@ export default function KapitalPage() {
       )}
 
       <HoldingForm
-        key={editing?.id ?? 'ny'}
+        key={editing?.id ?? `ny-${omgang}`}
         opened={formOpen}
         initial={editing}
         onClose={() => {
           setFormOpen(false);
           setEditing(undefined);
         }}
-        onSave={(h) => void handleSave(h)}
+        onSave={handleSave}
       />
     </Shell>
   );
@@ -122,7 +129,7 @@ function Portfolio({
   valuations: ReturnType<typeof valuate>;
   warnings: string[];
   onEdit: (h: Holding) => void;
-  onRemove: (id: string) => void;
+  onRemove: (id: string) => Promise<boolean>;
 }) {
   return (
     <Block className="!mt-0 space-y-0">
@@ -163,7 +170,7 @@ function Portfolio({
                   label={v.holding.name}
                   sub={[
                     v.holding.ticker,
-                    `${v.holding.quantity} × ${v.holding.avgCost} ${v.holding.currency}`,
+                    `${talTillText(v.holding.quantity)} × ${talTillText(v.holding.avgCost)} ${v.holding.currency}`,
                     v.holding.account,
                     v.hasPrice ? null : 'ingen kurs',
                   ]
@@ -185,13 +192,11 @@ function Portfolio({
                   }
                 />
               </div>
-              <button
-                onClick={() => onRemove(v.holding.id)}
-                className="px-3 py-4 text-[var(--ink-3)] active:text-[#ff6b4a]"
-                aria-label={`Ta bort ${v.holding.name}`}
-              >
-                <IconTrash className="w-5 h-5" />
-              </button>
+              <RaderaKnapp
+                etikett={`Ta bort ${v.holding.name}`}
+                fraga={`Innehavet ${v.holding.name} värt ${kr(v.marketValue)} försvinner ur portföljen.`}
+                onRadera={() => onRemove(v.holding.id)}
+              />
             </li>
           ))}
         </ul>

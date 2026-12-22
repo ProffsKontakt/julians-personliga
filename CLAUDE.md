@@ -36,7 +36,7 @@ ambient-gradienten och allt glas blir grått. Ambienten renderas av `<Shell>`
 (och av inloggningssidan), inte av layouten — den måste ligga inuti det
 `data-tron`-satta trädet för att ärva skärmens accent.
 
-### Tre fällor som kostat tid, i tur och ordning
+### Fem fällor som kostat tid, i tur och ordning
 
 1. **`@theme`-tokens bakas in som literaler.** Tailwind v4 kan expandera
    `--color-primary` till ett hexvärde i utvecklingsbygget men lämna det som
@@ -54,6 +54,12 @@ ambient-gradienten och allt glas blir grått. Ambienten renderas av `<Shell>`
 3. **Konstas `colors`-props sätts med `!`.** `colors={{ bgIos: '…' }}` slår ut
    en egen klass på samma element. Tabbaren blev genomskinlig av precis det.
    Låt `bgClassName` bära bakgrunden och skicka ingen `colors`-override.
+4. **Tabbaren ligger på `z-30`, under arken.** Konstas `Sheet` är `z-40`. När
+   tabbaren också låg där täckte den Spara-knappen på varje telefon, och
+   appen gick inte att använda i tre månader utan att något larmade.
+5. **Lägg aldrig ett `Sheet` inuti ett `Block`.** Block är `relative z-10` och
+   har egen stacking context, så arket hamnar under tabbaren oavsett z-index.
+   Rendera arket som syskon till blocket.
 
 ## Designspråk — Tron
 
@@ -228,10 +234,23 @@ Resultat             = Σ TB (vunna) − Σ fasta kostnader för månaden
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
   webbläsaren, och där ligger bara Supabase-URL och den publika nyckeln.
 
+## Inmatning och sparande
+
+- Tal som en människa skrivit läses med `tolkaTal()` i `lib/tal.ts`, aldrig
+  `parseFloat` eller `Number`. `parseFloat('1 250')` är 1.
+- Dagens datum är `today()`, som räknar svensk tid. Aldrig `toISOString()`.
+- Skrivningarna i `useStore()` svarar `true`/`false`. Vid `false` behålls det
+  användaren skrivit och felet visas där det hände (`SparFel`).
+- Läsfel kastas i `lib/repo.ts`. De får aldrig bli en tom lista.
+- Radering går via `RaderaKnapp`, som frågar först.
+- En avstängd Spara-knapp säger varför (`Hinder`).
+
 ## Innan du säger att något är klart
 
 ```bash
 npm run typecheck
+npm test
+npm run test:e2e   # mobilvy mot en låtsasdatabas; bygger om .next
 npm run build
 ```
 
