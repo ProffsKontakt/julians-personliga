@@ -163,11 +163,15 @@ konto. En trigger på `auth.users` avvisar registrering med annan adress.
   samma publika nyckel; sessionen kommer från kakan.
 - Schemat ligger i `supabase/migrations/`. Ändras `lib/types.ts` ska en ny
   migration följa med — enum-värdena finns på båda ställena.
+- Filnamnet börjar med samma versionsnummer som i databasens migrationshistorik.
+  Körs något mot databasen ska filen med samma nummer in i repot samtidigt.
+- Ägarens mejladress står bara i databasen. Repot har en platshållare som
+  stänger registreringen helt; skriv aldrig in den riktiga adressen här.
 
 ### Företagsmodulen
 
-`companies`, `deals` och `fixed_costs` (migrationerna `0002_foretag.sql` och
-`0003_flera_bolag.sql`). Distinktionen är hela poängen: en affärs **rörliga**
+`companies`, `deals` och `fixed_costs` (migrationerna `…_foretag.sql` och
+`…_flera_bolag.sql`). Distinktionen är hela poängen: en affärs **rörliga**
 kostnad försvinner om affären inte blir av, de **fasta** löper ändå.
 
 **Flera bolag.** Varje affär och fast kostnad bär `company_id`. Dashboarden
@@ -218,8 +222,8 @@ Resultat             = Σ TB (vunna) − Σ fasta kostnader för månaden
    anonymt anrop och en faktura är för tunt.
 4. **`getUser()`, aldrig `getSession()`** på serversidan. Den senare läser bara
    kakan, som klienten kan ha hittat på.
-5. **Omdirigeringsmål valideras.** `/auth/callback` släpper bara igenom interna
-   sökvägar; en öppen omdirigering där skickar användaren vidare med sessionen
+5. **Omdirigeringsmål valideras** med `internSokvag()` i `lib/omdirigering.ts`,
+   aldrig med en egen koll av de första tecknen. Bara interna sökvägar släpps igenom; en öppen omdirigering där skickar användaren vidare med sessionen
    nyss satt.
 
 ## Externa datakällor
@@ -250,6 +254,7 @@ Resultat             = Σ TB (vunna) − Σ fasta kostnader för månaden
 ```bash
 npm run typecheck
 npm test
+npm run test:db    # bygger schemat från noll i en tillfällig Postgres
 npm run test:e2e   # mobilvy mot en låtsasdatabas; bygger om .next
 npm run build
 ```

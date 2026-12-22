@@ -6,6 +6,7 @@ import { Suspense, useState } from 'react';
 import { IconCheck, IconSparkle, IconWarning } from '@/components/icons';
 import { Monogram } from '@/components/Shell';
 import { GlassCard } from '@/components/ui';
+import { internSokvag } from '@/lib/omdirigering';
 import { supabaseBrowser } from '@/lib/supabase/client';
 
 export default function LoginPage() {
@@ -64,7 +65,7 @@ function LoginInner() {
 
       // Hård navigering, inte router.push: middleware måste läsa den nysatta
       // sessionskakan, och det sker först vid en riktig förfrågan.
-      window.location.href = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+      window.location.href = internSokvag(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Något gick fel.');
       setState('idle');
