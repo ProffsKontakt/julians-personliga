@@ -1,3 +1,5 @@
+import { requireUser } from '@/lib/supabase/server';
+
 export const runtime = 'nodejs';
 
 /**
@@ -37,6 +39,9 @@ async function fetchQuote(symbol: string, token: string): Promise<Quote | null> 
 }
 
 export async function POST(request: Request) {
+  const auth = await requireUser();
+  if (!auth.ok) return auth.response;
+
   const token = process.env.FINNHUB_API_KEY;
   if (!token) {
     return Response.json(

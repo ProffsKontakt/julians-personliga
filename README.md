@@ -114,6 +114,21 @@ Schemat ligger i `supabase/migrations/`. Lagret mot databasen är samlat i
 `lib/repo.ts`; vyerna pratar aldrig med Supabase direkt utan går via
 `useStore()`.
 
+### Bygga upp databasen från noll
+
+1. Skapa ett Supabase-projekt och kör filerna i `supabase/migrations/` i
+   namnordning, med `supabase db push` eller i SQL-editorn.
+2. Registreringen är nu stängd för alla. Öppna SQL-editorn och kör
+   `create or replace function public.endast_tillaten_agare()` ur
+   `…_ett_konto.sql` igen, med din egen adress i stället för platshållaren.
+   Skriv den med små bokstäver och lägg inte in den i repot.
+3. Skapa kontot under Authentication → Users.
+
+`npm run test:db` gör samma uppbyggnad i en tillfällig databas och kontrollerar
+låset, radnivåsäkerheten och ägarregeln för kvittobilder.
+
+---
+
 ## Kodkarta
 
 ```
@@ -174,7 +189,13 @@ efteråt och deploya om för att slå på AI-funktionerna.
 ```bash
 npm run build      # produktion
 npm run typecheck  # tsc --noEmit
+npm test           # enhetstester
+npm run test:db    # schemat från noll; kräver Postgres (PGHOST, PGUSER …)
+npm run test:e2e   # mobilvy mot en låtsasdatabas
 ```
+
+GitHub Actions kör allt detta på varje pull request och på `main`
+(`.github/workflows/test.yml`), plus en kontroll av kända sårbarheter.
 
 ---
 

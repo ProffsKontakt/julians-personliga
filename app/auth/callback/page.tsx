@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { IconSparkle, IconWarning } from '@/components/icons';
 import { GlassCard } from '@/components/ui';
+import { internSokvag } from '@/lib/omdirigering';
 import { supabaseBrowser } from '@/lib/supabase/client';
 
 export default function CallbackPage() {
@@ -39,10 +40,9 @@ function CallbackInner() {
     if (korde.current) return;
     korde.current = true;
 
-    const next = params.get('next') ?? '/';
     // Öppen omdirigering är en riktig sårbarhet: ?next=https://exempel.se
     // hade skickat användaren dit med sessionen nyss satt.
-    const mal = next.startsWith('/') && !next.startsWith('//') ? next : '/';
+    const mal = internSokvag(params.get('next'));
 
     let stada: (() => void) | undefined;
 
