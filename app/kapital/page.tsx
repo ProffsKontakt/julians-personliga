@@ -3,37 +3,45 @@
 import { Block, Button } from 'konsta/react';
 import { useEffect, useMemo, useState } from 'react';
 import { BarList } from '@/components/charts';
+import Bevakning from '@/components/Bevakning';
 import HoldingForm from '@/components/HoldingForm';
-import { IconPlus, IconSparkle, IconWarning } from '@/components/icons';
+import { IconPlus, IconWarning } from '@/components/icons';
+import { Kassaflodesark, Kassaflodeslista } from '@/components/Kassafloden';
+import Omvarld from '@/components/Omvarld';
 import Shell from '@/components/Shell';
 import { RaderaKnapp } from '@/components/sparning';
 import { Chip, EmptyState, GlassCard, Row, SectionTitle, StatTile, Tabs } from '@/components/ui';
 import { concentrationWarnings, exposureBy, summarize, valuate } from '@/lib/analytics';
 import { arFond, genomlysPortfolj, type Innehavssvar } from '@/lib/exponering';
-import { useFondkurser } from '@/lib/fondkurser';
+import { useKurser } from '@/lib/kurser';
 import { useStore } from '@/lib/store';
 import { talTillText } from '@/lib/tal';
-import type { Holding } from '@/lib/types';
+import type { CashFlow, Holding } from '@/lib/types';
 import { kr, pct } from '@/lib/utils';
 
 type View = 'portfolj' | 'exponering' | 'bevakning' | 'briefing';
 
 export default function KapitalPage() {
-  const { state, ready, saveHolding, removeHolding } = useStore();
-  const kursfel = useFondkurser();
+  const { state, ready, saveHolding, removeHolding, valutor } = useStore();
+  const fx = valutor.kurser;
+  const kursfel = useKurser();
   const [view, setView] = useState<View>('portfolj');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Holding | undefined>();
   // Byts efter varje sparat innehav, så nästa formulär börjar tomt.
   const [omgang, setOmgang] = useState(0);
+  const [flode, setFlode] = useState<CashFlow | null | undefined>();
 
   const holdings = state.holdings;
-  const summary = useMemo(() => summarize(holdings, state.cashflows), [holdings, state.cashflows]);
-  const valuations = useMemo(
-    () => valuate(holdings).sort((a, b) => b.marketValue - a.marketValue),
-    [holdings],
+  const summary = useMemo(
+    () => summarize(holdings, state.cashflows, fx),
+    [holdings, state.cashflows, fx],
   );
-  const warnings = useMemo(() => concentrationWarnings(holdings), [holdings]);
+  const valuations = useMemo(
+    () => valuate(holdings, fx).sort((a, b) => b.marketValue - a.marketValue),
+    [holdings, fx],
+  );
+  const warnings = useMemo(() => concentrationWarnings(holdings, fx), [holdings, fx]);
 
   async function handleSave(holding: Holding) {
     if (!(await saveHolding(holding))) return false;
@@ -68,6 +76,7 @@ export default function KapitalPage() {
             [
               ['portfolj', 'Portfölj'],
             ['exponering', 'Exponering'],
+            ['bevakning', 'Bolagen'],
             ['briefing', 'Omvärlden'],
             ] as const
           }
@@ -80,7 +89,7 @@ export default function KapitalPage() {
             title="Tom portfölj"
             body="Lägg in aktier, fonder och ETF:er med antal och GAV. Kurs är valfri — utan den värderas innehavet till anskaffningsvärde, och appen säger det rakt ut i stället för att visa en påhittad siffra."
             action={
-              <Button rounded onClick={() => setFormOpen(true)} className="mt-2">
+              <Button rounded onClick={() => setFormOpen(true)} className="btn-tron mt-2">
                 Lägg till första innehavet
               </Button>
             }
@@ -97,13 +106,14 @@ export default function KapitalPage() {
             setFormOpen(true);
           }}
           onRemove={removeHolding}
+          onFlode={setFlode}
         />
       ) : view === 'exponering' ? (
         <Exposure holdings={holdings} />
       ) : view === 'bevakning' ? (
         <Bevakning holdings={holdings} />
       ) : (
-        <Briefing holdings={holdings} totalValue={summary.marketValue} />
+        <Omvarld />
       )}
 
       <HoldingForm
@@ -116,6 +126,7 @@ export default function KapitalPage() {
         }}
         onSave={handleSave}
       />
+      <Kassaflodesark rad={flode} onClose={() => setFlode(undefined)} />
     </Shell>
   );
 }
@@ -129,6 +140,7 @@ function Portfolio({
   kursfel,
   onEdit,
   onRemove,
+  onFlode,
 }: {
   summary: ReturnType<typeof summarize>;
   valuations: ReturnType<typeof valuate>;
@@ -136,7 +148,10 @@ function Portfolio({
   kursfel: string | null;
   onEdit: (h: Holding) => void;
   onRemove: (id: string) => Promise<boolean>;
+  onFlode: (c: CashFlow | null) => void;
 }) {
+  const { valutor } = useStore();
+  const utland = valuations.some((v) => v.holding.currency !== 'SEK');
   const okopplade = valuations.map((v) => v.holding).filter((h) => arFond(h) && !h.isin);
 
   return (
@@ -168,6 +183,12 @@ function Portfolio({
       )}
 
       {kursfel && <p className="px-1 pt-3 text-[12px] text-[var(--ink-2)]">{kursfel}</p>}
+      {utland && (
+        <p className="px-1 pt-3 text-[12px] leading-relaxed text-[var(--ink-3)]">
+          Omräknat med Riksbankens kurser {valutor.datum}. Vinsten på utländska innehav är utan
+          valutans egen upp- eller nedgång.
+        </p>
+      )}
 
       {okopplade.length > 0 && (
         <GlassCard className="mt-3 space-y-3">
@@ -240,8 +261,8 @@ function Portfolio({
         </>
       )}
 
-      <SectionTitle>Kassaflöden</SectionTitle>
-      <div className="grid grid-cols-2 gap-3">
+      <Kassaflodeslista onOppna={onFlode} />
+      <div className="mt-3 grid grid-cols-2 gap-3">
         <StatTile label="Insatt" value={kr(summary.deposited)} />
         <StatTile label="Uttaget" value={kr(summary.withdrawn)} />
         <StatTile label="Utdelningar" value={kr(summary.dividends)} tone="up" />
@@ -264,6 +285,7 @@ const DIMENSIONER = {
 const KALLA = { fi: 'Finansinspektionen', danske: 'Danske Invest' } as const;
 
 function Exposure({ holdings }: { holdings: Holding[] }) {
+  const fx = useStore().valutor.kurser;
   const [dimension, setDimension] = useState<keyof typeof DIMENSIONER>('sektorer');
   const [svar, setSvar] = useState<Innehavssvar | null>(null);
   const [fel, setFel] = useState<string | null>(null);
@@ -297,11 +319,11 @@ function Exposure({ holdings }: { holdings: Holding[] }) {
   }, [fraga, forsok]);
 
   const genom = useMemo(
-    () => (svar ? genomlysPortfolj(valuate(holdings), svar) : null),
-    [holdings, svar],
+    () => (svar ? genomlysPortfolj(valuate(holdings, fx), svar) : null),
+    [holdings, svar, fx],
   );
   const genomlyst = dimension === 'sektorer' || dimension === 'lander' || dimension === 'bolag';
-  const data = genomlyst ? (genom?.[dimension] ?? []) : exposureBy(holdings, dimension);
+  const data = genomlyst ? (genom?.[dimension] ?? []) : exposureBy(holdings, dimension, fx);
   const visade = dimension === 'bolag' ? data.slice(0, 20) : data;
 
   return (
@@ -370,390 +392,6 @@ function Exposure({ holdings }: { holdings: Holding[] }) {
           Ett innehav räknas fullt i varje tema det bär. Summan kan därför överstiga 100 % — det är
           meningen, teman överlappar.
         </p>
-      )}
-    </Block>
-  );
-}
-
-function Briefing({ holdings, totalValue }: { holdings: Holding[]; totalValue: number }) {
-  const [state, setState] = useState<
-    | { status: 'idle' }
-    | { status: 'loading' }
-    | { status: 'error'; message: string }
-    | { status: 'done'; brief: string; sources: { title: string; url: string }[]; at: string }
-  >({ status: 'idle' });
-
-  async function run() {
-    setState({ status: 'loading' });
-    const total = totalValue || 1;
-    const vals = valuate(holdings);
-    try {
-      const response = await fetch('/api/kapital/brief', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          holdings: vals.map((v) => ({
-            name: v.holding.name,
-            ticker: v.holding.ticker,
-            kind: v.holding.kind,
-            share: v.marketValue / total,
-            currency: v.holding.currency,
-            tags: v.holding.tags,
-          })),
-        }),
-      });
-      const payload = await response.json();
-      if (!response.ok) {
-        setState({ status: 'error', message: payload.message ?? 'Något gick fel.' });
-        return;
-      }
-      setState({
-        status: 'done',
-        brief: payload.brief,
-        sources: payload.sources ?? [],
-        at: payload.generatedAt,
-      });
-    } catch (e) {
-      setState({ status: 'error', message: e instanceof Error ? e.message : 'Nätverksfel.' });
-    }
-  }
-
-  return (
-    <Block className="!mt-0 space-y-0">
-      <SectionTitle>Omvärldsbild</SectionTitle>
-      <GlassCard className="space-y-3">
-        <p className="text-[14px] leading-relaxed text-[var(--ink-2)]">
-          Modellen söker upp vad som händer just nu och ställer det mot dina innehav — vad som talar
-          emot, vad som talar för, och vad som är värt att hålla ögonen på. Det är en lägesbild, inte
-          rådgivning.
-        </p>
-        <Button
-          rounded
-          onClick={run}
-          disabled={state.status === 'loading' || holdings.length === 0}
-        >
-          <span className="flex items-center gap-2">
-            <IconSparkle
-              className={`w-5 h-5 ${state.status === 'loading' ? 'animate-pulse' : ''}`}
-            />
-            {state.status === 'loading' ? 'Söker och analyserar…' : 'Hämta lägesbild'}
-          </span>
-        </Button>
-        {state.status === 'loading' && (
-          <p className="text-[13px] text-[var(--ink-3)]">
-            Det här tar en halv minut. Modellen gör riktiga webbsökningar.
-          </p>
-        )}
-      </GlassCard>
-
-      {state.status === 'error' && (
-        <GlassCard className="mt-3 flex items-start gap-3">
-          <IconWarning className="w-5 h-5 shrink-0 text-[#ff6b4a]" />
-          <p className="text-[14px] leading-relaxed text-white/75">{state.message}</p>
-        </GlassCard>
-      )}
-
-      {state.status === 'done' && (
-        <>
-          <SectionTitle>
-            Lägesbild {new Date(state.at).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })}
-          </SectionTitle>
-          <GlassCard>
-            <Markdown text={state.brief} />
-          </GlassCard>
-
-          {state.sources.length > 0 && (
-            <>
-              <SectionTitle>Källor</SectionTitle>
-              <GlassCard className="!p-0 overflow-hidden">
-                <ul className="divide-y divide-[var(--hair)]">
-                  {state.sources.map((source, i) => (
-                    <li key={i}>
-                      <a
-                        href={source.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block px-4 py-3 active:bg-white/[0.06]"
-                      >
-                        <span className="block truncate text-[14px] text-white">
-                          {source.title}
-                        </span>
-                        <span className="block truncate text-[12px] text-[var(--ink-3)]">
-                          {safeHost(source.url)}
-                        </span>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </GlassCard>
-            </>
-          )}
-        </>
-      )}
-    </Block>
-  );
-}
-
-function safeHost(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return url;
-  }
-}
-
-/**
- * Minimal markdown: rubriker, punktlistor, fet text, brödtext.
- * Räcker för briefingens fasta struktur och undviker ett helt beroende.
- * Texten renderas aldrig som HTML — allt går genom React som ren text.
- */
-function Markdown({ text }: { text: string }) {
-  const lines = text.split('\n');
-
-  return (
-    <div className="space-y-2">
-      {lines.map((line, i) => {
-        const trimmed = line.trim();
-        if (!trimmed) return null;
-
-        if (trimmed.startsWith('## ')) {
-          return (
-            <h3
-              key={i}
-              className="pt-3 text-[13px] font-semibold uppercase tracking-[0.08em] text-[var(--ink-3)] first:pt-0"
-            >
-              {trimmed.slice(3)}
-            </h3>
-          );
-        }
-        if (trimmed.startsWith('# ')) {
-          return (
-            <h2 key={i} className="text-[18px] font-semibold text-white">
-              {trimmed.slice(2)}
-            </h2>
-          );
-        }
-        if (/^[-*]\s/.test(trimmed)) {
-          return (
-            <p key={i} className="flex gap-2 text-[14px] leading-relaxed text-white/75">
-              <span className="text-[var(--ink-3)]">·</span>
-              <span>{bold(trimmed.replace(/^[-*]\s/, ''))}</span>
-            </p>
-          );
-        }
-        return (
-          <p key={i} className="text-[14px] leading-relaxed text-white/75">
-            {bold(trimmed)}
-          </p>
-        );
-      })}
-    </div>
-  );
-}
-
-function bold(text: string) {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith('**') && part.endsWith('**') ? (
-      <strong key={i} className="font-semibold text-white">
-        {part.slice(2, -2)}
-      </strong>
-    ) : (
-      <span key={i}>{part}</span>
-    ),
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Bolagsbevakning via BörsAPI                                         */
-/* ------------------------------------------------------------------ */
-
-interface BevakningRad {
-  bolagId: string;
-  nastaRapport: { datum: string; typ: string; period: string | null; bekraftat: boolean } | null;
-  insyn: { koper: number; saljer: number; nettoSek: number; vdNettoSek: number } | null;
-  blankning: { andel: number; antalPositioner: number; senast: string | null } | null;
-  fel: string | null;
-}
-
-const RAPPORTTYP: Record<string, string> = {
-  INTERIM: 'Delårsrapport',
-  YEAR_END: 'Bokslutskommuniké',
-  ANNUAL_REPORT: 'Årsredovisning',
-  DIVIDEND: 'Utdelning',
-  AGM: 'Årsstämma',
-};
-
-function Bevakning({ holdings }: { holdings: Holding[] }) {
-  const kopplade = useMemo(() => holdings.filter((h) => h.borsapiId), [holdings]);
-  const [rader, setRader] = useState<BevakningRad[] | null>(null);
-  const [laddar, setLaddar] = useState(false);
-  const [fel, setFel] = useState<string | null>(null);
-  const [kvot, setKvot] = useState<{ used: number; limit: number; remaining: number } | null>(null);
-
-  async function hamta() {
-    setLaddar(true);
-    setFel(null);
-    try {
-      const res = await fetch('/api/borsdata/bevakning', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bolagIds: kopplade.map((h) => h.borsapiId) }),
-      });
-      const payload = await res.json();
-      if (!res.ok) {
-        setFel(payload.message ?? 'Kunde inte hämta bolagsdata.');
-        return;
-      }
-      setRader(payload.bevakningar as BevakningRad[]);
-      setKvot(payload.kvot ?? null);
-    } catch (e) {
-      setFel(e instanceof Error ? e.message : 'Nätverksfel.');
-    } finally {
-      setLaddar(false);
-    }
-  }
-
-  const perBolag = useMemo(
-    () => new Map((rader ?? []).map((r) => [r.bolagId, r])),
-    [rader],
-  );
-
-  if (kopplade.length === 0) {
-    return (
-      <Block className="!mt-6">
-        <EmptyState
-          title="Inga innehav är kopplade till ett bolag"
-          body="Öppna ett innehav och slå upp bolaget i sökrutan högst upp. Då kan appen hämta rapportkalender, insynshandel och blankning för exakt rätt bolag. Fonder och utländska aktier finns inte hos BörsAPI."
-        />
-      </Block>
-    );
-  }
-
-  return (
-    <Block className="!mt-0 space-y-0">
-      <SectionTitle>Vad händer i bolagen</SectionTitle>
-      <GlassCard className="space-y-3">
-        <p className="text-[14px] leading-relaxed text-[var(--ink-2)]">
-          BörsAPI ger rapportkalender, insynshandel och blankning för {kopplade.length} kopplade
-          innehav. Den ger <strong className="font-semibold text-white/75">inga kurser</strong> —
-          kursen matar du in själv eller hämtar från Finnhub.
-        </p>
-        <Button rounded onClick={() => void hamta()} disabled={laddar}>
-          <span className="flex items-center gap-2">
-            <IconSparkle className={`w-5 h-5 ${laddar ? 'animate-pulse' : ''}`} />
-            {laddar ? 'Hämtar…' : 'Hämta bolagsdata'}
-          </span>
-        </Button>
-        {kvot && (
-          <p className="text-[12px] text-[var(--ink-3)]">
-            API-kvot: {kvot.used} av {kvot.limit} använda, {kvot.remaining} kvar. Kalender,
-            insyn och blankning drar ingen kvot — bara bolagssökningen gör det.
-          </p>
-        )}
-      </GlassCard>
-
-      {fel && (
-        <GlassCard className="mt-3 flex items-start gap-3">
-          <IconWarning className="w-5 h-5 shrink-0 text-[#ff6b4a]" />
-          <p className="text-[14px] leading-relaxed text-white/75">{fel}</p>
-        </GlassCard>
-      )}
-
-      {rader && (
-        <>
-          <SectionTitle>Innehav</SectionTitle>
-          <div className="space-y-3">
-            {kopplade.map((h) => {
-              const rad = perBolag.get(h.borsapiId!);
-              const netto = rad?.insyn?.nettoSek ?? 0;
-              return (
-                <GlassCard key={h.id} className="space-y-3">
-                  <div>
-                    <h3 className="text-[16px] font-semibold text-white">{h.name}</h3>
-                    <p className="text-[12px] text-[var(--ink-3)]">
-                      {[h.ticker, h.borsapiNamn !== h.name ? h.borsapiNamn : null]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                  </div>
-
-                  {rad?.fel && (
-                    <p className="text-[12px] text-[#ff6b4a]">{rad.fel}</p>
-                  )}
-
-                  <div className="grid grid-cols-1 gap-2">
-                    <Row
-                      label="Nästa rapport"
-                      sub={
-                        rad?.nastaRapport
-                          ? [
-                              RAPPORTTYP[rad.nastaRapport.typ] ?? rad.nastaRapport.typ,
-                              rad.nastaRapport.period,
-                              rad.nastaRapport.bekraftat ? 'bekräftat' : 'preliminärt',
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')
-                          : 'Inget datum publicerat'
-                      }
-                      value={rad?.nastaRapport?.datum ?? '–'}
-                    />
-                    <Row
-                      label="Insynshandel, 90 dagar"
-                      sub={
-                        rad?.insyn
-                          ? `${rad.insyn.koper} köp · ${rad.insyn.saljer} sälj${
-                              rad.insyn.vdNettoSek
-                                ? ` · VD netto ${kr(rad.insyn.vdNettoSek)}`
-                                : ''
-                            }`
-                          : 'Ingen insynshandel registrerad'
-                      }
-                      value={
-                        rad?.insyn ? (
-                          <span
-                            className={
-                              netto > 0
-                                ? 'text-[var(--accent)]'
-                                : netto < 0
-                                  ? 'text-[#ff6b4a]'
-                                  : 'text-white/70'
-                            }
-                          >
-                            {netto > 0 ? '+' : ''}
-                            {kr(netto)}
-                          </span>
-                        ) : (
-                          '–'
-                        )
-                      }
-                    />
-                    <Row
-                      label="Blankat"
-                      sub={
-                        rad?.blankning && rad.blankning.antalPositioner > 0
-                          ? `${rad.blankning.antalPositioner} aktiva positioner${
-                              rad.blankning.senast ? ` · senast ${rad.blankning.senast}` : ''
-                            }`
-                          : 'Inga anmälda positioner över 0,5 %'
-                      }
-                      value={
-                        rad?.blankning && rad.blankning.andel > 0
-                          ? `${rad.blankning.andel.toFixed(2).replace('.', ',')} %`
-                          : '–'
-                      }
-                    />
-                  </div>
-                </GlassCard>
-              );
-            })}
-          </div>
-
-          <p className="px-1 pt-3 text-[12px] leading-relaxed text-[var(--ink-3)]">
-            Insynshandel mäts över 90 dagar. Trettio dagar blir brus av en enskild transaktion,
-            trehundrasextiofem jämnar ut allt som faktiskt säger något. Blankningsandelen räknar
-            bara positioner över 0,5 %, eftersom det är där anmälningsplikten går.
-          </p>
-        </>
       )}
     </Block>
   );

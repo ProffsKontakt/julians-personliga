@@ -18,7 +18,7 @@ import {
   workoutVolume,
 } from '@/lib/analytics';
 import { kostnaderPerManad } from '@/lib/fastakostnader';
-import { useFondkurser } from '@/lib/fondkurser';
+import { useKurser } from '@/lib/kurser';
 import { useStore } from '@/lib/store';
 import { daysAgo, kr, monthLabel, monthLongLabel, num, pct, today } from '@/lib/utils';
 
@@ -33,8 +33,8 @@ import { daysAgo, kr, monthLabel, monthLongLabel, num, pct, today } from '@/lib/
  * instrumentpanel. En med hälften av instrumenten borttagna är trasig.
  */
 export default function HomePage() {
-  const { state, ready, activeCompany } = useStore();
-  useFondkurser();
+  const { state, ready, activeCompany, valutor } = useStore();
+  useKurser();
   const manad = today().slice(0, 7);
 
   /* --- Företag: det aktiva bolaget ---------------------------------- */
@@ -57,8 +57,8 @@ export default function HomePage() {
 
   /* --- Kapital ------------------------------------------------------ */
   const portfolj = useMemo(
-    () => summarize(state.holdings, state.cashflows),
-    [state.holdings, state.cashflows],
+    () => summarize(state.holdings, state.cashflows, valutor.kurser),
+    [state.holdings, state.cashflows, valutor],
   );
 
   /* --- Mat ---------------------------------------------------------- */

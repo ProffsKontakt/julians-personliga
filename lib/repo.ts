@@ -4,6 +4,7 @@ import { SEED_EXERCISES } from './seed';
 import {
   EMPTY_STATE,
   type CashFlow,
+  type Kalla,
   type Company,
   type Deal,
   type Exercise,
@@ -32,11 +33,12 @@ const maybe = (v: unknown): number | undefined =>
 /* ------------------------------------------------------------------ */
 
 export async function loadAll(db: Db, userId: string): Promise<HubState> {
-  const [receipts, holdings, cashflows, exercises, workouts, companies, deals, fixedCosts] =
+  const [receipts, holdings, cashflows, bild, exercises, workouts, companies, deals, fixedCosts] =
     await Promise.all([
       loadReceipts(db),
       db.from('holdings').select('*').order('created_at', { ascending: false }),
       db.from('cashflows').select('*').order('date', { ascending: false }),
+      db.from('omvarldsbilder').select('*').limit(1),
       db.from('exercises').select('*').order('name'),
       loadWorkouts(db),
       db.from('companies').select('*').order('created_at'),
@@ -48,6 +50,7 @@ export async function loadAll(db: Db, userId: string): Promise<HubState> {
   // "inga affärer" — och dessutom lagt in startdatan en gång till nedan.
   check(holdings.error, 'Kunde inte läsa innehaven');
   check(cashflows.error, 'Kunde inte läsa kassaflödena');
+  check(bild.error, 'Kunde inte läsa omvärldsbilden');
   check(exercises.error, 'Kunde inte läsa övningarna');
   check(companies.error, 'Kunde inte läsa bolagen');
   check(deals.error, 'Kunde inte läsa affärerna');
@@ -112,6 +115,14 @@ export async function loadAll(db: Db, userId: string): Promise<HubState> {
       account: c.account,
       note: c.note ?? undefined,
     })),
+    omvarldsbild: bild.data?.[0]
+      ? {
+          text: bild.data[0].text,
+          kallor: bild.data[0].kallor as Kalla[],
+          avkortad: bild.data[0].avkortad,
+          skapad: bild.data[0].skapad,
+        }
+      : null,
     exercises: exerciseRows.map((e) => ({
       id: e.id,
       name: e.name,
@@ -354,8 +365,10 @@ export async function deleteHolding(db: Db, id: string): Promise<void> {
   check(error, 'Kunde inte ta bort innehavet');
 }
 
-export async function insertCashflow(db: Db, userId: string, c: CashFlow): Promise<void> {
-  const { error } = await db.from('cashflows').insert({
+/** Nytt eller ändrat. Id sätts av klienten, så ett nytt försök dubblerar inte. */
+export async function saveCashflow(db: Db, userId: string, c: CashFlow): Promise<void> {
+  const { error } = await db.from('cashflows').upsert({
+    id: c.id,
     user_id: userId,
     date: c.date,
     amount: c.amount,
@@ -364,6 +377,11 @@ export async function insertCashflow(db: Db, userId: string, c: CashFlow): Promi
     note: c.note ?? null,
   });
   check(error, 'Kunde inte spara kassaflödet');
+}
+
+export async function deleteCashflow(db: Db, id: string): Promise<void> {
+  const { error } = await db.from('cashflows').delete().eq('id', id);
+  check(error, 'Kunde inte ta bort kassaflödet');
 }
 
 export async function insertExercise(

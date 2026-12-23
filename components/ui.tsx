@@ -227,7 +227,10 @@ export function Tabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(key)}
-            className="flex-1 rounded-full px-3 py-2 text-[14px] font-medium transition-all duration-200"
+            className={`rounded-full py-2 font-medium transition-all duration-200 ${
+              // Fyra flikar får inte plats i lika breda fält på en telefon.
+              options.length > 3 ? 'flex-auto px-1.5 text-[13px] sm:px-3 sm:text-[14px]' : 'flex-1 px-3 text-[14px]'
+            }`}
             style={
               active
                 ? {

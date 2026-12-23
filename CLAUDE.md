@@ -259,10 +259,19 @@ Resultat             = Σ TB (vunna) − Σ fasta kostnader för månaden
   - *Swedbank Robur*: dagskurs.
   Tolkarna (`tolka.ts`) kastar när formatet inte känns igen. Det en källa inte
   täcker hamnar i "Okänt"; summan är alltid hela portföljen. Bara ISIN och
-  söktext skickas till servern, aldrig antal eller belopp. Andra fondbolag har
-  innehav via FI men ingen kurskälla: kursen skrivs för hand.
+  söktext skickas till servern, aldrig antal eller belopp.
 - En automatisk kurs skriver aldrig över en senare handskriven (`nyaKurser()`).
-- **Finnhub** — kurser. Gratisnivån täcker i praktiken bara amerikanska aktier.
+- **Kurser** — `lib/avanza.ts`, tolkarna i `lib/kurstolk.ts`, rutten `/api/kurser`.
+  Danske och Robur läses ur egna listor; alla andra fonder, aktier och ETF:er ur
+  Avanzas öppna webbsidor. Det är **inget utlovat API** och kan sluta fungera:
+  tolkarna kastar, och den senast sparade kursen ligger kvar med sitt datum.
+  Samma ISIN handlas på flera börser, så **valutan måste stämma** med innehavets.
+- **Valutakurser** — Riksbanken, `useStore().valutor`. `analytics.ts` tar dem som
+  argument utan förval, så att ingen vy kan räkna med en gammal konstant.
+- **Omvärldsbilden** (`/api/kapital/brief`) tar minuter. Rutten skickar mellanslag
+  medan modellen arbetar, så att Safari inte ger upp, och **fel ligger därför i
+  kroppen** med status 200. `after()` gör klart och sparar även om klienten
+  försvunnit. En rad per användare i `omvarldsbilder`.
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
   webbläsaren, och där ligger bara Supabase-URL och den publika nyckeln.
 

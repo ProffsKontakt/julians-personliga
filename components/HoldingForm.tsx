@@ -6,6 +6,7 @@ import { IconCheck, IconSparkle, IconWarning } from '@/components/icons';
 import { Hinder, SparFel } from '@/components/sparning';
 import { arFond, kortnamn } from '@/lib/exponering';
 import type { Soktraff } from '@/lib/fonder/kallor';
+import { VALUTOR, type Kurssvar } from '@/lib/kurstolk';
 import { talTillText, tolkaTal } from '@/lib/tal';
 import {
   ACCOUNT_TYPES,
@@ -16,8 +17,6 @@ import {
   type HoldingKind,
 } from '@/lib/types';
 import { uid } from '@/lib/utils';
-
-const CURRENCIES: Currency[] = ['SEK', 'USD', 'EUR', 'NOK', 'DKK'];
 
 const EMPTY = {
   name: '',
@@ -32,7 +31,7 @@ const EMPTY = {
   borsapiId: '' as string,
   borsapiNamn: '' as string,
   isin: '',
-  /** Dagen en uppslagen fondkurs gäller. Tom när kursen är skriven för hand. */
+  /** Dagen en uppslagen kurs gäller. Tom när kursen är skriven för hand. */
   kursdag: '',
 };
 
@@ -145,6 +144,24 @@ export default function HoldingForm({
     setTraffar(null);
   }
 
+  /** Fyller i kurs och valuta för det valda papperet, om man inte hunnit skriva själv. */
+  async function slaUppKurs(isin: string) {
+    const valuta = initial?.currency;
+    const res = await fetch('/api/kurser', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ papper: [{ nyckel: isin, isin, valuta }] }),
+    }).catch(() => null);
+    const svar: Kurssvar | null = res?.ok ? await res.json() : null;
+    const k = svar?.kurser[0];
+    if (!k) return;
+    setForm((f) =>
+      f.isin === isin && f.lastPrice === ''
+        ? { ...f, currency: k.valuta, lastPrice: talTillText(k.kurs), kursdag: k.datum }
+        : f,
+    );
+  }
+
   function valjBolag(t: Bolagstraff) {
     setForm((f) => ({
       ...f,
@@ -152,6 +169,8 @@ export default function HoldingForm({
       ticker: t.ticker ?? f.ticker,
       kind: 'aktie',
       isin: t.isin ?? '',
+      lastPrice: '',
+      kursdag: '',
       borsapiId: t.id,
       borsapiNamn: t.name,
       tags: [
@@ -161,22 +180,24 @@ export default function HoldingForm({
         ]),
       ].join(', '),
     }));
+    if (t.isin) void slaUppKurs(t.isin);
     stangSok();
   }
 
   function valjTraff(t: Soktraff) {
-    const valuta = CURRENCIES.find((c) => c === t.kurs?.valuta);
+    const valuta = VALUTOR.find((c) => c === t.kurs?.valuta);
     setForm((f) => ({
       ...f,
       name: kortnamn(t.namn),
-      kind: t.typ === 'aktie' ? 'aktie' : f.kind === 'etf' ? 'etf' : 'fond',
+      kind: t.typ === 'fond' && f.kind === 'etf' ? 'etf' : t.typ,
       isin: t.isin,
       borsapiId: '',
       borsapiNamn: '',
       ...(t.kurs && valuta
         ? { currency: valuta, lastPrice: talTillText(t.kurs.kurs), kursdag: t.kurs.datum }
-        : {}),
+        : { lastPrice: '', kursdag: '' }),
     }));
+    if (!t.kurs || !valuta) void slaUppKurs(t.isin);
     stangSok();
   }
 
@@ -334,7 +355,7 @@ export default function HoldingForm({
             type="text"
             placeholder="INVE-B.ST"
             value={form.ticker}
-            info="Används för automatisk kurshämtning när FINNHUB_API_KEY finns."
+            info="Behövs bara när innehavet inte är kopplat ovan. Då hämtas kursen på den."
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('ticker', e.target.value)}
           />
           <ListInput
@@ -361,7 +382,12 @@ export default function HoldingForm({
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('quantity', e.target.value)}
           />
           <ListInput
-            label="GAV per andel"
+            label={`GAV per andel, ${form.currency}`}
+            info={
+              form.currency === 'SEK'
+                ? undefined
+                : `I ${form.currency}, inte i kronor. Visar banken kronor räknar du om med kursen du köpte för.`
+            }
             type="text"
             inputMode="decimal"
             placeholder="248,50"
@@ -369,12 +395,12 @@ export default function HoldingForm({
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('avgCost', e.target.value)}
           />
           <ListInput
-            label="Senaste kurs (valfritt)"
+            label={`Senaste kurs, ${form.currency} (valfritt)`}
             type="text"
             inputMode="decimal"
             placeholder="271,00"
             value={form.lastPrice}
-            info="Lämnas den tom värderas innehavet till anskaffningsvärde — och appen säger det."
+            info="Hämtas automatiskt för det som är kopplat. Annars räknas innehavet till anskaffningsvärde."
             onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
               setForm((f) => ({ ...f, lastPrice: e.target.value, kursdag: '' }))
             }
@@ -388,7 +414,7 @@ export default function HoldingForm({
               set('currency', e.target.value as Currency)
             }
           >
-            {CURRENCIES.map((c) => (
+            {VALUTOR.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
@@ -428,7 +454,7 @@ export default function HoldingForm({
           <Button rounded outline onClick={onClose} className="flex-1">
             Avbryt
           </Button>
-          <Button rounded onClick={() => void submit()} disabled={hinder !== null || sparar} className="flex-[2]">
+          <Button rounded onClick={() => void submit()} disabled={hinder !== null || sparar} className="btn-tron flex-[2]">
             {sparar ? 'Sparar…' : 'Spara'}
           </Button>
         </div>

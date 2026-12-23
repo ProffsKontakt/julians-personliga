@@ -1,5 +1,6 @@
 import type { Exposure } from './analytics';
 import type { Fondinnehav } from './fonder/tolka';
+import type { Kurs, Vardepapper } from './kurstolk';
 import type { Holding } from './types';
 
 /** Svaret från /api/fonder/innehav. */
@@ -112,17 +113,35 @@ export function genomlysPortfolj(
   };
 }
 
+const kursnyckel = (h: Holding) => `${h.isin ?? h.ticker}|${h.currency}`;
+
+/** Det som går att hämta kurs för. Bara vad det är, aldrig hur mycket. */
+export function papperslista(holdings: Holding[]): Vardepapper[] {
+  const m = new Map<string, Vardepapper>();
+  for (const h of holdings) {
+    if (h.kind === 'krypto' || h.kind === 'ranta') continue;
+    // En fonds ticker säger ingenting. Den måste kopplas.
+    if (!h.isin && (h.kind === 'fond' || !h.ticker)) continue;
+    m.set(kursnyckel(h), {
+      nyckel: kursnyckel(h),
+      ...(h.isin ? { isin: h.isin } : { ticker: h.ticker }),
+      valuta: h.currency,
+    });
+  }
+  return [...m.values()].sort((a, b) => a.nyckel.localeCompare(b.nyckel));
+}
+
 /**
- * Vilka innehav en ny fondkurs ska skrivas till. En kurs som är skriven för
- * hand senare än NAV-dagen får stå kvar, och en annan valuta rörs aldrig.
+ * Vilka innehav en ny kurs ska skrivas till. En kurs som är skriven för hand
+ * senare än kursdagen får stå kvar, och en annan valuta rörs aldrig.
  */
 export function nyaKurser(
   holdings: Holding[],
-  kurser: { isin: string; kurs: number; valuta: string; datum: string }[],
+  kurser: Kurs[],
 ): { id: string; kurs: number; datum: string }[] {
   return holdings.flatMap((h) => {
-    const k = kurser.find((x) => x.isin === h.isin);
-    if (!k || !arFond(h) || k.valuta !== h.currency) return [];
+    const k = kurser.find((x) => x.nyckel === kursnyckel(h));
+    if (!k || k.valuta !== h.currency || h.kind === 'krypto' || h.kind === 'ranta') return [];
     const senast = h.lastPrice ? (h.lastPriceAt?.slice(0, 10) ?? '') : '';
     if (senast > k.datum || (senast === k.datum && h.lastPrice === k.kurs)) return [];
     return [{ id: h.id, kurs: k.kurs, datum: k.datum }];

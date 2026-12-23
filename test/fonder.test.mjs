@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { genomlysPortfolj, kortnamn, nyaKurser } from '../lib/exponering.ts';
+import { genomlysPortfolj, kortnamn, nyaKurser, papperslista } from '../lib/exponering.ts';
 import {
   fondstam,
   tolkaDanske,
@@ -141,7 +141,7 @@ test('portföljen vägs genom fonderna och det okända syns', () => {
 });
 
 test('en ny kurs skriver aldrig över en senare handskriven, eller en annan valuta', () => {
-  const k = [{ isin: 'SE0000537680', kurs: 10, valuta: 'SEK', datum: '2026-12-22' }];
+  const k = [{ nyckel: 'SE0000537680|SEK', kurs: 10, valuta: 'SEK', datum: '2026-12-22' }];
   const f = (o) => nyaKurser([innehav({ name: 'x', kind: 'fond', isin: 'SE0000537680', ...o })], k).length;
   assert.equal(f({}), 1);
   assert.equal(f({ lastPrice: 9, lastPriceAt: '2026-12-21T12:00:00Z' }), 1);
@@ -149,5 +149,19 @@ test('en ny kurs skriver aldrig över en senare handskriven, eller en annan valu
   assert.equal(f({ lastPrice: 10, lastPriceAt: '2026-12-22T12:00:00Z' }), 0);
   assert.equal(f({ lastPrice: 9, lastPriceAt: '2026-12-23T08:00:00Z' }), 0);
   assert.equal(f({ currency: 'EUR' }), 0);
-  assert.equal(f({ kind: 'aktie' }), 0);
+  assert.equal(f({ kind: 'krypto' }), 0);
+});
+
+test('kurser hämtas för det som går att slå upp, utan antal och belopp', () => {
+  const i = (o) => innehav({ name: 'x', kind: 'aktie', ...o });
+  assert.deepEqual(
+    papperslista([
+      i({ isin: 'SE0000115446' }), i({ isin: 'SE0000115446', account: 'KF' }), i({ ticker: 'INVE-B.ST' }),
+      i({}), i({ kind: 'fond', ticker: 'ROBUR' }), i({ kind: 'krypto', ticker: 'BTC' }),
+    ]),
+    [
+      { nyckel: 'INVE-B.ST|SEK', ticker: 'INVE-B.ST', valuta: 'SEK' },
+      { nyckel: 'SE0000115446|SEK', isin: 'SE0000115446', valuta: 'SEK' },
+    ],
+  );
 });

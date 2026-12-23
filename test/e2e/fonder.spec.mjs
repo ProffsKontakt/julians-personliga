@@ -16,7 +16,14 @@ test('fond: sök, koppla, få kurs och se sektor och land', async ({ page }) => 
       },
     }),
   );
-  await page.route('**/api/fonder/kurser', (r) => r.fulfill({ json: { kurser: [kurs(900, '2026-12-22')], fel: [] } }));
+  await page.route('**/api/kurser', (r) =>
+    r.fulfill({
+      json: {
+        kurser: [{ nyckel: `${ISIN}|SEK`, kurs: 900, valuta: 'SEK', datum: '2026-12-22' }],
+        saknas: [], fel: [], valutor: null,
+      },
+    }),
+  );
   await page.route('**/api/fonder/innehav', (r) => {
     skickat = r.request().postDataJSON();
     return r.fulfill({
@@ -77,6 +84,5 @@ test('fond: sök, koppla, få kurs och se sektor och land', async ({ page }) => 
 
 test('fondkällorna kräver inloggning', async ({ request }) => {
   expect((await request.get('/api/fonder/sok?q=global')).status()).toBe(401);
-  expect((await request.post('/api/fonder/kurser', { data: { isin: [ISIN] } })).status()).toBe(401);
   expect((await request.post('/api/fonder/innehav', { data: { fonder: [ISIN] } })).status()).toBe(401);
 });

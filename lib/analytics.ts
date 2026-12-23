@@ -250,17 +250,10 @@ export function buildInsights(receipts: Receipt[]): Insight[] {
 /* KAPITAL                                                             */
 /* ================================================================== */
 
-/** Statiska fallback-kurser. Byts av riktiga kurser när FINNHUB_API_KEY finns. */
-export const FX_FALLBACK: Record<Currency, number> = {
-  SEK: 1,
-  USD: 10.5,
-  EUR: 11.3,
-  NOK: 0.95,
-  DKK: 1.52,
-};
+type Vaxelkurser = Record<Currency, number>;
 
-export function toSek(amount: number, currency: Currency, fx = FX_FALLBACK): number {
-  return amount * (fx[currency] ?? 1);
+export function toSek(amount: number, currency: Currency, fx: Vaxelkurser): number {
+  return amount * fx[currency];
 }
 
 export interface HoldingValuation {
@@ -273,7 +266,7 @@ export interface HoldingValuation {
   hasPrice: boolean;
 }
 
-export function valuate(holdings: Holding[], fx = FX_FALLBACK): HoldingValuation[] {
+export function valuate(holdings: Holding[], fx: Vaxelkurser): HoldingValuation[] {
   return holdings.map((holding) => {
     const costBasis = toSek(holding.avgCost * holding.quantity, holding.currency, fx);
     const hasPrice = typeof holding.lastPrice === 'number' && holding.lastPrice > 0;
@@ -301,8 +294,6 @@ export interface PortfolioSummary {
   withdrawn: number;
   dividends: number;
   fees: number;
-  /** Marknadsvärde minus nettoinsättning. Det enda avkastningsmått som inte ljuger. */
-  netReturn: number;
   /** Andel av portföljen som saknar kurs — ett mått på hur mycket du får gissa. */
   staleShare: number;
   unpricedCount: number;
@@ -311,7 +302,7 @@ export interface PortfolioSummary {
 export function summarize(
   holdings: Holding[],
   cashflows: CashFlow[],
-  fx = FX_FALLBACK,
+  fx: Vaxelkurser,
 ): PortfolioSummary {
   const vals = valuate(holdings, fx);
   const marketValue = vals.reduce((a, v) => a + v.marketValue, 0);
@@ -326,7 +317,6 @@ export function summarize(
   const withdrawn = sum('uttag');
   const dividends = sum('utdelning');
   const fees = sum('avgift');
-  const net = deposited - withdrawn;
 
   return {
     marketValue,
@@ -337,7 +327,6 @@ export function summarize(
     withdrawn,
     dividends,
     fees,
-    netReturn: net > 0 ? marketValue + withdrawn + dividends - deposited : 0,
     staleShare: marketValue > 0 ? staleValue / marketValue : 0,
     unpricedCount: unpriced.length,
   };
@@ -353,7 +342,7 @@ export interface Exposure {
 export function exposureBy(
   holdings: Holding[],
   key: 'account' | 'kind' | 'currency' | 'tags',
-  fx = FX_FALLBACK,
+  fx: Vaxelkurser,
 ): Exposure[] {
   const vals = valuate(holdings, fx);
   const map = new Map<string, number>();
@@ -379,7 +368,7 @@ export function exposureBy(
 }
 
 /** Flaggar koncentrationsrisk. Tröskeln är trubbig med flit. */
-export function concentrationWarnings(holdings: Holding[], fx = FX_FALLBACK): string[] {
+export function concentrationWarnings(holdings: Holding[], fx: Vaxelkurser): string[] {
   const vals = valuate(holdings, fx).sort((a, b) => b.marketValue - a.marketValue);
   const total = vals.reduce((a, v) => a + v.marketValue, 0);
   if (total <= 0) return [];

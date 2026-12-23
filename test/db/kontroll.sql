@@ -27,7 +27,7 @@ begin
     assert not has_table_privilege('authenticated', t.oid, 'truncate'),
       format('inloggade kan tömma %s förbi RLS', t.relname);
   end loop;
-  assert (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r') >= 11,
+  assert (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r') >= 12,
     'tabeller saknas';
 end $$;
 
@@ -80,8 +80,17 @@ do $$ begin
   assert (select tb from deals) = 600, 'täckningsbidraget räknas fel';
 end $$;
 
+-- Bara den senaste omvärldsbilden sparas.
+insert into omvarldsbilder (user_id, text) values (auth.uid(), 'ett');
+insert into omvarldsbilder (user_id, text) values (auth.uid(), 'två')
+  on conflict (user_id) do update set text = excluded.text;
+do $$ begin
+  assert (select string_agg(text, ',') from omvarldsbilder) = 'två', 'omvärldsbilden skrivs inte över';
+end $$;
+
 set test.uid = '00000000-0000-0000-0000-00000000000b';
 do $$ begin
+  assert (select count(*) from omvarldsbilder) = 0, 'B ser A:s omvärldsbild';
   assert (select count(*) from companies) = 0, 'B ser A:s bolag';
   assert (select count(*) from storage.objects) = 0, 'B ser A:s kvittobilder';
   begin

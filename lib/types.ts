@@ -124,6 +124,20 @@ export interface CashFlow {
   note?: string;
 }
 
+export interface Kalla {
+  titel: string;
+  url: string;
+}
+
+/** Den senaste lägesbilden. Bara en sparas. */
+export interface Omvarldsbild {
+  text: string;
+  kallor: Kalla[];
+  /** Tog slut på plats eller tid innan den var klar. */
+  avkortad: boolean;
+  skapad: ISODateTime;
+}
+
 /* ------------------------------------------------------------------ */
 /* Kraft (träning)                                                     */
 /* ------------------------------------------------------------------ */
@@ -321,6 +335,7 @@ export interface HubState {
   receipts: Receipt[];
   holdings: Holding[];
   cashflows: CashFlow[];
+  omvarldsbild: Omvarldsbild | null;
   exercises: Exercise[];
   programs: Program[];
   workouts: Workout[];
@@ -337,6 +352,7 @@ export const EMPTY_STATE: HubState = {
   receipts: [],
   holdings: [],
   cashflows: [],
+  omvarldsbild: null,
   exercises: [],
   programs: [],
   workouts: [],
