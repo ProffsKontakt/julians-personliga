@@ -25,6 +25,7 @@ import {
   tb,
   tg,
 } from '@/lib/analytics';
+import { arManad, bytFran, galler, kostnaderPerManad } from '@/lib/fastakostnader';
 import { COST_META, STATUS_META } from '@/lib/foretag';
 import { useStore } from '@/lib/store';
 import { talTillText, tolkaTal } from '@/lib/tal';
@@ -47,13 +48,14 @@ export default function ForetagPage() {
     activeCompany,
     saveDeal,
     removeDeal,
-    saveFixedCost,
+    saveFixedCosts,
     removeFixedCost,
   } = useStore();
   const [view, setView] = useState<View>('oversikt');
   const [dealOpen, setDealOpen] = useState(false);
   const [editing, setEditing] = useState<Deal | undefined>();
   const [costOpen, setCostOpen] = useState(false);
+  const [editingCost, setEditingCost] = useState<FixedCost | undefined>();
   const [bolagOpen, setBolagOpen] = useState(false);
   // Byts efter varje sparad rad, så nästa formulär börjar tomt. Avbryter man
   // ligger det påbörjade kvar.
@@ -65,12 +67,12 @@ export default function ForetagPage() {
     () => state.deals.filter((d) => d.companyId === bolagId),
     [state.deals, bolagId],
   );
-  const fixedCosts = useMemo(
+  const manad = today().slice(0, 7);
+  const costs = useMemo(
     () => state.fixedCosts.filter((c) => c.companyId === bolagId),
     [state.fixedCosts, bolagId],
   );
-
-  const manad = today().slice(0, 7);
+  const fixedCosts = useMemo(() => kostnaderPerManad(costs, manad), [costs, manad]);
   const period = useMemo(
     () => summarizeBusiness(deals, fixedCosts, manad),
     [deals, fixedCosts, manad],
@@ -78,7 +80,7 @@ export default function ForetagPage() {
   const totalt = useMemo(() => summarizeBusiness(deals, fixedCosts), [deals, fixedCosts]);
   const manader = useMemo(() => businessByMonth(deals, fixedCosts), [deals, fixedCosts]);
 
-  const tomt = deals.length === 0 && fixedCosts.length === 0;
+  const tomt = deals.length === 0 && costs.length === 0;
 
   return (
     <Shell
@@ -116,11 +118,11 @@ export default function ForetagPage() {
         />
       </Block>
 
-      {tomt ? (
+      {tomt && view !== 'kostnader' ? (
         <Block className="!mt-6 !px-4 lg:!px-0">
           <EmptyState
             title={activeCompany ? `Inga affärer i ${activeCompany.namn} än` : 'Inga affärer än'}
-            body="Lägg in en affär med värde och rörlig kostnad — material, underentreprenör, installationstid. Täckningsbidraget räknas ut därifrån. Fasta kostnader läggs in per månad och dras av först på resultatraden, för det är den skillnaden som gör TB meningsfullt."
+            body="Lägg in en affär med värde och rörlig kostnad — material, underentreprenör, installationstid. Täckningsbidraget räknas ut därifrån. Fasta kostnader läggs in under Kostnader och dras av först på resultatraden, för det är den skillnaden som gör TB meningsfullt."
             action={
               <Button rounded className="btn-tron mt-2" onClick={() => setDealOpen(true)}>
                 Lägg in första affären
@@ -151,9 +153,14 @@ export default function ForetagPage() {
           )}
           {view === 'kostnader' && (
             <Kostnader
-              costs={fixedCosts}
+              costs={costs}
+              manad={manad}
               onRemove={removeFixedCost}
               onAdd={() => setCostOpen(true)}
+              onEdit={(c) => {
+                setEditingCost(c);
+                setCostOpen(true);
+              }}
             />
           )}
         </Block>
@@ -177,12 +184,17 @@ export default function ForetagPage() {
       />
 
       <CostForm
-        key={`kostnad-${omgang}`}
+        key={editingCost?.id ?? `kostnad-${omgang}`}
         opened={costOpen}
-        onClose={() => setCostOpen(false)}
-        onSave={async (c) => {
-          if (!(await saveFixedCost(c))) return false;
+        initial={editingCost}
+        onClose={() => {
           setCostOpen(false);
+          setEditingCost(undefined);
+        }}
+        onSave={async (rader) => {
+          if (!(await saveFixedCosts(rader))) return false;
+          setCostOpen(false);
+          setEditingCost(undefined);
           setOmgang((n) => n + 1);
           return true;
         }}
@@ -389,18 +401,56 @@ function Affarer({
 
 function Kostnader({
   costs,
+  manad,
   onRemove,
   onAdd,
+  onEdit,
 }: {
   costs: FixedCost[];
+  manad: string;
   onRemove: (id: string) => Promise<boolean>;
   onAdd: () => void;
+  onEdit: (c: FixedCost) => void;
 }) {
-  const perManad = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const c of costs) map.set(c.manad, (map.get(c.manad) ?? 0) + c.belopp);
+  const summa = costs.filter((c) => galler(c, manad)).reduce((a, c) => a + c.belopp, 0);
+
+  // Avslutade sist: de förklarar gamla resultat men är sällan det man söker.
+  const aterkommande = useMemo(() => {
+    const avslutad = (c: FixedCost) => Number(!!c.slutar && c.slutar < manad);
+    return costs
+      .filter((c) => c.aterkommer)
+      .sort((a, b) => avslutad(a) - avslutad(b) || b.belopp - a.belopp);
+  }, [costs, manad]);
+
+  const enstaka = useMemo(() => {
+    const map = new Map<string, FixedCost[]>();
+    for (const c of costs) {
+      if (!c.aterkommer) map.set(c.manad, [...(map.get(c.manad) ?? []), c]);
+    }
     return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
   }, [costs]);
+
+  const rad = (c: FixedCost) => (
+    <li key={c.id} className="flex items-center">
+      <div className="min-w-0 flex-1">
+        <Row
+          onClick={() => onEdit(c)}
+          label={COST_META[c.kategori]}
+          sub={[c.aterkommer ? loptid(c, manad) : null, c.note].filter(Boolean).join(' · ')}
+          value={kr(c.belopp)}
+        />
+      </div>
+      <RaderaKnapp
+        etikett={`Ta bort ${COST_META[c.kategori]}`}
+        fraga={
+          c.aterkommer
+            ? `${COST_META[c.kategori]} ${kr(c.belopp)} försvinner ur alla månader, även ur tidigare resultat. Ska kostnaden bara sluta löpa, öppna den och fyll i en sista månad i stället.`
+            : `${COST_META[c.kategori]} ${kr(c.belopp)} för ${monthLabel(c.manad)} försvinner.`
+        }
+        onRadera={() => onRemove(c.id)}
+      />
+    </li>
+  );
 
   return (
     <>
@@ -417,7 +467,6 @@ function Kostnader({
       >
         Fasta kostnader
       </RuleHeading>
-
       {costs.length === 0 ? (
         <GlassCard>
           <p className="text-[14px] leading-relaxed text-[var(--ink-2)]">
@@ -426,32 +475,31 @@ function Kostnader({
           </p>
         </GlassCard>
       ) : (
+        <StatTile label={monthLongLabel(manad)} value={kr(summa)} hint="Dras av på resultatraden" />
+      )}
+
+      {aterkommande.length > 0 && (
         <>
-          {perManad.map(([manad, summa]) => (
-            <div key={manad} className="mb-3">
+          <RuleHeading>Varje månad</RuleHeading>
+          <GlassCard className="!p-0 overflow-hidden">
+            <ul className="divide-y divide-[var(--hair)]">{aterkommande.map(rad)}</ul>
+          </GlassCard>
+        </>
+      )}
+
+      {enstaka.length > 0 && (
+        <>
+          <RuleHeading>Enstaka månader</RuleHeading>
+          {enstaka.map(([m, rader]) => (
+            <div key={m} className="mb-3">
               <div className="flex items-baseline justify-between px-1 pb-2">
-                <span className="micro">{monthLabel(manad)}</span>
+                <span className="micro">{monthLabel(m)}</span>
                 <span className="tnum text-[13px] font-medium text-[var(--ink-2)]">
-                  {kr(summa)}
+                  {kr(rader.reduce((a, c) => a + c.belopp, 0))}
                 </span>
               </div>
               <GlassCard className="!p-0 overflow-hidden">
-                <ul className="divide-y divide-[var(--hair)]">
-                  {costs
-                    .filter((c) => c.manad === manad)
-                    .map((c) => (
-                      <li key={c.id} className="flex items-center">
-                        <div className="min-w-0 flex-1">
-                          <Row label={COST_META[c.kategori]} sub={c.note} value={kr(c.belopp)} />
-                        </div>
-                        <RaderaKnapp
-                          etikett={`Ta bort ${COST_META[c.kategori]}`}
-                          fraga={`${COST_META[c.kategori]} ${kr(c.belopp)} för ${monthLabel(c.manad)} försvinner.`}
-                          onRadera={() => onRemove(c.id)}
-                        />
-                      </li>
-                    ))}
-                </ul>
+                <ul className="divide-y divide-[var(--hair)]">{rader.map(rad)}</ul>
               </GlassCard>
             </div>
           ))}
@@ -459,6 +507,12 @@ function Kostnader({
       )}
     </>
   );
+}
+
+function loptid(c: FixedCost, manad: string): string {
+  const start = `${c.manad > manad ? 'börjar' : 'från'} ${monthLabel(c.manad)}`;
+  if (!c.slutar) return start;
+  return `${start} · ${c.slutar < manad ? 'slutade' : 'till och med'} ${monthLabel(c.slutar)}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -676,44 +730,73 @@ function DealForm({
 
 function CostForm({
   opened,
+  initial,
   onClose,
   onSave,
 }: {
   opened: boolean;
+  initial?: FixedCost;
   onClose: () => void;
-  onSave: (c: FixedCost) => Promise<boolean>;
+  onSave: (rader: FixedCost[]) => Promise<boolean>;
 }) {
-  const [valdManad, setManad] = useState<string | null>(null);
+  const [aterkommer, setAterkommer] = useState(initial?.aterkommer ?? true);
+  const [valdManad, setManad] = useState<string | null>(initial?.manad ?? null);
   const manad = valdManad ?? today().slice(0, 7);
-  const [kategori, setKategori] = useState<CostCategory>('lokal');
-  const [belopp, setBelopp] = useState('');
-  const [note, setNote] = useState('');
+  const [slutar, setSlutar] = useState(initial?.slutar ?? '');
+  const [kategori, setKategori] = useState<CostCategory>(initial?.kategori ?? 'lokal');
+  const [belopp, setBelopp] = useState(initial ? talTillText(initial.belopp) : '');
+  const [note, setNote] = useState(initial?.note ?? '');
+  const [rattelse, setRattelse] = useState(false);
+  const [valdFran, setFran] = useState<string | null>(null);
 
   const [sparar, setSparar] = useState(false);
   const [misslyckades, setMisslyckades] = useState(false);
 
   const b = tolkaTal(belopp) ?? 0;
-  const hinder =
-    manad === ''
-      ? 'Välj månad.'
-      : belopp.trim() === ''
-        ? 'Fyll i beloppet.'
-        : b <= 0
-          ? `Beloppet "${belopp}" går inte att spara. Skriv till exempel 12 500.`
-          : null;
+
+  // Ett nytt belopp på en löpande kostnad är tvetydigt: höjd hyra, eller
+  // felskrivet från början? Bara användaren vet, så vi frågar.
+  const nyttBelopp = !!initial?.aterkommer && aterkommer && b > 0 && b !== initial.belopp;
+  const nu = today().slice(0, 7);
+  const fran = valdFran ?? nu;
+  const byter = nyttBelopp && !rattelse;
+
+  const hinder = !arManad(manad)
+    ? 'Välj månad, till exempel 2026-01.'
+    : aterkommer && slutar !== '' && !arManad(slutar)
+      ? 'Sista månaden går inte att tolka. Skriv till exempel 2026-12 eller lämna tomt.'
+      : aterkommer && slutar !== '' && slutar < manad
+        ? 'Sista månaden kan inte ligga före den första.'
+        : belopp.trim() === ''
+          ? 'Fyll i beloppet.'
+          : b <= 0
+            ? `Beloppet "${belopp}" går inte att spara. Skriv till exempel 12 500.`
+            : byter && !arManad(fran)
+              ? 'Välj från vilken månad det nya beloppet gäller.'
+              : byter && fran <= manad
+                ? `Kostnaden börjar ${monthLabel(manad)}. Välj en senare månad för det nya beloppet, eller "Alla månader".`
+                : byter && slutar !== '' && fran > slutar
+                  ? 'Det nya beloppet börjar gälla efter den sista månaden.'
+                  : null;
 
   async function spara() {
     setSparar(true);
     setMisslyckades(false);
-    const ok = await onSave({
-      id: uid('c'),
-      companyId: '',
+    const rad: FixedCost = {
+      id: initial?.id ?? crypto.randomUUID(),
+      // Tomt companyId → butiken fyller i det aktiva bolaget.
+      companyId: initial?.companyId ?? '',
       manad,
+      aterkommer,
+      slutar: aterkommer && slutar !== '' ? slutar : undefined,
       kategori,
       belopp: b,
       note: note.trim() || undefined,
-      createdAt: new Date().toISOString(),
-    });
+      createdAt: initial?.createdAt ?? new Date().toISOString(),
+    };
+    const ok = await onSave(
+      byter && initial ? bytFran(initial, rad, fran, crypto.randomUUID()) : [rad],
+    );
     setSparar(false);
     setMisslyckades(!ok);
   }
@@ -722,29 +805,73 @@ function CostForm({
     <Sheet opened={opened} onBackdropClick={onClose} className="max-h-[88vh] overflow-auto pb-safe">
       <div className="p-4">
         <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-white/25" />
-        <h2 className="text-[20px] font-semibold text-white">Fast kostnad</h2>
+        <h2 className="text-[20px] font-semibold text-white">
+          {initial ? 'Ändra fast kostnad' : 'Fast kostnad'}
+        </h2>
         <p className="mt-1 text-[13px] leading-relaxed text-[var(--ink-2)]">
           Kostnader som löper oavsett om något säljs. De dras av på resultatraden, inte från
           täckningsbidraget.
         </p>
 
         <div className="mt-4 flex flex-col gap-3">
-          <Falt label="Månad" value={manad} onChange={setManad} typ="month" />
+          <Val
+            label="Löper"
+            value={aterkommer}
+            onChange={setAterkommer}
+            options={[
+              [true, 'Varje månad'],
+              [false, 'Bara en månad'],
+            ]}
+          />
 
-          <div>
-            <span className="micro">Kategori</span>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {COST_CATEGORIES.map((c) => (
-                <button key={c} onClick={() => setKategori(c)} type="button">
-                  <Chip color={kategori === c ? 'var(--accent)' : 'var(--ink-3)'}>
-                    {COST_META[c]}
-                  </Chip>
-                </button>
-              ))}
-            </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Falt
+              label={aterkommer ? 'Från och med' : 'Månad'}
+              value={manad}
+              onChange={setManad}
+              typ="month"
+            />
+            {aterkommer && (
+              <Falt label="Sista månad (valfri)" value={slutar} onChange={setSlutar} typ="month" />
+            )}
           </div>
 
-          <Falt label="Belopp" value={belopp} onChange={setBelopp} numerisk placeholder="0" />
+          <Val
+            label="Kategori"
+            value={kategori}
+            onChange={setKategori}
+            options={COST_CATEGORIES.map((c) => [c, COST_META[c]] as const)}
+          />
+
+          <Falt
+            label={aterkommer ? 'Belopp per månad' : 'Belopp'}
+            value={belopp}
+            onChange={setBelopp}
+            numerisk
+            placeholder="0"
+          />
+
+          {nyttBelopp && (
+            <div className="well flex flex-col gap-3 px-4 py-3">
+              <Val
+                label="Det nya beloppet gäller"
+                value={rattelse}
+                onChange={setRattelse}
+                options={[
+                  [false, 'Från en viss månad'],
+                  [true, 'Alla månader'],
+                ]}
+              />
+              {rattelse ? (
+                <p className="text-[12px] leading-relaxed text-[var(--ink-3)]">
+                  Tidigare månaders resultat räknas om. Välj det här om beloppet var fel från början.
+                </p>
+              ) : (
+                <Falt label="Nytt belopp från" value={fran} onChange={setFran} typ="month" />
+              )}
+            </div>
+          )}
+
           <Falt label="Anteckning" value={note} onChange={setNote} placeholder="valfritt" />
         </div>
 
@@ -766,6 +893,32 @@ function CostForm({
         </div>
       </div>
     </Sheet>
+  );
+}
+
+/** Ett val bland några få, som en rad brickor. */
+function Val<T extends string | boolean>({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: readonly (readonly [T, string])[];
+}) {
+  return (
+    <div role="group" aria-label={label}>
+      <span className="micro">{label}</span>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {options.map(([v, text]) => (
+          <button key={text} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>
+            <Chip color={v === value ? 'var(--accent)' : 'var(--ink-3)'}>{text}</Chip>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

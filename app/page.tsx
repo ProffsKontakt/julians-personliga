@@ -17,6 +17,7 @@ import {
   weeklyLoad,
   workoutVolume,
 } from '@/lib/analytics';
+import { kostnaderPerManad } from '@/lib/fastakostnader';
 import { useStore } from '@/lib/store';
 import { daysAgo, kr, monthLabel, monthLongLabel, num, pct, today } from '@/lib/utils';
 
@@ -41,8 +42,8 @@ export default function HomePage() {
     [state.deals, bolagId],
   );
   const fixedCosts = useMemo(
-    () => state.fixedCosts.filter((c) => c.companyId === bolagId),
-    [state.fixedCosts, bolagId],
+    () => kostnaderPerManad(state.fixedCosts.filter((c) => c.companyId === bolagId), manad),
+    [state.fixedCosts, bolagId, manad],
   );
   const foretag = useMemo(
     () => summarizeBusiness(deals, fixedCosts, manad),

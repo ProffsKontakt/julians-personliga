@@ -98,7 +98,12 @@ http
       }
       if (req.method === 'POST') {
         const nya = [kropp].flat().map((r) => ({ id: randomUUID(), created_at: new Date().toISOString(), ...r }));
-        rader.push(...nya);
+        // Upsert skickas också som POST: en rad med känt id skrivs över.
+        for (const ny of nya) {
+          const gammal = rader.find((r) => r.id === ny.id);
+          if (gammal) Object.assign(gammal, ny, { created_at: gammal.created_at });
+          else rader.push(ny);
+        }
         return svara(ettObjekt ? nya[0] : nya, 201);
       }
       if (req.method === 'PATCH') {

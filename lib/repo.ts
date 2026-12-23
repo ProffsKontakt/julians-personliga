@@ -150,6 +150,8 @@ export async function loadAll(db: Db, userId: string): Promise<HubState> {
       id: c.id,
       companyId: c.company_id,
       manad: c.manad,
+      aterkommer: c.aterkommer,
+      slutar: c.slutar ?? undefined,
       kategori: c.kategori,
       belopp: n(c.belopp),
       note: c.note ?? undefined,
@@ -510,19 +512,26 @@ export async function deleteDeal(db: Db, id: string): Promise<void> {
   check(error, 'Kunde inte ta bort affären');
 }
 
-export async function upsertFixedCost(db: Db, userId: string, c: FixedCost): Promise<void> {
-  const row = {
-    user_id: userId,
-    company_id: c.companyId,
-    manad: c.manad,
-    kategori: c.kategori,
-    belopp: c.belopp,
-    note: c.note ?? null,
-  };
-
-  const { error } = isUuid(c.id)
-    ? await db.from('fixed_costs').update(row).eq('id', c.id)
-    : await db.from('fixed_costs').insert(row);
+/**
+ * Sparar en eller flera kostnader i ETT anrop, alltså allt eller inget.
+ *
+ * Ett nytt belopp från en viss månad är två rader: den gamla avslutas och en
+ * ny tar vid. Går bara den ena igenom räknas kostnaden dubbelt eller inte alls.
+ */
+export async function upsertFixedCosts(db: Db, userId: string, costs: FixedCost[]): Promise<void> {
+  const { error } = await db.from('fixed_costs').upsert(
+    costs.map((c) => ({
+      id: c.id,
+      user_id: userId,
+      company_id: c.companyId,
+      manad: c.manad,
+      aterkommer: c.aterkommer,
+      slutar: c.aterkommer ? (c.slutar ?? null) : null,
+      kategori: c.kategori,
+      belopp: c.belopp,
+      note: c.note ?? null,
+    })),
+  );
 
   check(error, 'Kunde inte spara kostnaden');
 }

@@ -44,6 +44,28 @@ insert into companies (user_id, namn) values (auth.uid(), 'A AB');
 insert into deals (user_id, company_id, kund, titel, varde, rorlig_kostnad)
   select auth.uid(), id, 'K', 'T', 1000, 400 from companies;
 insert into storage.objects (bucket_id, name) values ('kvitton', auth.uid() || '/a.jpg');
+
+-- Återkommande kostnad: ny rad, avslut med upsert, och villkoren på slutmånaden.
+insert into fixed_costs (id, user_id, company_id, manad, belopp, aterkommer)
+  select '00000000-0000-0000-0000-0000000000c1', auth.uid(), id, '2026-01', 100, true from companies;
+insert into fixed_costs (id, user_id, company_id, manad, belopp, aterkommer, slutar)
+  select x.id, auth.uid(), c.id, x.manad, x.belopp, true, x.slutar
+  from companies c, (values
+    ('00000000-0000-0000-0000-0000000000c1'::uuid, '2026-01', 100, '2026-05'),
+    ('00000000-0000-0000-0000-0000000000c2'::uuid, '2026-06', 120, null)) x (id, manad, belopp, slutar)
+  on conflict (id) do update set slutar = excluded.slutar;
+do $$ begin
+  assert (select count(*) from fixed_costs) = 2, 'upsert på fixed_costs dubblerar';
+  begin
+    update fixed_costs set slutar = '2025-12' where manad = '2026-01';
+    raise exception 'slutmånad före startmånad godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+  begin
+    update fixed_costs set aterkommer = false where slutar is not null;
+    raise exception 'slutmånad utan återkommande godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+end $$;
+
 do $$ begin
   assert (select tb from deals) = 600, 'täckningsbidraget räknas fel';
 end $$;

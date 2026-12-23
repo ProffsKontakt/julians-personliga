@@ -174,12 +174,18 @@ konto. En trigger på `auth.users` avvisar registrering med annan adress.
 `…_flera_bolag.sql`). Distinktionen är hela poängen: en affärs **rörliga**
 kostnad försvinner om affären inte blir av, de **fasta** löper ändå.
 
+**Återkommande kostnader är EN rad.** `aterkommer` + `manad` (första) +
+`slutar` (sista, valfri). Sidorna utvecklar dem med `kostnaderPerManad()` innan
+något räknas; `analytics.ts` ser bara månadsrader. Ett nytt belopp avslutar den
+gamla raden och börjar en ny (`bytFran()`), i ett enda anrop, så att redan
+betalda månader inte räknas om.
+
 **Flera bolag.** Varje affär och fast kostnad bär `company_id`. Dashboarden
 visar ett bolag i taget — det aktiva valet ligger i `localStorage`
 (`jarvis.aktivtBolag`) via `useStore().activeCompany`, eftersom det är ett
 vyval och inte data. Första bolaget, Optimera Energi, läggs in vid första
 inloggningen på samma sätt som övningsbiblioteket. `saveDeal` och
-`saveFixedCost` fyller i det aktiva bolaget när `companyId` är tomt.
+`saveFixedCosts` fyller i det aktiva bolaget när `companyId` är tomt.
 
 **CRM-beredskap, inte CRM-integration.** Tre kolumner på `deals` — `ursprung`
 (`manuell` | `crm`), `extern_id`, `synkad_at` — och ett unikt index på

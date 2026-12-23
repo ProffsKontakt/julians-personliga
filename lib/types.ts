@@ -294,15 +294,19 @@ export const COST_CATEGORIES = [
 export type CostCategory = (typeof COST_CATEGORIES)[number];
 
 /**
- * Fast kostnad för en månad. Ligger separat från affärerna eftersom den
+ * Fast kostnad, för en månad eller återkommande. Ligger separat från affärerna eftersom den
  * löper oavsett om något säljs — det är precis den skillnaden som gör
  * täckningsbidraget meningsfullt.
  */
 export interface FixedCost {
   id: string;
   companyId: string;
-  /** Månaden kostnaden hör till, som 'YYYY-MM'. */
+  /** Månaden kostnaden hör till, som 'YYYY-MM'. För en återkommande: den första. */
   manad: string;
+  /** Löper varje månad från och med `manad`. */
+  aterkommer: boolean;
+  /** Sista månaden för en återkommande kostnad. Undefined = löper tills vidare. */
+  slutar?: string;
   kategori: CostCategory;
   belopp: number;
   note?: string;
