@@ -11,6 +11,7 @@ import {
   businessByMonth,
   buildInsights,
   flattenItems,
+  isOpen,
   spendByTier,
   summarize,
   summarizeBusiness,
@@ -91,7 +92,13 @@ export default function HomePage() {
   const punkter = lagesrapport({
     harForetag,
     manaden: foretag,
-    totalt: foretagTotalt,
+    // Hubbens affärer går inte att ändra här, så dem finns inget att göra åt.
+    totalt: {
+      ejFakturerat: foretagTotalt.ejFakturerat,
+      pipelineUtanSannolikhetAntal: deals.filter(
+        (d) => d.ursprung !== 'crm' && isOpen(d) && d.sannolikhet === undefined,
+      ).length,
+    },
     innehav: state.holdings.length,
     utanKurs: portfolj.unpricedCount,
     dagarSedanPass: senaste ? Math.round((Date.parse(today()) - Date.parse(senaste)) / 86_400_000) : null,

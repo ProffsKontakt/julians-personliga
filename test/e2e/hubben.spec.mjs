@@ -1,0 +1,90 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+
+async function loggaIn(page, till = '/foretag') {
+  await page.goto('/login');
+  const email = `${randomUUID()}@example.com`;
+  await page.fill('input[type=email]', email);
+  await page.fill('input[type=password]', 'hemligt');
+  await page.getByRole('button', { name: 'Logga in' }).click();
+  await page.waitForURL('/');
+  await page.goto(till);
+  return email;
+}
+
+test('koppla, se siffrorna, och koppla från', async ({ page }) => {
+  await loggaIn(page);
+  await page.getByRole('button', { name: 'Koppla', exact: true }).click();
+  await expect(page.getByText('Kopplad till hubben')).toBeVisible();
+  // 100 000 − 60 000 − 5 000 − 20 000 − 3 000
+  await expect(page.getByText(/^12\s000\skr$/).first()).toBeVisible();
+  await expect(page.getByText('50 %').first()).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Affärer' }).click();
+  const oppen = page.locator('li').filter({ hasText: 'Hubbkund B' });
+  await expect(oppen).toContainText('TB okänt');
+  await expect(page.locator('li').filter({ hasText: 'Hubbkund A' })).toContainText(/TB 40\s000/);
+  await expect(page.getByRole('button', { name: /^Ta bort/ })).toHaveCount(0);
+  await oppen.getByRole('button').click();
+  const ark = page.locator('.k-sheet').filter({ hasText: 'Ändra affär' });
+  await expect(ark.getByText('Hämtad från hubben.')).toBeVisible();
+  await expect(ark.getByRole('button', { name: 'Spara', exact: true })).toBeDisabled();
+  await ark.getByRole('button', { name: 'Avbryt' }).click();
+
+  await page.getByRole('tab', { name: 'Kostnader' }).click();
+  await expect(page.getByText(/Köpta leads, till och med/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Ta bort/ })).toHaveCount(0);
+
+  // Ligger kvar efter en omladdning, och är färsk: ingen ny hämtning.
+  let anrop = 0;
+  page.on('request', (r) => r.url().endsWith('/api/crm/synk') && anrop++);
+  await page.reload();
+  await expect(page.getByText(/^12\s000\skr$/).first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(anrop).toBe(0);
+
+  await page.getByRole('button', { name: 'Koppla från hubben' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Ta bort' }).click();
+  await expect(page.getByRole('button', { name: 'Koppla', exact: true })).toBeVisible();
+  await expect(page.getByText(/^0 affärer/).first()).toBeAttached();
+});
+
+test('gamla siffror hämtas om av sig själva, från vilken sida som helst', async ({ page, request }) => {
+  const email = await loggaIn(page);
+  await page.getByRole('button', { name: 'Koppla', exact: true }).click();
+  await expect(page.getByText('Kopplad till hubben')).toBeVisible();
+  await request.post(`http://localhost:54999/gammal/${email}`);
+  const synk = page.waitForResponse((r) => r.url().endsWith('/api/crm/synk'));
+  await page.goto('/');
+  const svar = await synk;
+  expect(svar.status()).toBe(200);
+});
+
+test('handskrivet blir kvar och dubbelräkningen sägs ut', async ({ page }) => {
+  await loggaIn(page);
+  await page.getByRole('button', { name: 'Lägg till affär' }).click();
+  const ark = page.locator('.k-sheet').filter({ hasText: 'Ny affär' });
+  await ark.getByLabel('Kund').fill('Egen');
+  await ark.getByLabel('Vad').fill('Jobb');
+  await ark.getByLabel('Värde (ex moms)').fill('1000');
+  await ark.getByRole('button', { name: 'Spara', exact: true }).click();
+  await expect(page.getByText(/Inlagt för hand: 1 affär\. Det räknas även efter/)).toBeVisible();
+  await page.getByRole('button', { name: 'Koppla', exact: true }).click();
+  await expect(page.getByText(/Inlagt för hand: 1 affär\. Det räknas också/)).toBeVisible();
+  await expect(page.getByText(/^4 affärer/).first()).toBeAttached();
+});
+
+test('ett fel syns vid kopplingen, och rutten kräver inloggning', async ({ page, playwright, baseURL }) => {
+  const utloggad = await playwright.request.newContext({ baseURL });
+  expect((await utloggad.post('/api/crm/synk', { data: { bolag: randomUUID() } })).status()).toBe(401);
+  await utloggad.dispose();
+
+  await loggaIn(page);
+  expect((await page.request.post('/api/crm/synk', { data: { bolag: 'x' } })).status()).toBe(400);
+  await page.route('**/api/crm/synk', (r) =>
+    r.fulfill({ status: 502, json: { error: 'hubben', message: 'Hubben godtog inte nyckeln.' } }),
+  );
+  await page.getByRole('button', { name: 'Koppla', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Hubben godtog inte nyckeln.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Koppla', exact: true })).toBeEnabled();
+});

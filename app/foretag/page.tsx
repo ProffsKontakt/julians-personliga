@@ -4,6 +4,7 @@ import { Block, Button, Sheet } from 'konsta/react';
 import { useMemo, useState } from 'react';
 import Affarsimport from '@/components/Affarsimport';
 import { BarList, ColumnChart } from '@/components/charts';
+import Hubben from '@/components/Hubben';
 import { CompanyForm, CompanySwitcher } from '@/components/CompanySwitcher';
 import { IconPlus } from '@/components/icons';
 import Shell from '@/components/Shell';
@@ -28,7 +29,7 @@ import {
 } from '@/lib/analytics';
 import { affarstabell } from '@/lib/affarsimport';
 import { arManad, bytFran, galler, kostnaderPerManad } from '@/lib/fastakostnader';
-import { COST_META, STATUS_META } from '@/lib/foretag';
+import { COST_META, kostnadOkand, STATUS_META } from '@/lib/foretag';
 import { laddaNer } from '@/lib/laddaner';
 import { useStore } from '@/lib/store';
 import { tillCsv } from '@/lib/tabell';
@@ -121,6 +122,7 @@ export default function ForetagPage() {
             ] as const
           }
         />
+        <Hubben />
       </Block>
 
       {tomt && view !== 'kostnader' ? (
@@ -389,7 +391,8 @@ function Affarer({
       <GlassCard className="!p-0 overflow-hidden">
         <ul className="divide-y divide-[var(--hair)]">
           {synliga.map((d) => {
-            const grad = tg(d);
+            const okand = kostnadOkand(d);
+            const grad = okand ? undefined : tg(d);
             return (
               <li key={d.id} className="flex items-center">
                 <div className="min-w-0 flex-1">
@@ -398,8 +401,8 @@ function Affarer({
                     label={`${d.kund} · ${d.titel}`}
                     sub={[
                       STATUS_META[d.status].label,
-                      `TB ${kr(tb(d))}`,
-                      grad !== undefined ? `TG ${grad.toFixed(0)} %` : 'TG saknas',
+                      okand ? 'TB okänt' : `TB ${kr(tb(d))}`,
+                      grad !== undefined ? `TG ${grad.toFixed(0)} %` : okand ? null : 'TG saknas',
                       d.stangd ? `stängd ${d.stangd}` : `öppnad ${d.oppnad}`,
                       typeof d.sannolikhet === 'number' ? `${d.sannolikhet} %` : null,
                     ]
@@ -408,11 +411,14 @@ function Affarer({
                     value={kr(d.varde)}
                   />
                 </div>
-                <RaderaKnapp
-                  etikett={`Ta bort ${d.titel}`}
-                  fraga={`Affären ${d.kund} · ${d.titel} på ${kr(d.varde)} försvinner.`}
-                  onRadera={() => onRemove(d.id)}
-                />
+                {/* Hubbens rader kommer tillbaka vid nästa hämtning. */}
+                {d.ursprung !== 'crm' && (
+                  <RaderaKnapp
+                    etikett={`Ta bort ${d.titel}`}
+                    fraga={`Affären ${d.kund} · ${d.titel} på ${kr(d.varde)} försvinner.`}
+                    onRadera={() => onRemove(d.id)}
+                  />
+                )}
               </li>
             );
           })}
@@ -465,21 +471,23 @@ function Kostnader({
     <li key={c.id} className="flex items-center">
       <div className="min-w-0 flex-1">
         <Row
-          onClick={() => onEdit(c)}
+          onClick={c.ursprung === 'crm' ? undefined : () => onEdit(c)}
           label={COST_META[c.kategori]}
           sub={[c.aterkommer ? loptid(c, manad) : null, c.note].filter(Boolean).join(' · ')}
           value={kr(c.belopp)}
         />
       </div>
-      <RaderaKnapp
-        etikett={`Ta bort ${COST_META[c.kategori]}`}
-        fraga={
-          c.aterkommer
-            ? `${COST_META[c.kategori]} ${kr(c.belopp)} försvinner ur alla månader, även ur tidigare resultat. Ska kostnaden bara sluta löpa, öppna den och fyll i en sista månad i stället.`
-            : `${COST_META[c.kategori]} ${kr(c.belopp)} för ${monthLabel(c.manad)} försvinner.`
-        }
-        onRadera={() => onRemove(c.id)}
-      />
+      {c.ursprung !== 'crm' && (
+        <RaderaKnapp
+          etikett={`Ta bort ${COST_META[c.kategori]}`}
+          fraga={
+            c.aterkommer
+              ? `${COST_META[c.kategori]} ${kr(c.belopp)} försvinner ur alla månader, även ur tidigare resultat. Ska kostnaden bara sluta löpa, öppna den och fyll i en sista månad i stället.`
+              : `${COST_META[c.kategori]} ${kr(c.belopp)} för ${monthLabel(c.manad)} försvinner.`
+          }
+          onRadera={() => onRemove(c.id)}
+        />
+      )}
     </li>
   );
 
@@ -588,8 +596,8 @@ function DealForm({
   const k = tolkadKostnad ?? 0;
   const bidrag = v - k;
   const grad = v > 0 ? (bidrag / v) * 100 : undefined;
-  // En affär från ett CRM ägs av CRM:et. Sparas den här skrivs ändringen
-  // över vid nästa synk, och användaren tror att något ändrats.
+  // Hubben äger sina affärer. Sparas en här skrivs ändringen över vid nästa
+  // hämtning, och användaren tror att något ändrats.
   const franCrm = initial?.ursprung === 'crm';
 
   // Första skälet till att det inte går att spara, i den ordning fälten står.
@@ -654,7 +662,9 @@ function DealForm({
 
         {franCrm && (
           <p className="mt-2 rounded-[var(--r-well)] bg-[rgb(var(--accent-rgb)/0.1)] px-3 py-2 text-[13px] leading-relaxed text-[var(--ink-2)]">
-            Hämtad från CRM. Ändringar görs där — annars skrivs de över vid nästa synk.
+            Hämtad från hubben. Ändringar görs där.
+            {kostnadOkand(initial) && ' Kostnaden räknas fram när affären är vunnen.'}
+            {initial.note && ` ${initial.note}`}
           </p>
         )}
 
@@ -698,7 +708,7 @@ function DealForm({
             />
           </div>
 
-          {v > 0 && (
+          {v > 0 && !(initial && kostnadOkand(initial)) && (
             <div className="well flex items-baseline justify-between px-4 py-3">
               <span className="text-[13px] text-[var(--ink-2)]">Täckningsbidrag</span>
               <span className="tnum text-[15px] font-semibold text-white">

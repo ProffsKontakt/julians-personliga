@@ -224,6 +224,8 @@ export interface Company {
   orgnr?: string;
   aktiv: boolean;
   createdAt: ISODateTime;
+  /** När hubben senast hämtades. Saknas: bolaget är inte kopplat. */
+  hubbSynkadAt?: ISODateTime;
 }
 
 /**
@@ -325,6 +327,8 @@ export interface FixedCost {
   belopp: number;
   note?: string;
   createdAt: ISODateTime;
+  /** `crm`: hubben äger raden och den går inte att ändra här. Saknas på nya rader. */
+  ursprung?: DealUrsprung;
 }
 
 /* ------------------------------------------------------------------ */

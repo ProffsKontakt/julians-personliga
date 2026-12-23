@@ -1,6 +1,7 @@
 import { client, errorResponse, MODEL } from '@/lib/anthropic';
 import { avanzakurser, riksbanken } from '@/lib/avanza';
 import { borsapiFel, kvot } from '@/lib/borsapi';
+import { hamtaHubben } from '@/lib/crm/hubben';
 import { requireUser } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
@@ -48,6 +49,12 @@ export async function GET() {
           return 'Nyckeln fungerar.';
         },
         (e) => ur(errorResponse(e)),
+      ),
+      prova(
+        'Hubben',
+        'Affärer och månadskostnader',
+        async () => `Svarar med ${(await hamtaHubben()).affarer.length} affärer.`,
+        async (e) => (e instanceof Error ? e.message : 'Svarar inte just nu.'),
       ),
       prova(
         'BörsAPI',

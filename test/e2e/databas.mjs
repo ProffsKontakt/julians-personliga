@@ -4,6 +4,7 @@
  * Fel simuleras i testerna med page.route. Undantaget är läsfel: den första
  * läsningen görs av servern och syns inte i webbläsaren, så den slås av med
  * POST /nere/<adress> och på igen med POST /uppe/<adress>.
+ * POST /gammal/<adress> gör hämtningen från hubben gammal.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -54,6 +55,20 @@ function databas(sub) {
   return databaser.get(sub);
 }
 
+const iDag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' });
+const affar = (id, status, belopp, rorlig_kostnad, stangd) => ({
+  id, kund: `Hubbkund ${id}`, titel: 'Solceller', status, belopp, rorlig_kostnad, oppnad: '2026-06-01', stangd, ungefar: false,
+});
+const HUBB = {
+  version: 1,
+  affarer: [
+    affar('A', 'vunnen', 100_000, 60_000, iDag),
+    affar('B', 'offert', 50_000, null, null),
+    affar('C', 'forlorad', 30_000, null, iDag),
+  ],
+  manader: [{ manad: iDag.slice(0, 7), fasta: 5_000, loner: 20_000, leads: 3_000, pagaende: true }],
+};
+
 http
   .createServer((req, res) => {
     let text = '';
@@ -85,10 +100,24 @@ http
         return svara({});
       }
 
+      // Gör den senaste hämtningen från hubben två timmar gammal.
+      const gammal = url.pathname.match(/^\/gammal\/(.+)$/);
+      if (gammal) {
+        for (const c of databas(idFor(decodeURIComponent(gammal[1]))).companies) {
+          if (c.hubb_synkad_at) c.hubb_synkad_at = new Date(Date.now() - 2 * 3600_000).toISOString();
+        }
+        return svara({});
+      }
+
       const kropp = text ? JSON.parse(text) : null;
       if (url.pathname.endsWith('/token')) {
         const { email } = kropp;
         return svara(session(idFor(email), email, 'aal1'));
+      }
+
+      // Låtsashubben. Svaret är litet men har varje sort: vunnen, öppen, förlorad och en pågående månad.
+      if (url.pathname === '/hubb') {
+        return req.headers.authorization === 'Bearer hubbnyckel' ? svara(HUBB) : svara({ error: 'invalid_key' }, 401);
       }
 
       let krav;
@@ -129,6 +158,15 @@ http
 
       const db = databas(krav.sub);
       const tabell = url.pathname.split('/').pop();
+      if (tabell === 'synka_hubben') {
+        const bolag = db.companies.find((c) => c.id === kropp.p_bolag);
+        bolag.hubb_synkad_at = new Date().toISOString();
+        for (const [t, nya] of [['deals', kropp.p_affarer], ['fixed_costs', kropp.p_kostnader]]) {
+          db[t] = (db[t] ?? []).filter((r) => r.ursprung !== 'crm');
+          for (const r of nya) db[t].push({ id: randomUUID(), company_id: bolag.id, ursprung: 'crm', ...r });
+        }
+        return svara(null);
+      }
       const rader = (db[tabell] ??= []);
       const id = url.searchParams.get('id')?.replace(/^eq\./, '');
       const ettObjekt = (req.headers.accept ?? '').includes('vnd.pgrst.object');
@@ -169,6 +207,11 @@ http
         return svara([]);
       }
       if (req.method === 'DELETE') {
+        // Frånkoppling: company_id=eq.X&ursprung=eq.crm
+        if (url.searchParams.get('ursprung') === 'eq.crm') {
+          db[tabell] = rader.filter((r) => r.ursprung !== 'crm');
+          return svara([]);
+        }
         // receipt_items rensas per kvitto: receipt_id=eq.X&id=not.in.(a,b)
         const kvitto = url.searchParams.get('receipt_id')?.replace(/^eq\./, '');
         const ids = id?.match(/^in\.\((.*)\)$/)?.[1].split(',') ?? [];
