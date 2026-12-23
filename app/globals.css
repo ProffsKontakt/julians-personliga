@@ -295,6 +295,13 @@
   }
 }
 
+@keyframes res-upp-lang {
+  from {
+    opacity: 0.25;
+    transform: translateY(26px);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
     .page-pad .pane {
@@ -302,6 +309,12 @@
       animation: res-upp ease-out backwards;
       animation-timeline: view();
       animation-range: entry 0% entry 90%;
+    }
+    /* Aldrig perspektiv eller skala på en lång lista: lutningen räknas på hela
+       kortets höjd, och tusen rader kastas då upp över rubriken. */
+    .page-pad .pane:has(li:nth-child(6)) {
+      animation-name: res-upp-lang;
+      animation-range: entry 0% entry 160px;
     }
   }
 }

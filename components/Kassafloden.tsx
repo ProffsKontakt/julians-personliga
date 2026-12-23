@@ -4,30 +4,37 @@ import { Button, Sheet } from 'konsta/react';
 import { useState } from 'react';
 import { useStore } from '@/lib/store';
 import { talTillText, tolkaTal } from '@/lib/tal';
-import {
-  ACCOUNT_TYPES,
-  CASHFLOW_TYPES,
-  type AccountType,
-  type CashFlow,
-  type CashFlowType,
-} from '@/lib/types';
+import { kontonamn, kontotext } from '@/lib/konton';
+import { CASHFLOW_TYPES, type CashFlow, type CashFlowType } from '@/lib/types';
 import { kr, today } from '@/lib/utils';
 import { Falt, Valj } from './falt';
+import { Kontoval, NYTT_KONTO } from './Konton';
 import { Hinder, RaderaKnapp, SparFel } from './sparning';
 import { GlassCard, Row, SectionTitle } from './ui';
 
 const TYP: Record<CashFlowType, string> = {
   insattning: 'Insättning',
   uttag: 'Uttag',
+  overforing: 'Överföring',
   utdelning: 'Utdelning',
+  ranta: 'Ränta',
   avgift: 'Avgift',
+  skatt: 'Skatt',
 };
+
+const MINUS: CashFlowType[] = ['uttag', 'avgift', 'skatt'];
 
 /** Raderna bakom summorna för insatt, uttaget, utdelningar och avgifter. */
 export function Kassaflodeslista({ onOppna }: { onOppna: (c: CashFlow | null) => void }) {
   const { state, removeCashflow } = useStore();
   const [alla, setAlla] = useState(false);
   const floden = state.cashflows;
+  const konto = (c: CashFlow) => {
+    const fran = kontotext(c, state.banker, state.konton);
+    return c.type === 'overforing'
+      ? `${fran} → ${kontonamn(c.tillKontoId, state.banker, state.konton) ?? 'borttaget konto'}`
+      : fran;
+  };
 
   return (
     <>
@@ -58,8 +65,8 @@ export function Kassaflodeslista({ onOppna }: { onOppna: (c: CashFlow | null) =>
                   <Row
                     onClick={() => onOppna(c)}
                     label={TYP[c.type]}
-                    sub={[c.date, c.account, c.note].filter(Boolean).join(' · ')}
-                    value={`${c.type === 'uttag' || c.type === 'avgift' ? '−' : ''}${kr(c.amount)}`}
+                    sub={[c.date, konto(c), c.note].filter(Boolean).join(' · ')}
+                    value={`${MINUS.includes(c.type) ? '−' : ''}${kr(c.amount)}`}
                   />
                 </div>
                 <RaderaKnapp
@@ -102,19 +109,25 @@ export function Kassaflodesark({
 }
 
 function Formular({ rad, onClose }: { rad: CashFlow | null; onClose: () => void }) {
-  const { saveCashflow } = useStore();
+  const { state, saveCashflow } = useStore();
+  const { konton } = state;
   const [f, setF] = useState(() => ({
     id: rad?.id ?? crypto.randomUUID(),
     type: rad?.type ?? ('insattning' as CashFlowType),
     date: rad?.date ?? today(),
     amount: rad ? talTillText(rad.amount) : '',
-    account: rad?.account ?? ('ISK' as AccountType),
+    kontoId:
+      konton.find((k) => k.id === rad?.kontoId)?.id ??
+      // Finns bara ett konto är valet givet. Finns inget skapas det här.
+      (rad || konton.length > 1 ? '' : (konton[0]?.id ?? NYTT_KONTO)),
+    tillKontoId: konton.find((k) => k.id === rad?.tillKontoId)?.id ?? '',
     note: rad?.note ?? '',
   }));
   const [sparar, setSparar] = useState(false);
   const [misslyckades, setMisslyckades] = useState(false);
 
   const belopp = tolkaTal(f.amount);
+  const overforing = f.type === 'overforing';
   const hinder =
     f.amount.trim() === ''
       ? 'Fyll i belopp.'
@@ -122,7 +135,15 @@ function Formular({ rad, onClose }: { rad: CashFlow | null; onClose: () => void 
         ? `Beloppet "${f.amount}" går inte att tolka. Skriv till exempel 5 000.`
         : !f.date
           ? 'Fyll i datum.'
-          : null;
+          : f.kontoId === NYTT_KONTO || (overforing && f.tillKontoId === NYTT_KONTO)
+            ? 'Skapa kontot först, eller välj ett som finns.'
+            : f.kontoId === ''
+              ? 'Välj konto.'
+              : overforing && f.tillKontoId === ''
+                ? 'Välj kontot pengarna flyttades till.'
+                : overforing && f.tillKontoId === f.kontoId
+                  ? 'Välj två olika konton.'
+                  : null;
 
   async function spara() {
     setSparar(true);
@@ -130,6 +151,8 @@ function Formular({ rad, onClose }: { rad: CashFlow | null; onClose: () => void 
     const ok = await saveCashflow({
       ...f,
       amount: belopp!,
+      account: konton.find((k) => k.id === f.kontoId)!.typ,
+      tillKontoId: overforing ? f.tillKontoId : undefined,
       note: f.note.trim() || undefined,
     });
     setSparar(false);
@@ -141,7 +164,7 @@ function Formular({ rad, onClose }: { rad: CashFlow | null; onClose: () => void 
     <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-white/25" />
       <h2 className="text-[20px] font-semibold text-white">
-        {rad ? `Ändra ${TYP[rad.type].toLowerCase()}` : 'Ny insättning eller uttag'}
+        {rad ? 'Ändra' : f.type === 'uttag' ? 'Nytt' : 'Ny'} {TYP[f.type].toLowerCase()}
       </h2>
       <div className="mt-4 grid grid-cols-2 gap-3">
         <Valj
@@ -157,15 +180,23 @@ function Formular({ rad, onClose }: { rad: CashFlow | null; onClose: () => void 
           onChange={(amount) => setF({ ...f, amount })}
           placeholder="0"
         />
-        <Falt label="Datum" typ="date" value={f.date} onChange={(date) => setF({ ...f, date })} />
-        <Valj
-          label="Konto"
-          value={f.account}
-          onChange={(account) => setF({ ...f, account: account as AccountType })}
-          options={ACCOUNT_TYPES.map((a) => [a, a])}
-        />
+        <div className="col-span-2">
+          <Falt label="Datum" typ="date" value={f.date} onChange={(date) => setF({ ...f, date })} />
+        </div>
       </div>
-      <div className="mt-3">
+      <div className="mt-3 space-y-3">
+        <Kontoval
+          label={overforing ? 'Från konto' : 'Konto'}
+          value={f.kontoId}
+          onChange={(kontoId) => setF((nu) => ({ ...nu, kontoId }))}
+        />
+        {overforing && (
+          <Kontoval
+            label="Till konto"
+            value={f.tillKontoId}
+            onChange={(tillKontoId) => setF((nu) => ({ ...nu, tillKontoId }))}
+          />
+        )}
         <Falt
           label="Notering"
           value={f.note}

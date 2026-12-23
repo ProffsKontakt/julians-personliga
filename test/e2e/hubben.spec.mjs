@@ -28,11 +28,12 @@ test('koppla, se siffrorna, och koppla från', async ({ page }) => {
   await expect(page.getByText('50 %').first()).toBeVisible();
 
   await page.getByRole('tab', { name: 'Affärer' }).click();
-  const oppen = page.locator('li').filter({ hasText: 'Hubbkund B' });
-  await expect(oppen).toContainText('TB okänt');
   await expect(page.locator('li').filter({ hasText: 'Hubbkund A' })).toContainText(/TB 40\s000/);
   await expect(page.getByRole('button', { name: /^Ta bort/ })).toHaveCount(0);
-  await oppen.getByRole('button').click();
+  // Bara det som är vunnet listas. Offerten och förlusten räknas i Översikt.
+  await expect(page.getByText('1 vunna', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Hubbkund [BC]/)).toHaveCount(0);
+  await page.locator('li').filter({ hasText: 'Hubbkund A' }).getByRole('button').click();
   const ark = page.locator('.k-sheet').filter({ hasText: 'Ändra affär' });
   await expect(ark.getByText('Hämtad från hubben.')).toBeVisible();
   await expect(ark.getByRole('button', { name: 'Spara', exact: true })).toBeDisabled();
@@ -78,7 +79,7 @@ test('handskrivet blir kvar och dubbelräkningen sägs ut', async ({ page }) => 
   await expect(page.getByText(/Inlagt för hand: 1 affär\. Det räknas även efter/)).toBeVisible();
   await page.getByRole('button', { name: 'Koppla', exact: true }).click();
   await expect(page.getByText(/Inlagt för hand: 1 affär\. Det räknas också/)).toBeVisible();
-  await expect(page.getByText(/^4 affärer/).first()).toBeAttached();
+  await expect(page.getByText(/^2 affärer/).first()).toBeAttached();
 });
 
 test('ett fel syns vid kopplingen, och rutten kräver inloggning', async ({ page, playwright, baseURL }) => {

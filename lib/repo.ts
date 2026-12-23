@@ -4,6 +4,7 @@ import { SEED_EXERCISES } from './seed';
 import {
   EMPTY_STATE,
   SCHEMA_VERSION,
+  type Bank,
   type CashFlow,
   type Kalla,
   type Company,
@@ -12,6 +13,7 @@ import {
   type FixedCost,
   type Holding,
   type HubState,
+  type Konto,
   type Receipt,
   type Workout,
 } from './types';
@@ -56,6 +58,8 @@ const TABELLER = [
   'companies',
   'deals',
   'fixed_costs',
+  'banker',
+  'konton',
   'holdings',
   'cashflows',
   'receipts',
@@ -102,6 +106,18 @@ const LASARE: Lasare = {
   receipts: loadReceipts,
   workouts: loadWorkouts,
 
+  banker: async (db) => {
+    const { data, error } = await db.from('banker').select('*').order('namn');
+    check(error, 'Kunde inte läsa bankerna');
+    return (data ?? []).map((b) => ({ id: b.id, namn: b.namn }));
+  },
+
+  konton: async (db) => {
+    const { data, error } = await db.from('konton').select('*').order('namn');
+    check(error, 'Kunde inte läsa kontona');
+    return (data ?? []).map((k) => ({ id: k.id, bankId: k.bank_id, namn: k.namn, typ: k.typ }));
+  },
+
   holdings: async (db) => {
     const { data, error } = await db
       .from('holdings')
@@ -120,6 +136,7 @@ const LASARE: Lasare = {
       lastPriceAt: h.last_price_at ?? undefined,
       currency: h.currency,
       account: h.account,
+      kontoId: h.konto_id ?? undefined,
       tags: h.tags ?? [],
       createdAt: h.created_at,
       borsapiId: h.borsapi_id ?? undefined,
@@ -138,6 +155,8 @@ const LASARE: Lasare = {
       amount: n(c.amount),
       type: c.type,
       account: c.account,
+      kontoId: c.konto_id ?? undefined,
+      tillKontoId: c.till_konto_id ?? undefined,
       note: c.note ?? undefined,
     }));
   },
@@ -438,6 +457,7 @@ export async function upsertHolding(db: Db, userId: string, h: Holding): Promise
     last_price_at: h.lastPriceAt ?? null,
     currency: h.currency,
     account: h.account,
+    konto_id: h.kontoId ?? null,
     tags: h.tags,
     borsapi_id: h.borsapiId ?? null,
     borsapi_namn: h.borsapiNamn ?? null,
@@ -451,6 +471,36 @@ export async function upsertHolding(db: Db, userId: string, h: Holding): Promise
     : await db.from('holdings').insert(row);
 
   check(error, 'Kunde inte spara innehavet');
+}
+
+/** Id sätts av klienten, så ett nytt försök dubblerar inte. */
+export async function saveBank(db: Db, userId: string, b: Bank): Promise<void> {
+  const { error } = await db.from('banker').upsert({ id: b.id, user_id: userId, namn: b.namn });
+  check(error, 'Kunde inte spara banken');
+}
+
+/** Tar med sig bankens konton. Innehav och kassaflöden ligger kvar utan konto. */
+export async function deleteBank(db: Db, id: string): Promise<void> {
+  const { error } = await db.from('banker').delete().eq('id', id);
+  check(error, 'Kunde inte ta bort banken');
+}
+
+export async function saveKonto(db: Db, userId: string, k: Konto): Promise<void> {
+  const { error } = await db
+    .from('konton')
+    .upsert({ id: k.id, user_id: userId, bank_id: k.bankId, namn: k.namn, typ: k.typ });
+  check(error, 'Kunde inte spara kontot');
+}
+
+export async function deleteKonto(db: Db, id: string): Promise<void> {
+  const { error } = await db.from('konton').delete().eq('id', id);
+  check(error, 'Kunde inte ta bort kontot');
+}
+
+/** Bara kontot, så att en samtidig kurshämtning inte skrivs över. */
+export async function setHoldingKonto(db: Db, id: string, kontoId: string): Promise<void> {
+  const { error } = await db.from('holdings').update({ konto_id: kontoId }).eq('id', id);
+  check(error, 'Kunde inte spara kontot');
 }
 
 /** Bara kursen, så att en samtidig ändring av innehavet inte skrivs över. */
@@ -476,6 +526,8 @@ export async function saveCashflow(db: Db, userId: string, c: CashFlow): Promise
     amount: c.amount,
     type: c.type,
     account: c.account,
+    konto_id: c.kontoId ?? null,
+    till_konto_id: c.tillKontoId ?? null,
     note: c.note ?? null,
   });
   check(error, 'Kunde inte spara kassaflödet');

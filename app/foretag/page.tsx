@@ -21,7 +21,7 @@ import {
 } from '@/components/ui';
 import {
   businessByMonth,
-  isOpen,
+  isWon,
   pipelineByStatus,
   summarizeBusiness,
   tb,
@@ -73,6 +73,8 @@ export default function ForetagPage() {
     () => state.deals.filter((d) => d.companyId === bolagId),
     [state.deals, bolagId],
   );
+  // Hubbens leads, offerter och förluster räknas i Översikt men listas aldrig.
+  const visade = useMemo(() => deals.filter((d) => isWon(d) || d.ursprung !== 'crm'), [deals]);
   const manad = today().slice(0, 7);
   const costs = useMemo(
     () => state.fixedCosts.filter((c) => c.companyId === bolagId),
@@ -91,7 +93,7 @@ export default function ForetagPage() {
   return (
     <Shell
       title={activeCompany?.namn ?? 'Företag'}
-      subtitle={ready ? `${deals.length} affärer · ${kr(totalt.omsattning)} omsatt` : 'Läser…'}
+      subtitle={ready ? `${visade.length} affärer · ${kr(totalt.omsattning)} omsatt` : 'Läser…'}
       right={
         <button
           onClick={() => {
@@ -155,7 +157,7 @@ export default function ForetagPage() {
           )}
           {view === 'affarer' && (
             <Affarer
-              deals={deals}
+              deals={visade}
               onEdit={(d) => {
                 setEditing(d);
                 setDealOpen(true);
@@ -164,7 +166,7 @@ export default function ForetagPage() {
               onImport={() => setImportOpen(true)}
               onExport={() =>
                 void laddaNer(
-                  new File([tillCsv(affarstabell(deals))], `affarer-${today()}.csv`, {
+                  new File([tillCsv(affarstabell(visade))], `affarer-${today()}.csv`, {
                     type: 'text/csv',
                   }),
                 )
@@ -349,6 +351,13 @@ function Oversikt({
   );
 }
 
+const FAKTURAFILTER = [
+  ['alla', 'Alla'],
+  ['vunnen', 'Ej fakturerade'],
+  ['fakturerad', 'Fakturerade'],
+] as const;
+
+/** Vunna affärer, månad för månad. Det som inte är vunnet syns i pipelinen på Översikt. */
 function Affarer({
   deals,
   onEdit,
@@ -362,68 +371,100 @@ function Affarer({
   onImport: () => void;
   onExport: () => void;
 }) {
-  const [filter, setFilter] = useState<'alla' | 'oppna' | 'vunna'>('alla');
+  const [filter, setFilter] = useState<(typeof FAKTURAFILTER)[number][0]>('alla');
 
-  const synliga = useMemo(() => {
-    if (filter === 'oppna') return deals.filter(isOpen);
-    if (filter === 'vunna') return deals.filter((d) => STATUS_META[d.status].vunnen);
-    return deals;
-  }, [deals, filter]);
+  const vunna = useMemo(
+    () => deals.filter((d) => isWon(d) && (filter === 'alla' || d.status === filter)),
+    [deals, filter],
+  );
+  const perManad = useMemo(() => {
+    const map = new Map<string, Deal[]>();
+    const senastForst = [...vunna].sort((a, b) => (b.stangd ?? '').localeCompare(a.stangd ?? ''));
+    for (const d of senastForst) {
+      const m = (d.stangd ?? '').slice(0, 7);
+      map.set(m, [...(map.get(m) ?? []), d]);
+    }
+    return [...map.entries()];
+  }, [vunna]);
+  // Utan det här skulle en offert man lagt in själv inte gå att hitta igen.
+  const egnaOvriga = filter === 'alla' ? deals.filter((d) => !isWon(d)) : [];
+
+  const lista = (rader: Deal[]) => (
+    <GlassCard className="!p-0 overflow-hidden">
+      <ul className="divide-y divide-[var(--hair)]">
+        {rader.map((d) => {
+          const grad = tg(d);
+          return (
+            <li key={d.id} className="flex items-center">
+              <div className="min-w-0 flex-1">
+                <Row
+                  onClick={() => onEdit(d)}
+                  label={d.titel === d.kund ? d.kund : `${d.kund} · ${d.titel}`}
+                  sub={[
+                    STATUS_META[d.status].label,
+                    `TB ${kr(tb(d))}`,
+                    grad !== undefined ? `TG ${grad.toFixed(0)} %` : 'TG saknas',
+                    d.stangd ? `stängd ${d.stangd}` : `öppnad ${d.oppnad}`,
+                    typeof d.sannolikhet === 'number' ? `${d.sannolikhet} %` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  value={kr(d.varde)}
+                />
+              </div>
+              {/* Hubbens rader kommer tillbaka vid nästa hämtning. */}
+              {d.ursprung !== 'crm' && (
+                <RaderaKnapp
+                  etikett={`Ta bort ${d.titel}`}
+                  fraga={`Affären ${d.kund} · ${d.titel} på ${kr(d.varde)} försvinner.`}
+                  onRadera={() => onRemove(d.id)}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </GlassCard>
+  );
 
   return (
     <>
-      <RuleHeading
-        action={
-          <div className="flex gap-1.5">
-            {(['alla', 'oppna', 'vunna'] as const).map((f) => (
-              <button key={f} onClick={() => setFilter(f)}>
-                <Chip color={filter === f ? 'var(--accent)' : 'var(--ink-3)'}>
-                  {f === 'alla' ? 'Alla' : f === 'oppna' ? 'Öppna' : 'Vunna'}
-                </Chip>
-              </button>
-            ))}
-          </div>
-        }
-      >
-        {synliga.length} affärer
-      </RuleHeading>
+      <RuleHeading>{vunna.length} vunna</RuleHeading>
+      <div className="mb-4 flex gap-1.5">
+        {FAKTURAFILTER.map(([f, text]) => (
+          <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
+            <Chip color={filter === f ? 'var(--accent)' : 'var(--ink-3)'}>{text}</Chip>
+          </button>
+        ))}
+      </div>
 
-      <GlassCard className="!p-0 overflow-hidden">
-        <ul className="divide-y divide-[var(--hair)]">
-          {synliga.map((d) => {
-            const okand = kostnadOkand(d);
-            const grad = okand ? undefined : tg(d);
-            return (
-              <li key={d.id} className="flex items-center">
-                <div className="min-w-0 flex-1">
-                  <Row
-                    onClick={() => onEdit(d)}
-                    label={`${d.kund} · ${d.titel}`}
-                    sub={[
-                      STATUS_META[d.status].label,
-                      okand ? 'TB okänt' : `TB ${kr(tb(d))}`,
-                      grad !== undefined ? `TG ${grad.toFixed(0)} %` : okand ? null : 'TG saknas',
-                      d.stangd ? `stängd ${d.stangd}` : `öppnad ${d.oppnad}`,
-                      typeof d.sannolikhet === 'number' ? `${d.sannolikhet} %` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                    value={kr(d.varde)}
-                  />
-                </div>
-                {/* Hubbens rader kommer tillbaka vid nästa hämtning. */}
-                {d.ursprung !== 'crm' && (
-                  <RaderaKnapp
-                    etikett={`Ta bort ${d.titel}`}
-                    fraga={`Affären ${d.kund} · ${d.titel} på ${kr(d.varde)} försvinner.`}
-                    onRadera={() => onRemove(d.id)}
-                  />
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </GlassCard>
+      {vunna.length === 0 && (
+        <GlassCard>
+          <p className="text-[14px] leading-relaxed text-[var(--ink-2)]">
+            {filter === 'alla' ? 'Inga vunna affärer än.' : 'Inga vunna affärer här.'}
+          </p>
+        </GlassCard>
+      )}
+      {perManad.map(([m, rader]) => (
+        <section key={m} className="mb-5">
+          <div className="flex items-baseline justify-between px-1 pb-2">
+            <h3 className="micro">
+              {monthLongLabel(m)} · {rader.length} st
+            </h3>
+            <span className="tnum text-[13px] font-medium text-[var(--ink-2)]">
+              {kr(rader.reduce((a, d) => a + d.varde, 0))}
+            </span>
+          </div>
+          {lista(rader)}
+        </section>
+      ))}
+      {egnaOvriga.length > 0 && (
+        <>
+          <RuleHeading>Egna, inte vunna</RuleHeading>
+          {lista(egnaOvriga)}
+        </>
+      )}
+
       <div className="mt-3 flex gap-2">
         <Button rounded outline onClick={onImport}>
           Importera

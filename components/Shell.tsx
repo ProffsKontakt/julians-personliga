@@ -56,7 +56,7 @@ export default function Shell({ title, tron, egenKarna = false, children, ...pro
                 medan innehållet ligger centrerat hade läst som ett fel. */}
             <header className="hidden lg:block">
               <div className="relative mx-auto flex w-full max-w-[1180px] items-start justify-between px-8 pt-10 pb-2">
-                {!egenKarna && <span data-karna="0.9" aria-hidden className="absolute top-2 right-24 h-44 w-44" />}
+                {!egenKarna && <span data-karna="0.9" aria-hidden className="absolute top-1 right-24 h-28 w-28" />}
                 <div>
                   <h1 className="text-[28px] font-semibold tracking-tight text-white">{title}</h1>
                   {subtitle && <p className="mt-0.5 text-[14px] text-[var(--ink-2)]">{subtitle}</p>}

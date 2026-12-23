@@ -38,7 +38,9 @@ test('import: justera, lägg in, ångra och lägg in igen', async ({ page }) => 
   await klart.getByRole('button', { name: 'Klar' }).click();
   await page.getByRole('tab', { name: 'Affärer' }).click();
   await expect(page.getByRole('button', { name: /^Brf Eken · Laddstolpar/ })).toBeVisible();
-  await expect(page.getByText('2 affärer', { exact: true })).toBeVisible();
+  await expect(page.getByText('1 vunna', { exact: true })).toBeVisible();
+  // Det egna leadet går fortfarande att nå och ändra.
+  await expect(page.getByRole('button', { name: /^Brf Asken · Sol/ })).toBeVisible();
 });
 
 test('fler än 1 000 affärer: alla syns, exporteras och följer med i säkerhetskopian', async ({ page }) => {

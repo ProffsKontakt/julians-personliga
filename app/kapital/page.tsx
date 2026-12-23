@@ -6,20 +6,22 @@ import { BarList } from '@/components/charts';
 import Bevakning from '@/components/Bevakning';
 import HoldingForm from '@/components/HoldingForm';
 import { IconPlus, IconWarning } from '@/components/icons';
-import { Kassaflodesark, Kassaflodeslista } from '@/components/Kassafloden';
+import { Kassaflodesark } from '@/components/Kassafloden';
+import { Kontoark, Kontovy, type Kontoarksval } from '@/components/Konton';
 import Omvarld from '@/components/Omvarld';
 import Shell from '@/components/Shell';
 import { RaderaKnapp } from '@/components/sparning';
 import { Chip, EmptyState, GlassCard, Row, SectionTitle, StatTile, Tabs } from '@/components/ui';
 import { concentrationWarnings, exposureBy, summarize, valuate } from '@/lib/analytics';
 import { arFond, genomlysPortfolj, type Innehavssvar } from '@/lib/exponering';
+import { bankFor, kontotext } from '@/lib/konton';
 import { useKurser } from '@/lib/kurser';
 import { useStore } from '@/lib/store';
 import { talTillText } from '@/lib/tal';
 import type { CashFlow, Holding } from '@/lib/types';
 import { kr, pct } from '@/lib/utils';
 
-type View = 'portfolj' | 'exponering' | 'bevakning' | 'briefing';
+type View = 'portfolj' | 'konton' | 'exponering' | 'bevakning' | 'briefing';
 
 export default function KapitalPage() {
   const { state, ready, saveHolding, removeHolding, valutor } = useStore();
@@ -31,6 +33,7 @@ export default function KapitalPage() {
   // Byts efter varje sparat innehav, så nästa formulär börjar tomt.
   const [omgang, setOmgang] = useState(0);
   const [flode, setFlode] = useState<CashFlow | null | undefined>();
+  const [kontoark, setKontoark] = useState<Kontoarksval | undefined>();
 
   const holdings = state.holdings;
   const summary = useMemo(
@@ -75,15 +78,18 @@ export default function KapitalPage() {
           options={
             [
               ['portfolj', 'Portfölj'],
-            ['exponering', 'Exponering'],
-            ['bevakning', 'Bolagen'],
-            ['briefing', 'Omvärlden'],
+              ['konton', 'Konton'],
+              ['exponering', 'Exponering'],
+              ['bevakning', 'Bolagen'],
+              ['briefing', 'Omvärlden'],
             ] as const
           }
         />
       </Block>
 
-      {holdings.length === 0 ? (
+      {view === 'konton' ? (
+        <Kontovy valuations={valuations} summary={summary} onOppna={setKontoark} onFlode={setFlode} />
+      ) : holdings.length === 0 ? (
         <Block className="!mt-6">
           <EmptyState
             title="Tom portfölj"
@@ -106,7 +112,6 @@ export default function KapitalPage() {
             setFormOpen(true);
           }}
           onRemove={removeHolding}
-          onFlode={setFlode}
         />
       ) : view === 'exponering' ? (
         <Exposure holdings={holdings} />
@@ -127,6 +132,7 @@ export default function KapitalPage() {
         onSave={handleSave}
       />
       <Kassaflodesark rad={flode} onClose={() => setFlode(undefined)} />
+      <Kontoark val={kontoark} onClose={() => setKontoark(undefined)} />
     </Shell>
   );
 }
@@ -140,7 +146,6 @@ function Portfolio({
   kursfel,
   onEdit,
   onRemove,
-  onFlode,
 }: {
   summary: ReturnType<typeof summarize>;
   valuations: ReturnType<typeof valuate>;
@@ -148,9 +153,8 @@ function Portfolio({
   kursfel: string | null;
   onEdit: (h: Holding) => void;
   onRemove: (id: string) => Promise<boolean>;
-  onFlode: (c: CashFlow | null) => void;
 }) {
-  const { valutor } = useStore();
+  const { state, valutor } = useStore();
   const utland = valuations.some((v) => v.holding.currency !== 'SEK');
   const okopplade = valuations.map((v) => v.holding).filter((h) => arFond(h) && !h.isin);
 
@@ -214,7 +218,7 @@ function Portfolio({
                   sub={[
                     v.holding.ticker,
                     `${talTillText(v.holding.quantity)} × ${talTillText(v.holding.avgCost)} ${v.holding.currency}`,
-                    v.holding.account,
+                    kontotext(v.holding, state.banker, state.konton),
                     v.hasPrice
                       ? v.holding.lastPriceAt && `kurs ${new Date(v.holding.lastPriceAt).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', timeZone: 'Europe/Stockholm' })}`
                       : 'ingen kurs',
@@ -260,14 +264,6 @@ function Portfolio({
           </div>
         </>
       )}
-
-      <Kassaflodeslista onOppna={onFlode} />
-      <div className="mt-3 grid grid-cols-2 gap-3">
-        <StatTile label="Insatt" value={kr(summary.deposited)} />
-        <StatTile label="Uttaget" value={kr(summary.withdrawn)} />
-        <StatTile label="Utdelningar" value={kr(summary.dividends)} tone="up" />
-        <StatTile label="Avgifter" value={kr(summary.fees)} tone="down" />
-      </div>
     </Block>
   );
 }
@@ -277,7 +273,8 @@ const DIMENSIONER = {
   lander: 'Land',
   bolag: 'Bolag',
   kind: 'Tillgångsslag',
-  account: 'Konto',
+  bank: 'Bank',
+  konto: 'Konto',
   currency: 'Valuta',
   tags: 'Teman',
 } as const;
@@ -285,7 +282,9 @@ const DIMENSIONER = {
 const KALLA = { fi: 'Finansinspektionen', danske: 'Danske Invest' } as const;
 
 function Exposure({ holdings }: { holdings: Holding[] }) {
-  const fx = useStore().valutor.kurser;
+  const { state, valutor } = useStore();
+  const { banker, konton } = state;
+  const fx = valutor.kurser;
   const [dimension, setDimension] = useState<keyof typeof DIMENSIONER>('sektorer');
   const [svar, setSvar] = useState<Innehavssvar | null>(null);
   const [fel, setFel] = useState<string | null>(null);
@@ -323,7 +322,17 @@ function Exposure({ holdings }: { holdings: Holding[] }) {
     [holdings, svar, fx],
   );
   const genomlyst = dimension === 'sektorer' || dimension === 'lander' || dimension === 'bolag';
-  const data = genomlyst ? (genom?.[dimension] ?? []) : exposureBy(holdings, dimension, fx);
+  const data = genomlyst
+    ? (genom?.[dimension] ?? [])
+    : exposureBy(
+        holdings,
+        dimension === 'bank'
+          ? (h) => bankFor(h, banker, konton)?.namn ?? 'Ingen bank vald'
+          : dimension === 'konto'
+            ? (h) => kontotext(h, banker, konton)
+            : dimension,
+        fx,
+      );
   const visade = dimension === 'bolag' ? data.slice(0, 20) : data;
 
   return (

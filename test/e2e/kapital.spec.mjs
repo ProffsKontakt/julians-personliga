@@ -64,27 +64,39 @@ test('utländsk aktie: valuta och kurs fylls i, och värdet räknas om med Riksb
 test('insättning: lägg in, ändra och ta bort', async ({ page }) => {
   await loggaIn(page);
   await laggInAktie(page);
-  // Fyra flikar ska rymmas på den smalaste telefonen.
+  // Fem flikar ska rymmas på den smalaste telefonen, även med ett brett reservtypsnitt.
   const bredd = page.viewportSize();
   await page.setViewportSize({ width: 360, height: 740 });
-  expect(await page.getByRole('tablist').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  expect(await page.getByRole('tablist').evaluate((e) => {
+    e.style.fontFamily = 'DejaVu Sans';
+    return e.scrollWidth <= e.clientWidth;
+  })).toBe(true);
   await page.setViewportSize(bredd);
+  await page.getByRole('tab', { name: 'Konton' }).click();
   await page.getByRole('button', { name: 'Lägg till', exact: true }).click();
-  const a = ark(page, 'Ny insättning eller uttag');
-  await expect(a.getByRole('button', { name: 'Spara' })).toBeDisabled();
+  const a = ark(page, 'Ny insättning');
+  const sparaKnapp = a.getByRole('button', { name: 'Spara', exact: true });
+  await expect(sparaKnapp).toBeDisabled();
   await a.getByLabel('Belopp, kr').fill('5 000');
+  // Utan konton skapas det första här, utan att det ifyllda försvinner.
+  await a.getByLabel('Bankens namn').fill('Testbanken');
+  await a.getByLabel('Kontots namn').fill('Mitt ISK');
+  await expect(sparaKnapp).toBeDisabled();
+  await a.getByRole('button', { name: 'Skapa konto' }).click();
+  await expect(a.getByLabel('Konto', { exact: true }).locator('option:checked')).toHaveText('Testbanken · Mitt ISK');
+  await expect(a.getByLabel('Belopp, kr')).toHaveValue('5 000');
 
   await page.route('**/rest/v1/cashflows**', (r) =>
     r.request().method() === 'POST' ? r.fulfill({ status: 400, json: { message: 'databasen nere' } }) : r.fallback(),
   );
-  await a.getByRole('button', { name: 'Spara' }).click();
+  await sparaKnapp.click();
   await expect(a.getByText(/Inte sparat.*databasen nere/)).toBeVisible();
   await expect(a.getByLabel('Belopp, kr')).toHaveValue('5 000');
   await page.unroute('**/rest/v1/cashflows**');
-  await a.getByRole('button', { name: 'Spara' }).click();
+  await sparaKnapp.click();
 
-  const rad = page.getByRole('listitem').filter({ hasText: 'Insättning' });
-  await expect(rad.getByRole('button', { name: /5\s000\skr/ })).toBeVisible();
+  const rad = page.getByRole('listitem').filter({ hasText: /^Insättning/ });
+  await expect(rad.getByRole('button', { name: /Testbanken · Mitt ISK.*5\s000\skr/ })).toBeVisible();
   await rad.getByRole('button', { name: /^Insättning/ }).click();
   await ark(page, 'Ändra insättning').getByLabel('Belopp, kr').fill('6000');
   await ark(page, 'Ändra insättning').getByRole('button', { name: 'Spara' }).click();
@@ -94,6 +106,59 @@ test('insättning: lägg in, ändra och ta bort', async ({ page }) => {
   await rad.getByRole('button', { name: /^Ta bort insättning/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Ta bort', exact: true }).click();
   await expect(rad).toHaveCount(0);
+});
+
+test('banker och konton: koppla innehav, flytta pengar, och ta bort utan att något annat försvinner', async ({ page }) => {
+  await loggaIn(page);
+  await laggInAktie(page);
+  await page.getByRole('tab', { name: 'Konton' }).click();
+  await page.getByRole('button', { name: 'Lägg till första banken' }).click();
+  await ark(page, 'Ny bank').getByLabel('Bankens namn').fill('Testbanken');
+  await ark(page, 'Ny bank').getByRole('button', { name: 'Spara bank' }).click();
+  for (const [namn, typ] of [['Mitt ISK', 'ISK'], ['Pensionen', 'PENSION']]) {
+    await page.getByRole('button', { name: 'Nytt konto hos Testbanken' }).click();
+    const a = ark(page, 'Nytt konto');
+    await a.getByLabel('Kontotyp').selectOption(typ);
+    await a.getByLabel('Kontots namn').fill(namn);
+    await a.getByRole('button', { name: 'Skapa konto' }).click();
+    await expect(page.getByRole('button', { name: new RegExp(`^${namn}`) })).toBeVisible();
+  }
+  // Samma namn igen stoppas innan databasen gör det.
+  await page.getByRole('button', { name: 'Nytt konto hos Testbanken' }).click();
+  await ark(page, 'Nytt konto').getByLabel('Kontots namn').fill('mitt isk');
+  await expect(ark(page, 'Nytt konto').getByText(/redan ett konto/)).toBeVisible();
+  await ark(page, 'Nytt konto').getByRole('button', { name: 'Avbryt' }).click();
+
+  await page.getByLabel(/^Testbolaget B/).selectOption({ label: 'Testbanken · Mitt ISK' });
+  const isk = page.getByRole('button', { name: /^Mitt ISK/ });
+  await expect(isk).toContainText('1 innehav');
+  await expect(isk).toContainText(/1\s000\skr/);
+  await expect(page.getByText('Innehav utan konto')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Lägg till', exact: true }).click();
+  await ark(page, 'Ny insättning').getByLabel('Typ').selectOption('overforing');
+  const a = ark(page, 'Ny överföring');
+  await a.getByLabel('Belopp, kr').fill('400');
+  await a.getByLabel('Från konto').selectOption({ label: 'Testbanken · Mitt ISK' });
+  await a.getByLabel('Till konto').selectOption({ label: 'Testbanken · Mitt ISK' });
+  await expect(a.getByText('Välj två olika konton.')).toBeVisible();
+  await a.getByLabel('Till konto').selectOption({ label: 'Testbanken · Pensionen' });
+  await a.getByRole('button', { name: 'Spara', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Pensionen/ })).toContainText(/insatt netto 400\skr/);
+  await expect(isk).toContainText(/insatt netto [−-]400\skr/);
+  if (process.env.BILD) await page.screenshot({ path: `${process.env.BILD}/konton.png`, fullPage: true });
+
+  await page.getByRole('tab', { name: 'Exponering' }).click();
+  await page.getByRole('button', { name: 'Bank', exact: true }).click();
+  await expect(page.getByText('Testbanken', { exact: true })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Konton' }).click();
+  await page.getByRole('button', { name: 'Ta bort banken Testbanken' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Ta bort', exact: true }).click();
+  await expect(page.getByText('Inga banker än')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Överföring.*inget konto valt/ })).toBeVisible();
+  await page.getByRole('tab', { name: 'Portfölj' }).click();
+  await expect(page.getByRole('button', { name: /^Testbolaget B/ })).toBeVisible();
 });
 
 test('lägesbilden ligger kvar, och en bruten anslutning går att följa upp', async ({ page }) => {

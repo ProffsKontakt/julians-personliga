@@ -88,6 +88,37 @@ do $$ begin
   assert (select string_agg(text, ',') from omvarldsbilder) = 'två', 'omvärldsbilden skrivs inte över';
 end $$;
 
+-- Konton: raderas banken ligger insättningarna och innehaven kvar, utan konto.
+insert into banker (id, user_id, namn) values ('00000000-0000-0000-0000-0000000000d1', auth.uid(), 'Banken');
+insert into konton (id, user_id, bank_id, namn, typ) values
+  ('00000000-0000-0000-0000-0000000000e1', auth.uid(), '00000000-0000-0000-0000-0000000000d1', 'Ett', 'ISK'),
+  ('00000000-0000-0000-0000-0000000000e2', auth.uid(), '00000000-0000-0000-0000-0000000000d1', 'Två', 'KF');
+insert into holdings (user_id, kind, name, quantity, avg_cost, konto_id)
+  values (auth.uid(), 'fond', 'F', 1, 1, '00000000-0000-0000-0000-0000000000e1');
+insert into cashflows (user_id, date, amount, type, konto_id, till_konto_id) values
+  (auth.uid(), '2026-01-01', 5, 'insattning', '00000000-0000-0000-0000-0000000000e1', null),
+  (auth.uid(), '2026-01-02', 5, 'overforing', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e2');
+do $$ begin
+  begin
+    update cashflows set till_konto_id = '00000000-0000-0000-0000-0000000000e2' where type = 'insattning';
+    raise exception 'en insättning fick ett mottagarkonto' using errcode = 'P0001';
+  exception when check_violation then null; end;
+  begin
+    update cashflows set till_konto_id = konto_id where type = 'overforing';
+    raise exception 'en överföring till samma konto godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+  begin
+    insert into konton (user_id, bank_id, namn, typ)
+      values (auth.uid(), '00000000-0000-0000-0000-0000000000d1', 'Ett', 'AF');
+    raise exception 'två konton med samma namn i en bank' using errcode = 'P0001';
+  exception when unique_violation then null; end;
+  delete from banker;
+  assert (select count(*) from konton) = 0, 'kontona blev kvar utan bank';
+  assert (select count(*) from cashflows where konto_id is null and till_konto_id is null) = 2, 'insättningar försvann med banken';
+  assert (select count(*) from holdings where konto_id is null) = 1, 'innehav försvann med banken';
+end $$;
+insert into banker (user_id, namn) values (auth.uid(), 'Banken');
+
 -- Hubben: upsert, borttag av det som försvunnit, och handskrivet orört.
 do $$
 declare
@@ -127,6 +158,7 @@ do $$ begin
   exception when raise_exception then null; end;
   assert (select count(*) from omvarldsbilder) = 0, 'B ser A:s omvärldsbild';
   assert (select count(*) from companies) = 0, 'B ser A:s bolag';
+  assert (select count(*) from banker) = 0, 'B ser A:s banker';
   assert (select count(*) from storage.objects) = 0, 'B ser A:s kvittobilder';
   begin
     insert into companies (user_id, namn) values ('00000000-0000-0000-0000-00000000000a', 'X');

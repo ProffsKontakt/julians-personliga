@@ -17,6 +17,7 @@ import * as repo from './repo';
 import { supabaseBrowser } from './supabase/client';
 import {
   EMPTY_STATE,
+  type Bank,
   type CashFlow,
   type Company,
   type Deal,
@@ -24,6 +25,7 @@ import {
   type FixedCost,
   type Holding,
   type HubState,
+  type Konto,
   type Receipt,
   type Workout,
 } from './types';
@@ -68,6 +70,13 @@ interface StoreValue {
   /** Nytt eller ändrat kvitto, med alla rader. Id måste vara uuid. */
   saveReceipt: (receipt: Receipt) => Promise<boolean>;
   removeReceipt: (receipt: Receipt) => Promise<boolean>;
+  /** Id måste vara uuid. */
+  saveBank: (bank: Bank) => Promise<boolean>;
+  /** Bankens konton försvinner också. Innehav och insättningar blir kvar utan konto. */
+  removeBank: (id: string) => Promise<boolean>;
+  saveKonto: (konto: Konto) => Promise<boolean>;
+  removeKonto: (id: string) => Promise<boolean>;
+  setHoldingKonto: (id: string, kontoId: string) => Promise<boolean>;
   saveHolding: (holding: Holding) => Promise<boolean>;
   /** Skriver bara kurs och kursdag. */
   savePrices: (kurser: { id: string; kurs: number; datum: string }[]) => Promise<boolean>;
@@ -322,6 +331,26 @@ export function StoreProvider({
           if (receipt.imageKey) await repo.deleteReceiptImage(db, receipt.imageKey);
         });
         return utfall.ok;
+      },
+
+      saveBank: async (bank) => {
+        return (await write(['banker'], (db, uid) => repo.saveBank(db, uid, bank))).ok;
+      },
+
+      removeBank: async (id) => {
+        return (await write(['banker', 'konton', 'holdings', 'cashflows'], (db) => repo.deleteBank(db, id))).ok;
+      },
+
+      saveKonto: async (konto) => {
+        return (await write(['konton'], (db, uid) => repo.saveKonto(db, uid, konto))).ok;
+      },
+
+      removeKonto: async (id) => {
+        return (await write(['konton', 'holdings', 'cashflows'], (db) => repo.deleteKonto(db, id))).ok;
+      },
+
+      setHoldingKonto: async (id, kontoId) => {
+        return (await write(['holdings'], (db) => repo.setHoldingKonto(db, id, kontoId))).ok;
       },
 
       saveHolding: async (holding) => {
