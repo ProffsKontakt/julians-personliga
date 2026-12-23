@@ -1,4 +1,4 @@
-import { STATUS_META } from './foretag.ts';
+import { kostnadOkand, STATUS_META } from './foretag.ts';
 import { tolkaTal } from './tal.ts';
 import type { Deal, DealStatus } from './types';
 
@@ -213,6 +213,11 @@ export function affarstabell(deals: Deal[]): (string | number | undefined)[][] {
   const falt = Object.keys(FALT) as Falt[];
   return [
     falt.map((f) => FALT[f].label),
-    ...deals.map((d) => falt.map((f) => (f === 'status' ? STATUS_META[d.status].label : d[f]))),
+    ...deals.map((d) =>
+      falt.map((f) => {
+        if (f === 'status') return STATUS_META[d.status].label;
+        return f === 'rorligKostnad' && kostnadOkand(d) ? undefined : d[f];
+      }),
+    ),
   ];
 }

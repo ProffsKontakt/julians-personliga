@@ -42,6 +42,7 @@ export function RaderaKnapp({
   etikett,
   fraga,
   onRadera,
+  efter = 'Det går inte att ångra.',
   className = 'px-3 py-4',
 }: {
   /** Skärmläsartext på papperskorgen, t.ex. "Ta bort Laddstolpar". */
@@ -50,6 +51,8 @@ export function RaderaKnapp({
   fraga: string;
   /** Ska ge `false` när raderingen misslyckades. */
   onRadera: () => Promise<boolean>;
+  /** Vad som gäller efteråt. */
+  efter?: string;
   className?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -83,7 +86,7 @@ export function RaderaKnapp({
       <dialog ref={dialog} aria-label={etikett} className="bekrafta">
         <p className="text-[17px] font-semibold text-white">Ta bort?</p>
         <p className="mt-1.5 text-[14px] leading-relaxed text-[var(--ink-2)]">
-          {fraga} Det går inte att ångra.
+          {fraga} {efter}
         </p>
         {misslyckades && (
           <p role="alert" className="mt-3 text-[13px] leading-relaxed text-[#ff6b4a]">

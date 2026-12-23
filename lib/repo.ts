@@ -200,6 +200,7 @@ const LASARE: Lasare = {
       orgnr: c.orgnr ?? undefined,
       aktiv: c.aktiv,
       createdAt: c.created_at,
+      hubbSynkadAt: c.hubb_synkad_at ?? undefined,
     }));
   },
 
@@ -245,6 +246,7 @@ const LASARE: Lasare = {
       belopp: n(c.belopp),
       note: c.note ?? undefined,
       createdAt: c.created_at,
+      ursprung: c.ursprung,
     }));
   },
 };
@@ -613,6 +615,19 @@ export async function upsertCompany(db: Db, userId: string, c: Company): Promise
 export async function deleteCompany(db: Db, id: string): Promise<void> {
   const { error } = await db.from('companies').delete().eq('id', id);
   check(error, 'Kunde inte ta bort bolaget');
+}
+
+/**
+ * Tar bort hubbens rader och kopplingen. Kopplingen sist: bryts det på vägen
+ * går det att trycka igen.
+ */
+export async function kopplaFranHubben(db: Db, id: string): Promise<void> {
+  for (const tabell of ['deals', 'fixed_costs'] as const) {
+    const { error } = await db.from(tabell).delete().eq('company_id', id).eq('ursprung', 'crm');
+    check(error, 'Kunde inte ta bort hubbens rader');
+  }
+  const { error } = await db.from('companies').update({ hubb_synkad_at: null }).eq('id', id);
+  check(error, 'Kunde inte koppla från hubben');
 }
 
 function dealRad(userId: string, d: Omit<Deal, 'id' | 'createdAt'>) {

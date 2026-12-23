@@ -60,6 +60,11 @@ interface StoreValue {
   saveCompany: (company: Company) => Promise<boolean>;
   removeCompany: (id: string) => Promise<boolean>;
 
+  /** Hämtningen från hubben. Felet hör hemma vid kopplingen, inte i skalets banner. */
+  hubben: { pagar: boolean; fel: string | null };
+  synkaHubben: (bolag: string) => Promise<void>;
+  kopplaFranHubben: (bolag: string) => Promise<boolean>;
+
   /** Nytt eller ändrat kvitto, med alla rader. Id måste vara uuid. */
   saveReceipt: (receipt: Receipt) => Promise<boolean>;
   removeReceipt: (receipt: Receipt) => Promise<boolean>;
@@ -243,6 +248,50 @@ export function StoreProvider({
     [user, refresh],
   );
 
+  const [hubben, setHubben] = useState<StoreValue['hubben']>({ pagar: false, fel: null });
+  const hubbForsok = useRef(0);
+  const hubbPagar = useRef(false);
+  const synkaHubben = useCallback(
+    async (bolag: string) => {
+      if (!user || hubbPagar.current) return;
+      hubbPagar.current = true;
+      hubbForsok.current = Date.now();
+      setHubben({ pagar: true, fel: null });
+      let fel: string | null = null;
+      try {
+        const res = await fetch('/api/crm/synk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bolag }),
+        });
+        if (res.ok) await refresh(user.id, ['companies', 'deals', 'fixedCosts']);
+        else fel = ((await res.json()) as { message: string }).message;
+      } catch {
+        fel = 'Hubben gick inte att hämta. Försök igen om en stund.';
+      }
+      hubbPagar.current = false;
+      setHubben({ pagar: false, fel });
+    },
+    [user, refresh],
+  );
+
+  // Siffrorna från hubben hålls färska av sig själva, när appen öppnas och när
+  // man kommer tillbaka till den. Det som redan visas står kvar under tiden.
+  const kopplat = state.companies.find((c) => c.hubbSynkadAt);
+  useEffect(() => {
+    if (!ready || !kopplat?.hubbSynkadAt) return;
+    const { id, hubbSynkadAt } = kopplat;
+    const vidBehov = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - Date.parse(hubbSynkadAt) < HUBB_FARSK) return;
+      if (Date.now() - hubbForsok.current < HUBB_PAUS) return;
+      void synkaHubben(id);
+    };
+    vidBehov();
+    document.addEventListener('visibilitychange', vidBehov);
+    return () => document.removeEventListener('visibilitychange', vidBehov);
+  }, [ready, kopplat, synkaHubben]);
+
   const value = useMemo<StoreValue>(
     () => ({
       state,
@@ -334,6 +383,14 @@ export function StoreProvider({
         return (await write(['companies', 'deals', 'fixedCosts'], (db) => repo.deleteCompany(db, id))).ok;
       },
 
+      hubben,
+      synkaHubben,
+      kopplaFranHubben: async (bolag) => {
+        const utfall = await write(['companies', 'deals', 'fixedCosts'], (db) => repo.kopplaFranHubben(db, bolag));
+        if (utfall.ok) setHubben({ pagar: false, fel: null });
+        return utfall.ok;
+      },
+
       saveDeal: async (deal) => {
         // En affär utan bolag hör till det aktiva. Saknas även det finns
         // ingenting att spara mot — hellre ett tydligt fel än en rad som
@@ -407,12 +464,16 @@ export function StoreProvider({
         return repo.receiptImageUrl(db, path);
       },
     }),
-    [state, ready, error, loadFailed, reload, user, write, activeCompany, activeCompanyId, valutor, senasteKopia],
+    [state, ready, error, loadFailed, reload, user, write, activeCompany, activeCompanyId, valutor, senasteKopia, hubben, synkaHubben],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 
+/** Så gamla får hubbens siffror bli innan de hämtas om. */
+const HUBB_FARSK = 60 * 60_000;
+/** Minsta tid mellan automatiska försök, så att en trasig hubb inte frågas om och om igen. */
+const HUBB_PAUS = 10 * 60_000;
 const VALUTANYCKEL = 'jarvis.valutor';
 const SENASTE_KOPIA = 'jarvis.senasteKopia';
 

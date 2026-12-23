@@ -10,7 +10,12 @@ export function behoverKod(
   accessToken: string | undefined,
 ): boolean {
   if (!factors?.some((f) => f.status === 'verified')) return false;
-  return aal(accessToken) !== 'aal2';
+  return !harKod(accessToken);
+}
+
+/** Har sessionen visat en tvåfaktorskod? Samma krav på token som ovan. */
+export function harKod(accessToken: string | undefined): boolean {
+  return aal(accessToken) === 'aal2';
 }
 
 function aal(token: string | undefined): string | undefined {

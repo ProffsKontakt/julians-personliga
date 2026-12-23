@@ -88,8 +88,43 @@ do $$ begin
   assert (select string_agg(text, ',') from omvarldsbilder) = 'två', 'omvärldsbilden skrivs inte över';
 end $$;
 
+-- Hubben: upsert, borttag av det som försvunnit, och handskrivet orört.
+do $$
+declare
+  bolag uuid := (select id from companies);
+  manader jsonb := '[{"extern_id":"2026-12:loner","manad":"2026-12","kategori":"loner","belopp":10,"note":null}]';
+  a jsonb := '{"extern_id":"a","kund":"K","titel":"T","status":"vunnen","varde":10,"rorlig_kostnad":4,"oppnad":"2026-06-01","stangd":"2026-07-01","note":null}';
+begin
+  perform synka_hubben(bolag, jsonb_build_array(a, a || '{"extern_id":"b"}'), manader);
+  perform synka_hubben(bolag, jsonb_build_array(a || '{"varde":20}'), manader);
+  assert (select string_agg(extern_id || varde::int, ',') from deals where ursprung = 'crm') = 'a20', 'synken skriver fel';
+  assert (select count(*) from deals where ursprung = 'manuell') = 1, 'synken rörde en handskriven affär';
+  assert (select count(*) from fixed_costs where ursprung = 'crm') = 1, 'synken dubblerar kostnader';
+  assert (select count(*) from fixed_costs where ursprung = 'manuell') = 2, 'synken rörde en handskriven kostnad';
+  begin
+    perform synka_hubben(bolag, '[]', manader);
+    raise exception 'ett tomt svar tömde bolaget' using errcode = 'P0002';
+  exception when raise_exception then null; end;
+  begin
+    -- Den andra affären är ogiltig: ingenting får skrivas.
+    perform synka_hubben(bolag, jsonb_build_array(a || '{"varde":30}', a || '{"extern_id":"c","stangd":null}'), manader);
+    raise exception 'en ogiltig affär godtogs' using errcode = 'P0002';
+  exception when check_violation then null; end;
+  assert (select varde from deals where ursprung = 'crm') = 20, 'ett avbrutet svar skrevs delvis';
+  begin
+    insert into companies (user_id, namn, hubb_synkad_at) values (auth.uid(), 'Tvåan', now());
+    raise exception 'två bolag gick att koppla' using errcode = 'P0002';
+  exception when unique_violation then null; end;
+end $$;
+create temp table bolag_a as select id from companies;
+grant select on bolag_a to authenticated;
+
 set test.uid = '00000000-0000-0000-0000-00000000000b';
 do $$ begin
+  begin
+    perform synka_hubben((select id from bolag_a), '[{}]', '[{}]');
+    raise exception 'B kunde synka A:s bolag' using errcode = 'P0002';
+  exception when raise_exception then null; end;
   assert (select count(*) from omvarldsbilder) = 0, 'B ser A:s omvärldsbild';
   assert (select count(*) from companies) = 0, 'B ser A:s bolag';
   assert (select count(*) from storage.objects) = 0, 'B ser A:s kvittobilder';
@@ -134,6 +169,7 @@ reset test.aal;
 set role anon;
 do $$ begin
   assert vaken(), 'pingen fungerar inte';
+  assert not has_function_privilege('synka_hubben(uuid, jsonb, jsonb)', 'execute'), 'anonym får synka';
   begin
     perform from companies;
     raise exception 'anonym kunde läsa' using errcode = 'P0001';

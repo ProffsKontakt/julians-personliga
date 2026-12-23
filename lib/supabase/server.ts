@@ -1,6 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
-import { behoverKod } from '../tvafaktor';
+import { behoverKod, harKod } from '../tvafaktor';
 import type { Database } from './types';
 
 /**
@@ -46,7 +46,7 @@ export async function supabaseServer() {
  * en konfigurationsmiss till en faktura.
  */
 export async function requireUser(): Promise<
-  { ok: true; userId: string } | { ok: false; response: Response }
+  { ok: true; userId: string; medKod: boolean } | { ok: false; response: Response }
 > {
   const supabase = await supabaseServer();
   const {
@@ -74,5 +74,5 @@ export async function requireUser(): Promise<
     };
   }
 
-  return { ok: true, userId: user.id };
+  return { ok: true, userId: user.id, medKod: harKod(data.session?.access_token) };
 }

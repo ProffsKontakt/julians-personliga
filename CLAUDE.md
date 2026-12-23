@@ -246,12 +246,21 @@ vyval och inte data. Första bolaget, Optimera Energi, läggs in vid första
 inloggningen på samma sätt som övningsbiblioteket. `saveDeal` och
 `saveFixedCosts` fyller i det aktiva bolaget när `companyId` är tomt.
 
-**CRM-beredskap, inte CRM-integration.** Tre kolumner på `deals` — `ursprung`
-(`manuell` | `crm`), `extern_id`, `synkad_at` — och ett unikt index på
-`(company_id, extern_id)`. Det är vad som gör en framtida synk idempotent.
-Kontraktet står i `lib/crm/adapter.ts`. Reglerna: appen skriver aldrig en
-CRM-affär (formuläret låser den), synken körs på servern bakom
-`requireUser()`, och det CRM:et inte vet lämnas tomt — aldrig gissat.
+**Hubben** är bolagets eget system och äger sina rader (`ursprung = 'crm'`).
+`POST /api/crm/synk` hämtar hela svaret (`lib/crm/hubben.ts`) och skriver det med
+databasfunktionen `synka_hubben()`, som den inloggade användaren. Reglerna:
+
+- Allt skrivs eller inget. Ett svar som är tomt eller inte går att tolka ändrar
+  ingenting. Det som försvunnit ur hubben försvinner här; handskrivet rörs aldrig.
+- Appen ändrar aldrig en rad från hubben. Formulär och papperskorgar är låsta.
+- Hubben vet kostnaden först när affären är vunnen. Fråga `kostnadOkand()` innan
+  TB visas, annars ser en offert ut som ren vinst.
+- **Hubben nås bara av en session som visat tvåfaktorskoden**; `hamtaHubben()` kräver
+  `medKod`. Adressen är fast och inget från klienten skickas vidare dit.
+- Högst ett bolag är kopplat (`companies.hubb_synkad_at`). Siffror äldre än en
+  timme hämtas om när appen öppnas eller tas fram igen (`lib/store.tsx`).
+- Innevarande månads kostnader gäller till och med hämtningsdagen.
+- Repot är publikt: hubbens adress, tabeller och siffror skrivs aldrig här.
 
 ```
 TB (täckningsbidrag) = varde − rorlig_kostnad     ← genererad kolumn i databasen

@@ -33,6 +33,8 @@ export default defineConfig({
       env: {
         NEXT_PUBLIC_SUPABASE_URL: `http://localhost:${DB}`,
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'stub',
+        HUBB_URL: `http://localhost:${DB}/hubb`,
+        HUBB_NYCKEL: 'hubbnyckel',
       },
     },
   ],

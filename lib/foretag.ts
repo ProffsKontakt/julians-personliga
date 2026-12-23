@@ -1,4 +1,4 @@
-import type { CostCategory, DealStatus } from './types';
+import type { CostCategory, Deal, DealStatus } from './types';
 
 /**
  * Visningsnamn för företagsmodulen.
@@ -60,3 +60,8 @@ export const COST_META: Record<CostCategory, string> = {
   redovisning: 'Redovisning',
   ovrigt: 'Övrigt',
 };
+
+/** Hubben räknar fram kostnaden först när affären är vunnen. Innan dess är TB okänt, inte lika med värdet. */
+export function kostnadOkand(d: Pick<Deal, 'ursprung' | 'status'>): boolean {
+  return d.ursprung === 'crm' && !STATUS_META[d.status].vunnen;
+}

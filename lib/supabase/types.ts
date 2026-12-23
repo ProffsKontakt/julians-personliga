@@ -149,6 +149,7 @@ export type CompanyRow = {
   orgnr: string | null;
   aktiv: boolean;
   created_at: string;
+  hubb_synkad_at: string | null;
 }
 
 export type DealRow = {
@@ -184,6 +185,8 @@ export type FixedCostRow = {
   belopp: number;
   note: string | null;
   created_at: string;
+  ursprung: DealUrsprungCode;
+  extern_id: string | null;
 }
 
 /*
@@ -253,7 +256,12 @@ export type Database = {
       fixed_costs: Table<FixedCostRow>;
     };
     Views: { [_ in never]: never };
-    Functions: { [_ in never]: never };
+    Functions: {
+      synka_hubben: {
+        Args: { p_bolag: string; p_affarer: Record<string, unknown>[]; p_kostnader: Record<string, unknown>[] };
+        Returns: undefined;
+      };
+    };
     Enums: {
       account_type: AccountType;
       cashflow_type: CashflowType;
