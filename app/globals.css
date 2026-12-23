@@ -47,10 +47,11 @@
   --page-deep: #040507;
 
   /* Innehållsytor. Steget mellan två ytor ska landa kring 1.2:1 — under det
-     försvinner det, över det blir det grå plast. */
-  --surface-fill-top: rgb(255 255 255 / 0.075);
-  --surface-fill-mid: rgb(255 255 255 / 0.05);
-  --surface-fill-bot: rgb(255 255 255 / 0.035);
+     försvinner det, över det blir det grå plast. Mörka och täta: bakom dem rör
+     sig rummet, och texten ska gå att läsa över det. */
+  --surface-fill-top: rgb(20 27 35 / 0.74);
+  --surface-fill-mid: rgb(12 16 22 / 0.76);
+  --surface-fill-bot: rgb(9 12 17 / 0.8);
 
   /* Kanten är aldrig enhetlig. Nyckelljuset kommer uppifrån vänster och
      lämnar en svagare reflex i hörnet mittemot. */
@@ -80,9 +81,9 @@
   --accent-deep: #267fb5;
   --accent-fill: #0aa6c4;
   --accent-rgb: 110 226 255;
-  --glow-a: 0.34;
+  --glow-a: 0.2;
   /* Hur mycket accent kortets överkant bär. */
-  --pane-tint: 0.17;
+  --pane-tint: 0.13;
 }
 
 @supports (transition-timing-function: linear(0, 1)) {
@@ -119,7 +120,7 @@
   --accent-rgb: 255 90 45;
   /* Varmt blommar mer perceptuellt — samma alfa skulle skrika, och samma
      toning i kortets överkant drar mot brunt i stället för mot glöd. */
-  --glow-a: 0.24;
+  --glow-a: 0.15;
   --pane-tint: 0.1;
   --page: #0b0709;
   --page-deep: #070406;
@@ -219,6 +220,106 @@
   inset: 0;
   opacity: 0.04;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/*
+ * ═══════════════════════════════════════════════════════════════════
+ * RUMMET
+ *
+ * <Rymd> ritar rutnätsgolvet, dammet och kärnan ovanpå .ambient och under
+ * allt innehåll. Går den inte att starta står .ambient och inloggningens
+ * CSS-golv kvar som de är.
+ * ═══════════════════════════════════════════════════════════════════
+ */
+.rymd {
+  position: fixed;
+  inset: 0;
+  z-index: -5;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+
+[data-rymd] .rymd {
+  opacity: 1;
+}
+
+[data-rymd] .ambient::before,
+[data-rymd] .grid-floor,
+[data-rymd] .grid-horizon,
+[data-rymd] .utan-rymd {
+  display: none;
+}
+
+/* Kärnan går att snurra på med fingret. Lodrätt drag rullar sidan som vanligt. */
+.karnyta {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/*
+ * Nästa sida fälls in ur djupet, från det håll fliken ligger. Fyllningen är
+ * `backwards`: efter animationen finns ingen transform kvar som kunde fånga
+ * in ark och klistrade rader. Första sidan animeras inte, siffrorna ska synas
+ * direkt.
+ */
+@keyframes fall-in {
+  from {
+    opacity: 0;
+    transform: perspective(900px) translate3d(var(--fran, 0), 26px, -120px) rotateX(-9deg)
+      rotateY(var(--vinkel, 0deg));
+  }
+}
+
+[data-byte='fram'] .infallning {
+  --fran: 34px;
+  --vinkel: -7deg;
+}
+[data-byte='bak'] .infallning {
+  --fran: -34px;
+  --vinkel: 7deg;
+}
+[data-byte] .infallning {
+  transform-origin: 50% 200px;
+  animation: fall-in 620ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+/* Korten reser sig när de rullar in underifrån. */
+@keyframes res-upp {
+  from {
+    opacity: 0.25;
+    transform: perspective(800px) translateY(26px) rotateX(-16deg) scale(0.965);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .page-pad .pane {
+      transform-origin: 50% 100%;
+      animation: res-upp ease-out backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 90%;
+    }
+  }
+}
+
+/* Lägesrapportens lampa. */
+.puls {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 10px 1px rgb(var(--accent-rgb) / 0.8);
+  animation: puls 2.4s ease-in-out infinite;
+}
+@keyframes puls {
+  50% {
+    opacity: 0.35;
+  }
 }
 
 /*
@@ -650,8 +751,15 @@
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.26),
     inset 0 14px 22px -18px rgb(255 255 255 / 0.35);
+  transition-property: transform, translate, visibility;
   transition-duration: 480ms;
   transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Stängda ark är helt borta. De låg annars kvar precis under skärmkanten och
+   stack upp bakom flikraden medan nästa sida fälldes in. */
+.k-sheet:not(.-translate-y-full) {
+  visibility: hidden;
 }
 
 .k-sheet.-translate-y-full {
@@ -816,11 +924,17 @@ body:has(.k-sheet.-translate-y-full) .glas {
 /*
  * Primärknapp. Tonad accent, aldrig opak: en full accentfyllning blir en
  * lysande platta som drar mer uppmärksamhet än innehållet den ska leda till.
- * 84 % mättnad mäter 5.2:1 mot vit text — under ~78 % faller läsbarheten.
+ * Mörk kropp med ljuset samlat i underkanten, som en upplyst tangent.
  */
 .btn-tron {
-  background: color-mix(in oklab, var(--accent-deep) 84%, transparent);
-  border: 1px solid rgb(var(--accent-rgb) / 0.55);
+  background:
+    radial-gradient(80% 130% at 50% 130%, rgb(var(--accent-rgb) / 0.34), transparent 72%),
+    linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--accent-deep) 62%, #06090d),
+      color-mix(in oklab, var(--accent-deep) 38%, #06090d)
+    );
+  border: 1px solid rgb(var(--accent-rgb) / 0.6);
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.18),
     0 0 24px -8px rgb(var(--accent-rgb) / 0.5);

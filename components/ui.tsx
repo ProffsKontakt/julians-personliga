@@ -94,7 +94,7 @@ export function StatTile({
     emphasis === 'hero'
       ? 'text-[38px] leading-[1.02] sm:text-[56px]'
       : emphasis === 'stor'
-        ? 'text-[23px] leading-tight sm:text-[30px]'
+        ? 'text-[21px] leading-tight sm:text-[30px]'
         : 'text-[20px] leading-tight sm:text-[24px]';
 
   return (

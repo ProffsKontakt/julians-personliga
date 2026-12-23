@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { cookies, headers } from 'next/headers';
 import { connection } from 'next/server';
 import Flikrad from '@/components/Flikrad';
+import Rymd from '@/components/Rymd';
 import Tryckljus from '@/components/Tryckljus';
 import { AKTIVT_BOLAG } from '@/lib/forstaBolag';
 import { forstaData } from '@/lib/forstaData';
@@ -58,6 +59,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <StoreProvider forsta={forsta} forstaBolag={bolag}>{children}</StoreProvider>
         {/* Utanför sidorna: raden ska leva kvar mellan dem, annars har linsen
             ingenstans att glida ifrån. */}
+        <Rymd />
         <Flikrad />
         <Tryckljus />
       </body>

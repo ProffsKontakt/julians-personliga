@@ -160,7 +160,10 @@ function LoginInner() {
         <div className="flex min-h-full items-center justify-center p-5 pb-[20vh]">
           <div className="w-full max-w-sm">
             <div className="mb-7 flex flex-col items-center gap-4">
-              <Monogram className="w-16 h-16 drop-shadow-[0_0_18px_rgb(var(--accent-rgb)/0.55)]" />
+              <span data-karna="1" data-karnyta aria-hidden className="karnyta flex h-44 w-44 items-center justify-center">
+                {/* Syns bara där kärnan inte går att rita. */}
+                <Monogram className="utan-rymd w-16 h-16 drop-shadow-[0_0_18px_rgb(var(--accent-rgb)/0.55)]" />
+              </span>
               <div className="flex flex-col items-center gap-1.5">
                 <h1
                   className="text-[30px] font-semibold tracking-[0.32em] text-white"

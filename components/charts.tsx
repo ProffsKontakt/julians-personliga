@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 /**
  * Diagram som inline-SVG. Inget chartbibliotek.
@@ -407,9 +407,8 @@ export function LineChart({
 /**
  * Månadens täckningsbidrag mätt mot de fasta kostnaderna.
  *
- * Det här är svaret på frågan om en 3D-matris. En roterande kub hade kodat
- * noll variabler och åldrats på ett halvår. Den här ringen kodar en enda
- * sak, och det är månadens viktigaste: hur långt täckningsbidraget räcker
+ * Ringen ligger runt den levande kärnan, som inte betyder något. Ringen gör
+ * det: den kodar en enda sak, och det är månadens viktigaste: hur långt täckningsbidraget räcker
  * mot de kostnader som löper oavsett. Hela varvet är nollpunkten. Allt
  * bortom den är vinst, och ritas som ett andra varv i en ljusare ton.
  *
@@ -420,10 +419,13 @@ export function Reactor({
   tb,
   fasta,
   format,
+  children,
 }: {
   tb: number;
   fasta: number;
   format: (n: number) => string;
+  /** Ligger i ringens mitt. */
+  children?: ReactNode;
 }) {
   const id = useId();
   const SWEEP = 75; // 270° av 360, uttryckt mot pathLength=100
@@ -453,10 +455,11 @@ export function Reactor({
   );
 
   return (
-    <div className="flex flex-col items-center gap-3">
+    <div className="flex flex-col items-center">
+      <div data-karna="1" data-hal data-karnyta className="karnyta relative aspect-square w-full max-w-[330px]">
       <svg
-        viewBox="0 0 240 216"
-        className="w-full max-w-[210px] sm:max-w-[280px]"
+        viewBox="0 0 240 240"
+        className="absolute inset-0 h-full w-full"
         role="img"
         aria-label={
           har
@@ -475,13 +478,12 @@ export function Reactor({
         </defs>
 
         {/* Spår */}
-        {ring(96, 1, 'rgb(255 255 255 / 0.07)', 6)}
-        {ring(78, 1, 'rgb(255 255 255 / 0.05)', 4)}
+        {har && ring(112, 1, 'rgb(255 255 255 / 0.1)', 3)}
 
         {har && (
           <g filter={`url(#glow-${id})`}>
-            {ring(96, primar, 'var(--accent-fill)', 6)}
-            {overskottVisat > 0 && ring(78, overskottVisat, 'var(--accent-hot)', 4)}
+            {ring(112, primar, 'var(--accent)', 3)}
+            {overskottVisat > 0 && ring(104, overskottVisat, 'var(--accent-hot)', 2)}
           </g>
         )}
 
@@ -490,9 +492,9 @@ export function Reactor({
           <g transform="rotate(45 120 120)">
             <line
               x1="120"
-              y1="12"
+              y1="2"
               x2="120"
-              y2="32"
+              y2="20"
               stroke={INK_DIM}
               strokeWidth="2"
               strokeLinecap="round"
@@ -500,21 +502,9 @@ export function Reactor({
           </g>
         )}
       </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</div>
+      </div>
 
-      <p className="text-center text-[12px] leading-relaxed" style={{ color: INK_DIM }}>
-        {har ? (
-          <>
-            Täckningsbidraget täcker{' '}
-            <span className="tnum font-semibold" style={{ color: INK }}>
-              {(andel * 100).toFixed(0)} %
-            </span>{' '}
-            av {format(fasta)} i fasta kostnader.
-            {overskott > 1 && ' Överskottet är större än ringen rymmer.'}
-          </>
-        ) : (
-          <>Inga fasta kostnader inlagda — nollpunkten går inte att räkna ut.</>
-        )}
-      </p>
     </div>
   );
 }
