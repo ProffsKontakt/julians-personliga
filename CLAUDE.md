@@ -128,6 +128,32 @@ falla av i.
 - `.tryck` och `.btn-tron` tänds där fingret landar, via `<Tryckljus>`.
 - `.topprad` ligger direkt i `<Page>`. En `sticky` i en egen wrapper rullar bort.
 
+## Rummet och kärnan
+
+`components/Rymd.tsx` ritar golvet, dammet och 3D-kärnan i ett enda WebGL2-lager
+mellan `.ambient` och innehållet. Motorn är egen (`lib/karna/motor.ts`), inget
+bibliotek.
+
+- **Ligger i layouten**, så att kärnan flyger och byter form mellan flikarna.
+  Varje skärm har exakt en synlig plats åt den: `data-karna` (värdet är
+  ljusstyrkan). `<Shell>` lägger den i rubriken; Hem har `egenKarna` och
+  lägger den i `Reactor`.
+- **Kärnan betyder ingenting, ringen gör det.** Formerna i `lib/karna/former.ts`
+  föreställer skärmen, aldrig en siffra. Nya former ska ha `PUNKTER` punkter
+  längs linjer och rymmas inom 1,25.
+- **Starten går före.** Motorn hämtas efter att sidan är klar, första sidan
+  animeras inte (`data-byte` sätts först vid ett flikbyte), och inget innehåll
+  får vänta på den.
+- **Den ska kosta lite:** högst 30 bilder i sekunden i vila, paus när ett ark är
+  öppet eller appen är dold. Hinner telefonen inte med sänks upplösningen, sedan
+  står rummet still. Vid minskad rörelse ritas en enda bild.
+- Utan WebGL2 står `.ambient` och inloggningens CSS-golv kvar.
+- Infällningen av sidor och kort använder `backwards`, aldrig `both`: en
+  kvarvarande `transform` fångar in ark och klistrade rader.
+- Lägesrapporten på Hem (`lib/lagesrapport.ts`) säger högst tre saker som går att
+  göra något åt, och bara sådant det finns siffror för.
+- `test/e2e/rymd.spec.mjs` vaktar reservlägena.
+
 ## Diagram
 
 Reglerna står i `components/charts.tsx` och gäller varje nytt diagram:
@@ -151,7 +177,7 @@ Reglerna står i `components/charts.tsx` och gäller varje nytt diagram:
   klampar alla staplar uppåt får en förlustmånad att se ut som en liten vinst.
 - 2 px mellanrum mellan intilliggande fyllningar, 4 px rundade dataändar,
   2 px linjer, markörer minst 8 px.
-- `Reactor` är nollpunktsmätaren på Hem: månadens täckningsbidrag mot de fasta
+- `Reactor` är nollpunktsmätaren på Hem, runt kärnan: månadens täckningsbidrag mot de fasta
   kostnaderna, där hela varvet är nollpunkten och ett andra varv är vinsten.
   Saknas fasta kostnader ritas ingen mätare — en tom ring hade påstått att
   nollpunkten var noll.

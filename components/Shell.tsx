@@ -13,12 +13,14 @@ interface ShellProps {
   title: string;
   subtitle?: string;
   right?: ReactNode;
+  /** Hem har kärnan mitt i sidan och ska inte ha den i rubriken också. */
+  egenKarna?: boolean;
   /** Överstyr accentfärgen. Utan den härleds den ur rutten. */
   tron?: TronAccent;
   children: ReactNode;
 }
 
-export default function Shell({ title, tron, children, ...props }: ShellProps) {
+export default function Shell({ title, tron, egenKarna = false, children, ...props }: ShellProps) {
   const pathname = usePathname();
   const { loadFailed } = useStore();
   // Kunde inget hämtas är sidan inte tom, den är okänd. Då visas varken
@@ -48,12 +50,13 @@ export default function Shell({ title, tron, children, ...props }: ShellProps) {
       <div className="relative min-w-0 flex-1">
         <App theme="ios" dark safeAreas>
           <Page className="!bg-transparent">
-            <Topprad title={title} subtitle={subtitle} right={right} />
+            <Topprad title={title} subtitle={subtitle} right={right} karna={!egenKarna} />
 
             {/* Desktop: egen rubrikrad. En 34px-titel längst ut till vänster
                 medan innehållet ligger centrerat hade läst som ett fel. */}
             <header className="hidden lg:block">
-              <div className="mx-auto flex w-full max-w-[1180px] items-start justify-between px-8 pt-10 pb-2">
+              <div className="relative mx-auto flex w-full max-w-[1180px] items-start justify-between px-8 pt-10 pb-2">
+                {!egenKarna && <span data-karna="0.9" aria-hidden className="absolute top-2 right-24 h-44 w-44" />}
                 <div>
                   <h1 className="text-[28px] font-semibold tracking-tight text-white">{title}</h1>
                   {subtitle && <p className="mt-0.5 text-[14px] text-[var(--ink-2)]">{subtitle}</p>}
@@ -62,7 +65,7 @@ export default function Shell({ title, tron, children, ...props }: ShellProps) {
               </div>
             </header>
 
-            <div className="page-pad">
+            <div className="page-pad infallning">
               <div className="mx-auto w-full max-w-[1180px] lg:px-8">
                 <Statusrad />
                 {okand ? null : children}
@@ -80,7 +83,12 @@ export default function Shell({ title, tron, children, ...props }: ShellProps) {
  * wrapper följer med wrappern ut ur bild, och så försvann både titeln och
  * plusknappen så fort man rullade.
  */
-function Topprad({ title, subtitle, right }: Pick<ShellProps, 'title' | 'subtitle' | 'right'>) {
+function Topprad({
+  title,
+  subtitle,
+  right,
+  karna,
+}: Pick<ShellProps, 'title' | 'subtitle' | 'right'> & { karna: boolean }) {
   const rubrik = useRef<HTMLDivElement>(null);
   const [rullad, setRullad] = useState(false);
 
@@ -112,7 +120,9 @@ function Topprad({ title, subtitle, right }: Pick<ShellProps, 'title' | 'subtitl
           )}
         </div>
       </div>
-      <div className="px-5 pb-2 lg:hidden">
+      <div className="relative px-5 pb-2 lg:hidden">
+        {/* Kärnans plats i rubriken. Den ritas av <Rymd>, bakom texten. */}
+        {karna && <span data-karna="0.85" aria-hidden className="absolute -top-9 right-4 h-[122px] w-[122px]" />}
         <div ref={rubrik}>
           <h1 className="text-[34px] leading-tight font-bold tracking-tight text-white">{title}</h1>
         </div>

@@ -269,14 +269,14 @@ function Oversikt({
           value={kr(period.omsattning)}
           hint={`${period.antalVunna} vunna affärer`}
           emphasis="stor"
-          className="col-span-2 sm:col-span-2 lg:col-span-3"
+          className="col-span-1 sm:col-span-2 lg:col-span-3"
         />
         <StatTile
           label="Täckningsgrad"
           value={period.tg !== undefined ? `${period.tg.toFixed(0)} %` : '–'}
           hint={period.tg === undefined ? 'Kräver omsättning' : `TB ${kr(period.tb)}`}
           emphasis="stor"
-          className="col-span-2 sm:col-span-2 lg:col-span-3"
+          className="col-span-1 sm:col-span-2 lg:col-span-3"
         />
       </Grid>
 

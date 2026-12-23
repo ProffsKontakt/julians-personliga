@@ -18,6 +18,7 @@ import {
   workoutVolume,
 } from '@/lib/analytics';
 import { kostnaderPerManad } from '@/lib/fastakostnader';
+import { lagesrapport } from '@/lib/lagesrapport';
 import { useKurser } from '@/lib/kurser';
 import { useStore } from '@/lib/store';
 import { daysAgo, kr, monthLabel, monthLongLabel, num, pct, today } from '@/lib/utils';
@@ -86,65 +87,84 @@ export default function HomePage() {
     { namn: 'Kvitton', rader: state.receipts.length, href: '/kvitton', enhet: 'kvitton' },
     { namn: 'Kraft', rader: state.workouts.length, href: '/kraft', enhet: 'pass' },
   ];
+  const senaste = state.workouts.reduce((a, w) => (w.date > a ? w.date : a), '');
+  const punkter = lagesrapport({
+    harForetag,
+    manaden: foretag,
+    totalt: foretagTotalt,
+    innehav: state.holdings.length,
+    utanKurs: portfolj.unpricedCount,
+    dagarSedanPass: senaste ? Math.round((Date.parse(today()) - Date.parse(senaste)) / 86_400_000) : null,
+    kr,
+  });
   const tomt = ready && moduler.every((m) => m.rader === 0);
 
   return (
-    <Shell title="Jarvis" subtitle={halsning()} right={<KontoLank />}>
+    <Shell title="Jarvis" egenKarna subtitle={`${halsning()}${activeCompany ? ` ${activeCompany.namn} i fokus.` : ''}`} right={<KontoLank />}>
       <Block className="!mt-0 !mb-0 !px-4 lg:!px-0">
-        {/* ── Hero: månadens resultat ─────────────────────────────── */}
-        <RuleHeading action={<Pil href="/foretag" />}>
-          {monthLongLabel(manad)} · {activeCompany?.namn ?? 'företaget'}
-        </RuleHeading>
+        {/* ── Kärnan: månadens resultat ───────────────────────────── */}
 
         <Grid>
-          <GlassCard
-            hero
-            accent
-            className="col-span-2 flex flex-col gap-4 p-5 sm:col-span-4 lg:col-span-5 lg:p-7"
-          >
-            <span className="micro">Resultat denna månad</span>
+          <section className="col-span-2 flex flex-col gap-4 sm:col-span-4 lg:col-span-5">
+            <Reactor tb={foretag.tb} fasta={foretag.fastaKostnader} format={(n) => kr(n)}>
+              <span className="micro !text-[10px]">Resultat</span>
+              <span
+                className="tnum mt-1 text-[34px] leading-none font-light tracking-tight text-white"
+                style={{
+                  color: harForetag && foretag.resultat < 0 ? '#ff6b4a' : undefined,
+                  textShadow: '0 0 28px rgb(var(--accent-rgb) / 0.75), 0 1px 10px rgb(0 0 0 / 0.9)',
+                }}
+              >
+                {harForetag ? kr(foretag.resultat) : '–'}
+              </span>
+              <span className="mt-2 text-[12px] text-[var(--ink-2)]">
+                {harForetag ? monthLongLabel(manad) : 'Inga affärer inlagda'}
+              </span>
+            </Reactor>
 
-            {harForetag ? (
-              <>
-                <span
-                  className="tnum text-[38px] leading-[1.02] font-semibold sm:text-[60px]"
-                  style={{ color: foretag.resultat >= 0 ? 'var(--accent)' : '#ff6b4a' }}
-                >
-                  {kr(foretag.resultat)}
-                </span>
-                <p className="max-w-[46ch] text-[13px] leading-relaxed text-[var(--ink-2)]">
-                  Täckningsbidrag {kr(foretag.tb)} minus {kr(foretag.fastaKostnader)} i fasta
-                  kostnader. Allt räknat på affärer som stängdes den här månaden.
-                </p>
-                <div className="hair-t flex flex-wrap gap-x-7 gap-y-3 pt-4">
-                  <Mini label="Omsättning" value={kr(foretag.omsattning)} />
-                  <Mini
-                    label="Täckningsgrad"
-                    value={foretag.tg !== undefined ? `${foretag.tg.toFixed(0)} %` : '–'}
-                    saknas={foretag.tg === undefined ? 'ingen omsättning' : undefined}
-                  />
-                  <Mini label="Vunna affärer" value={String(foretag.antalVunna)} />
-                </div>
-
-                <div className="hair-t pt-5">
-                  <span className="micro">Nollpunkt</span>
-                  <div className="mt-3">
-                    <Reactor tb={foretag.tb} fasta={foretag.fastaKostnader} format={(n) => kr(n)} />
-                  </div>
-                </div>
-              </>
-            ) : (
-              <Saknas
-                stort
-                text={
-                  activeCompany ? `Inga affärer i ${activeCompany.namn}` : 'Inga affärer inlagda'
-                }
-                forklaring="Lägg in en affär med värde och rörlig kostnad, så räknas täckningsbidrag, täckningsgrad och resultat ut härifrån."
-                href="/foretag"
-                lank="Öppna Företag"
-              />
+            {foretag.fastaKostnader > 0 && (
+              <p className="-mt-2 px-4 text-center text-[13px] leading-relaxed text-[var(--ink-2)]">
+                Täckningsbidrag {kr(foretag.tb)} minus {kr(foretag.fastaKostnader)} i fasta
+                kostnader. {Math.round((Math.max(foretag.tb, 0) / foretag.fastaKostnader) * 100)} %
+                av nollpunkten.
+              </p>
             )}
-          </GlassCard>
+
+            {harForetag && (
+              <div className="grid grid-cols-3 gap-3 text-center">
+                <Mini label="Omsatt" value={kr(foretag.omsattning)} />
+                <Mini
+                  label="TG"
+                  value={foretag.tg !== undefined ? `${foretag.tg.toFixed(0)} %` : '–'}
+                />
+                <Mini label="Vunna" value={String(foretag.antalVunna)} />
+              </div>
+            )}
+
+            {ready && !tomt && (
+              <GlassCard accent className="rapport">
+                <span className="micro">Lägesrapport</span>
+                {punkter.length > 0 ? (
+                  <ul className="mt-1.5">
+                    {punkter.map((p) => (
+                      <li key={p.text}>
+                        <Link
+                          href={p.href}
+                          className="flex min-h-11 items-center gap-3 py-2 text-[15px] leading-snug text-white"
+                        >
+                          <span aria-hidden className="puls" />
+                          <span className="flex-1">{p.text}</span>
+                          <IconArrowRight className="h-4 w-4 shrink-0 text-[var(--ink-3)]" />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-[15px] text-white">Inget kräver dig just nu.</p>
+                )}
+              </GlassCard>
+            )}
+          </section>
 
           <GlassCard accent className="col-span-2 flex flex-col gap-4 sm:col-span-4 lg:col-span-7">
             <span className="micro">Säljläget</span>
@@ -396,49 +416,11 @@ function Kpi({ label, value, sub }: { label: string; value: string; sub: string 
   );
 }
 
-function Mini({ label, value, saknas }: { label: string; value: string; saknas?: string }) {
+function Mini({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col gap-1">
       <span className="micro !text-[10px]">{label}</span>
       <span className="tnum text-[17px] font-semibold text-white">{value}</span>
-      {saknas && <span className="text-[10px] text-[var(--ink-3)]">{saknas}</span>}
-    </div>
-  );
-}
-
-/** Tom ruta som säger vad som saknas, inte en ruta som försvunnit. */
-function Saknas({
-  text,
-  forklaring,
-  href,
-  lank,
-  stort = false,
-}: {
-  text: string;
-  forklaring?: string;
-  href: string;
-  lank: string;
-  stort?: boolean;
-}) {
-  return (
-    <div className="flex flex-col gap-2">
-      <span
-        className={`tnum font-semibold text-[var(--ink-3)] ${stort ? 'text-[44px] leading-none sm:text-[60px]' : 'text-[30px] leading-tight'}`}
-      >
-        –
-      </span>
-      <span className="text-[14px] text-[var(--ink-2)]">{text}</span>
-      {forklaring && (
-        <p className="max-w-[46ch] text-[12px] leading-relaxed text-[var(--ink-3)]">{forklaring}</p>
-      )}
-      <Link
-        href={href}
-        className="mt-1 inline-flex items-center gap-1.5 text-[13px] font-medium"
-        style={{ color: 'var(--accent)' }}
-      >
-        {lank}
-        <IconArrowRight className="w-4 h-4" />
-      </Link>
     </div>
   );
 }
