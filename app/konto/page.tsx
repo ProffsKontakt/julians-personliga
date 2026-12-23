@@ -3,6 +3,8 @@
 import { Block, Button } from 'konsta/react';
 import { useState } from 'react';
 import { IconCheck, IconWarning } from '@/components/icons';
+import Anslutningar from '@/components/Anslutningar';
+import Sakerhetskopia from '@/components/Sakerhetskopia';
 import Shell from '@/components/Shell';
 import Tvafaktor from '@/components/Tvafaktor';
 import { GlassCard, SectionTitle } from '@/components/ui';
@@ -95,6 +97,12 @@ export default function KontoPage() {
             </div>
           )}
         </GlassCard>
+
+        <SectionTitle>Säkerhetskopia</SectionTitle>
+        <Sakerhetskopia />
+
+        <SectionTitle>Anslutningar</SectionTitle>
+        <Anslutningar />
 
         <SectionTitle>Session</SectionTitle>
         <GlassCard>

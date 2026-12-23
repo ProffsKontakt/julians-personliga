@@ -77,6 +77,14 @@ interface StoreValue {
   removeWorkout: (id: string) => Promise<boolean>;
   saveDeal: (deal: Deal) => Promise<boolean>;
   removeDeal: (id: string) => Promise<boolean>;
+  /** Alla eller ingen. Svarar med de nya id:na, eller null när det inte gick. */
+  importDeals: (deals: Omit<Deal, 'id' | 'createdAt'>[]) => Promise<string[] | null>;
+  removeDeals: (ids: string[]) => Promise<boolean>;
+  /** Allt utom kvittobilderna. Null när något inte gick att läsa. */
+  exportera: () => Promise<repo.Sakerhetskopia | null>;
+  /** Dagen en kopia senast sparades från den här enheten. */
+  senasteKopia: string | null;
+  setSenasteKopia: (dag: string) => void;
   /** Alla rader sparas, eller ingen. Id måste vara ett uuid. */
   saveFixedCosts: (costs: FixedCost[]) => Promise<boolean>;
   removeFixedCost: (id: string) => Promise<boolean>;
@@ -97,7 +105,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [activeCompanyId, setActiveCompanyId] = useState<string | null>(null);
   const [valutor, setValutorState] = useState<Valutor>(FORSTA_VALUTOR);
+  const [senasteKopia, setSenasteKopiaState] = useState<string | null>(null);
   useEffect(() => {
+    setSenasteKopiaState(safeGet(SENASTE_KOPIA));
     try {
       const v = JSON.parse(safeGet(VALUTANYCKEL) ?? 'null') as Valutor | null;
       if (v && v.datum > FORSTA_VALUTOR.datum) setValutorState(v);
@@ -312,6 +322,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return (await write((db) => repo.deleteDeal(db, id))).ok;
       },
 
+      importDeals: async (deals) => {
+        const utfall = await write((db, uid) => repo.insertDeals(db, uid, deals));
+        return utfall.ok ? utfall.value : null;
+      },
+
+      removeDeals: async (ids) => {
+        return (await write((db) => repo.deleteDeals(db, ids))).ok;
+      },
+
+      exportera: async () => {
+        const db = dbRef.current;
+        if (!db) return null;
+        setError(null);
+        try {
+          return await repo.exportera(db);
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'Kunde inte hämta allt.');
+          return null;
+        }
+      },
+      senasteKopia,
+      setSenasteKopia: (dag) => {
+        setSenasteKopiaState(dag);
+        safeSet(SENASTE_KOPIA, dag);
+      },
+
       saveFixedCosts: async (costs) => {
         const rader = costs.map((c) => ({ ...c, companyId: c.companyId || activeCompanyId || '' }));
         if (rader.some((c) => !c.companyId)) {
@@ -343,7 +379,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return repo.receiptImageUrl(db, path);
       },
     }),
-    [state, ready, error, loadFailed, reload, user, write, activeCompany, activeCompanyId, valutor],
+    [state, ready, error, loadFailed, reload, user, write, activeCompany, activeCompanyId, valutor, senasteKopia],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
@@ -351,6 +387,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
 const AKTIVT_BOLAG = 'jarvis.aktivtBolag';
 const VALUTANYCKEL = 'jarvis.valutor';
+const SENASTE_KOPIA = 'jarvis.senasteKopia';
 
 /** Riksbankens riktiga kurser den dagen. Gäller tills de första hämtats. */
 const FORSTA_VALUTOR: Valutor = {
