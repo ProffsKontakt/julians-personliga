@@ -92,6 +92,14 @@ export type CashflowRow = {
   note: string | null;
 }
 
+export type OmvarldsbildRow = {
+  user_id: string;
+  text: string;
+  kallor: unknown;
+  avkortad: boolean;
+  skapad: string;
+}
+
 export type ExerciseRow = {
   id: string;
   user_id: string;
@@ -235,6 +243,7 @@ export type Database = {
       receipt_items: Table<ReceiptItemRow, ReceiptItemRels>;
       holdings: Table<HoldingRow>;
       cashflows: Table<CashflowRow>;
+      omvarldsbilder: Table<OmvarldsbildRow>;
       exercises: Table<ExerciseRow>;
       programs: Table<ProgramRow>;
       workouts: Table<WorkoutRow, WorkoutRels>;

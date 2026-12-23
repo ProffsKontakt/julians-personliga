@@ -11,10 +11,12 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { Valutor } from './kurstolk';
 import * as repo from './repo';
 import { supabaseBrowser } from './supabase/client';
 import {
   EMPTY_STATE,
+  type CashFlow,
   type Company,
   type Deal,
   type Exercise,
@@ -64,6 +66,12 @@ interface StoreValue {
   /** Skriver bara kurs och kursdag. */
   savePrices: (kurser: { id: string; kurs: number; datum: string }[]) => Promise<boolean>;
   removeHolding: (id: string) => Promise<boolean>;
+  /** Nytt eller ändrat. Id måste vara uuid. */
+  saveCashflow: (c: CashFlow) => Promise<boolean>;
+  removeCashflow: (id: string) => Promise<boolean>;
+  /** Riksbankens senast hämtade kurser. Publika, så de ligger i localStorage. */
+  valutor: Valutor;
+  setValutor: (v: Valutor) => void;
   addExercise: (exercise: Omit<Exercise, 'id'>) => Promise<Exercise | null>;
   addWorkout: (workout: Omit<Workout, 'id' | 'createdAt'>) => Promise<boolean>;
   removeWorkout: (id: string) => Promise<boolean>;
@@ -88,6 +96,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const harHamtat = useRef(false);
   const [user, setUser] = useState<User | null>(null);
   const [activeCompanyId, setActiveCompanyId] = useState<string | null>(null);
+  const [valutor, setValutorState] = useState<Valutor>(FORSTA_VALUTOR);
+  useEffect(() => {
+    try {
+      const v = JSON.parse(safeGet(VALUTANYCKEL) ?? 'null') as Valutor | null;
+      if (v && v.datum > FORSTA_VALUTOR.datum) setValutorState(v);
+    } catch {
+      // Trasigt innehåll: de inbyggda kurserna gäller tills nya hämtats.
+    }
+  }, []);
 
   // Klienten skapas en gång. Skapas den om vid varje render tappas
   // sessionslyssnaren och realtidskopplingarna.
@@ -238,6 +255,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return (await write((db) => repo.deleteHolding(db, id))).ok;
       },
 
+      saveCashflow: async (c) => {
+        return (await write((db, uid) => repo.saveCashflow(db, uid, c))).ok;
+      },
+
+      removeCashflow: async (id) => {
+        return (await write((db) => repo.deleteCashflow(db, id))).ok;
+      },
+
+      valutor,
+      setValutor: (v) => {
+        setValutorState(v);
+        safeSet(VALUTANYCKEL, JSON.stringify(v));
+      },
+
       addExercise: async (exercise) => {
         const utfall = await write((db, uid) => repo.insertExercise(db, uid, exercise));
         return utfall.ok ? utfall.value : null;
@@ -312,13 +343,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return repo.receiptImageUrl(db, path);
       },
     }),
-    [state, ready, error, loadFailed, reload, user, write, activeCompany, activeCompanyId],
+    [state, ready, error, loadFailed, reload, user, write, activeCompany, activeCompanyId, valutor],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 
 const AKTIVT_BOLAG = 'jarvis.aktivtBolag';
+const VALUTANYCKEL = 'jarvis.valutor';
+
+/** Riksbankens riktiga kurser den dagen. Gäller tills de första hämtats. */
+const FORSTA_VALUTOR: Valutor = {
+  datum: '2026-12-22',
+  kurser: { SEK: 1, USD: 10.529, EUR: 11.2555, NOK: 1.06094, DKK: 1.50561 },
+};
 
 // localStorage kan kasta i privat läge och saknas vid SSR. Ett vyval är inte
 // värt en krasch.

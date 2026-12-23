@@ -9,8 +9,7 @@
  * börsvärdesfält — bolagsobjektet är namn, ticker, ISIN, sektor och
  * noteringsstatus, inget mer.
  *
- * Kursen till portföljvärderingen kommer alltså fortfarande från manuell
- * inmatning eller Finnhub. Det här lagret svarar på en annan fråga:
+ * Kurserna kommer från lib/avanza.ts. Det här lagret svarar på en annan fråga:
  * "vad händer i bolagen jag äger?"
  *
  * Kvot: gratisnivån har ett tak på antal anrop. Kalender, insynsstatistik och

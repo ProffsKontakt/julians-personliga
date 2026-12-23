@@ -29,7 +29,6 @@ Kopiera `.env.example` till `.env.local`:
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Allt — databas och inloggning | Appen startar inte |
 | `ANTHROPIC_API_KEY` | Kvittotolkning, marknadsbriefing | Manuell inmatning |
 | `ANTHROPIC_WORKSPACE_ID` | Bara om nyckeln saknar workspace | Se nedan |
-| `FINNHUB_API_KEY` | Automatisk kurshämtning | Kurser matas in för hand |
 | `BORSDATA_API_KEY` | Bolagsbevakning (svenska aktier) | Fliken Bolagen är tom |
 
 **Fallgrop med Anthropic-nyckeln.** En nyckel skapad på *organisationsnivå*
@@ -73,8 +72,8 @@ namnet ointressanta.
 
 **BörsAPI ger inga kurser.** Hela API:t saknar pris-, kurs- och
 börsvärdesfält — bolagsobjektet är namn, ticker, ISIN, sektor och
-noteringsstatus. Kursen kommer fortfarande från manuell inmatning eller
-Finnhub. Det BörsAPI svarar på är en annan fråga: vad som händer i bolagen.
+noteringsstatus. Kurserna kommer från fondbolagen, Avanza och Riksbanken, utan
+nyckel. Det BörsAPI svarar på är en annan fråga: vad som händer i bolagen.
 
 *Omvärlden* gör riktiga webbsökningar via Claude och ställer nyhetsläget mot dina
 faktiska innehav — vad som talar emot, vad som talar för, vad som är värt att hålla
@@ -140,7 +139,7 @@ app/
   api/
     receipt/parse/      Claude vision + strukturerad utdata
     kapital/brief/      Claude + webbsökning
-    quotes/             Kurshämtning (Finnhub)
+    kurser/             Kurser och valutakurser
 components/
   Shell.tsx             Konsta <App theme="ios"> + navbar + tabbar
   ui.tsx                Glasytor, statistikrutor, flikar
@@ -204,11 +203,8 @@ GitHub Actions kör allt detta på varje pull request och på `main`
 - **Supabase Auth måste känna till adressen.** Site URL och tillåtna
   redirect-URL:er sätts i Supabase under Authentication → URL Configuration.
   Stämmer de inte fungerar inte inloggningslänken.
-- **Finnhubs gratisnivå täcker i praktiken bara amerikanska aktier.** Nordiska
-  tickers och svenska fonder faller igenom och hamnar i `failed`-listan;
-  appen visar då anskaffningsvärde och säger att kursen saknas.
-- **Valutakurserna är statiska** (`FX_FALLBACK` i `lib/analytics.ts`). Rätt bra
-  för att se proportioner, fel för att räkna exakt avkastning i utländska innehav.
+- **Kurserna kommer från Avanzas webbsidor, inte ett utlovat API.** Slutar de
+  svara ligger den senast sparade kursen kvar med sitt datum.
 - **Kvittotolkningen är inte felfri.** Rader med låg säkerhet flaggas, och när
   radernas summa inte går ihop med kvittots total står avvikelsen kvar i
   gränssnittet i stället för att döljas.

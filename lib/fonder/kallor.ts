@@ -1,5 +1,6 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
+import { noteringar } from '../avanza';
 import {
   fiRader,
   fondstam,
@@ -234,7 +235,7 @@ export async function aktiefakta(isin: string[]) {
 export interface Soktraff {
   isin: string;
   namn: string;
-  typ: 'fond' | 'aktie';
+  typ: 'fond' | 'aktie' | 'etf';
   sub: string;
   kurs?: Pick<Fondkurs, 'kurs' | 'valuta' | 'datum'>;
 }
@@ -275,7 +276,7 @@ export async function sok(fraga: string): Promise<{ traffar: Soktraff[]; fel: st
           isin: f.isin,
           namn: f.namn,
           typ: 'fond' as const,
-          sub: `Fond · ${f.isin} · kursen fylls i för hand`,
+          sub: `Fond · ${f.isin}`,
         },
       })),
   ];
@@ -293,5 +294,22 @@ export async function sok(fraga: string): Promise<{ traffar: Soktraff[]; fel: st
       .filter((x) => x.p > 0)
       .sort((a, b) => b.p - a.p)
       .slice(0, n);
-  return { traffar: [...topp(fonder, 8), ...topp(aktier, 8)].map((x) => x.t), fel };
+  const traffar: Soktraff[] = [...topp(fonder, 8), ...topp(aktier, 8)].map((x) => x.t);
+  // Börshandlade fonder och utländska papper som ingen svensk fond äger.
+  if (traffar.length === 0 && /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(isinfraga)) {
+    const n = await noteringar(isinfraga).catch((e) => {
+      console.error('avanza', e);
+      fel.push('Avanza');
+      return [];
+    });
+    if (n[0]) {
+      traffar.push({
+        isin: isinfraga,
+        namn: n[0].titel.replace(/ \([^()]+\)$/, ''),
+        typ: n[0].typ,
+        sub: `${{ aktie: 'Aktie', etf: 'ETF', fond: 'Fond' }[n[0].typ]} · ${isinfraga}`,
+      });
+    }
+  }
+  return { traffar, fel };
 }

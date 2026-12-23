@@ -1,10 +1,16 @@
-import type Anthropic from '@anthropic-ai/sdk';
+import Anthropic from '@anthropic-ai/sdk';
+import { after } from 'next/server';
 import { client, errorResponse, MODEL } from '@/lib/anthropic';
-import { requireUser } from '@/lib/supabase/server';
+import { sammanstall } from '@/lib/omvarld';
+import { requireUser, supabaseServer } from '@/lib/supabase/server';
+import type { Omvarldsbild } from '@/lib/types';
 import { today } from '@/lib/utils';
 
 export const runtime = 'nodejs';
-export const maxDuration = 60;
+export const maxDuration = 300;
+
+/** Lämnar marginal till att spara innan funktionen stängs av. */
+const BUDGET = 270_000;
 
 interface BriefRequest {
   holdings: {
@@ -73,81 +79,109 @@ export async function POST(request: Request) {
       .join('\n');
 
     const anthropic = client();
-    const messages: Anthropic.MessageParam[] = [
-      {
-        role: 'user',
-        content: `Dagens datum: ${today()}.
+    const db = await supabaseServer();
+    const jobb = skriv(anthropic, portfolio, async (bild) => {
+      const { error } = await db.from('omvarldsbilder').upsert({
+        user_id: auth.userId,
+        text: bild.text,
+        kallor: bild.kallor,
+        avkortad: bild.avkortad,
+        skapad: bild.skapad,
+      });
+      if (error) console.error('omvarldsbild', error);
+      return !error;
+    }).catch(async (e) =>
+      e instanceof Anthropic.APIUserAbortError
+        ? { error: 'for_lang_tid', message: 'Sökningen tog för lång tid och avbröts. Försök igen.' }
+        : ((await errorResponse(e).json()) as { error: string; message: string }),
+    );
+
+    // Körs klart och sparas även om telefonen låses och anslutningen bryts.
+    after(jobb);
+    return new Response(halletVidLiv(jobb), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+/**
+ * Safari ger upp efter 60 sekunders tystnad. Ett mellanslag då och då håller
+ * anslutningen öppen, och JSON bryr sig inte om inledande mellanslag.
+ * Statuskoden är då redan skickad, så ett fel ligger i `error` i kroppen.
+ */
+function halletVidLiv(jobb: Promise<object>): ReadableStream<Uint8Array> {
+  const kod = new TextEncoder();
+  let puls: ReturnType<typeof setInterval>;
+  return new ReadableStream({
+    start(c) {
+      c.enqueue(kod.encode(' '));
+      puls = setInterval(() => c.enqueue(kod.encode(' ')), 10_000);
+      void jobb.then((svar) => {
+        clearInterval(puls);
+        try {
+          c.enqueue(kod.encode(JSON.stringify(svar)));
+          c.close();
+        } catch {
+          // Mottagaren är borta. Lägesbilden är sparad.
+        }
+      });
+    },
+    cancel: () => clearInterval(puls),
+  });
+}
+
+async function skriv(
+  anthropic: Anthropic,
+  portfolio: string,
+  spara: (b: Omvarldsbild) => Promise<boolean>,
+): Promise<{ bild: Omvarldsbild; sparad: boolean } | { error: string; message: string }> {
+  const slut = Date.now() + BUDGET;
+  const signal = AbortSignal.timeout(BUDGET);
+  const messages: Anthropic.MessageParam[] = [
+    {
+      role: 'user',
+      content: `Dagens datum: ${today()}.
 
 Portfölj, i andelar:
 ${portfolio}
 
 Sök upp vad som händer i omvärlden som berör de här innehaven och skriv lägesbilden.`,
-      },
-    ];
+    },
+  ];
 
-    // Webbsökningsturer kan pausa. Återuppta tills modellen är klar,
-    // med tak så att en lång sökkedja inte äter hela budgeten.
-    let response = await anthropic.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
-      system: SYSTEM,
-      tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 8 }],
-      messages,
-    });
-
-    let guard = 0;
-    while (response.stop_reason === 'pause_turn' && guard < 4) {
-      guard += 1;
-      messages.push({ role: 'assistant', content: response.content });
-      response = await anthropic.messages.create({
+  // En sökande tur kan pausa. Återuppta tills modellen är klar eller tiden slut.
+  const delar: Anthropic.ContentBlock[] = [];
+  let stopp: Anthropic.StopReason | null;
+  do {
+    const svar = await anthropic.messages.create(
+      {
         model: MODEL,
         max_tokens: 16000,
         system: SYSTEM,
         tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 8 }],
         messages,
-      });
-    }
+      },
+      { signal, timeout: BUDGET, maxRetries: 1 },
+    );
+    delar.push(...svar.content);
+    messages.push({ role: 'assistant', content: svar.content });
+    stopp = svar.stop_reason;
+  } while (stopp === 'pause_turn' && slut - Date.now() > 30_000);
 
-    if (response.stop_reason === 'refusal') {
-      return Response.json(
-        { error: 'avvisad', message: 'Modellen avböjde att svara på den här frågan.' },
-        { status: 422 },
-      );
-    }
-
-    const text = response.content
-      .filter((block): block is Anthropic.TextBlock => block.type === 'text')
-      .map((block) => block.text)
-      .join('\n')
-      .trim();
-
-    // Källor: web_search-resultat kommer som egna innehållsblock, inte som
-    // undantag. Ett fel ger ett objekt i stället för en lista — kolla det först.
-    const sources: { title: string; url: string }[] = [];
-    for (const block of response.content) {
-      if (block.type !== 'web_search_tool_result') continue;
-      if (!Array.isArray(block.content)) continue;
-      for (const result of block.content) {
-        if (result.type === 'web_search_result') {
-          sources.push({ title: result.title, url: result.url });
-        }
-      }
-    }
-
-    if (!text) {
-      return Response.json(
-        { error: 'tomt_svar', message: 'Modellen returnerade ingen text. Försök igen.' },
-        { status: 502 },
-      );
-    }
-
-    return Response.json({
-      brief: text,
-      sources: sources.slice(0, 20),
-      generatedAt: new Date().toISOString(),
-      truncated: response.stop_reason === 'max_tokens' || response.stop_reason === 'pause_turn',
-    });
-  } catch (error) {
-    return errorResponse(error);
+  if (stopp === 'refusal') {
+    return { error: 'avvisad', message: 'Modellen avböjde att svara på den här frågan.' };
   }
+  const { text, kallor } = sammanstall(delar);
+  if (!text) {
+    return { error: 'tomt_svar', message: 'Modellen returnerade ingen text. Försök igen.' };
+  }
+  const bild: Omvarldsbild = {
+    text,
+    kallor,
+    avkortad: stopp !== 'end_turn',
+    skapad: new Date().toISOString(),
+  };
+  return { bild, sparad: await spara(bild) };
 }
