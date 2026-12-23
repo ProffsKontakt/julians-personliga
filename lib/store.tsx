@@ -39,7 +39,8 @@ interface StoreValue {
   reload: () => Promise<void>;
   clearError: () => void;
   user: User | null;
-  signOut: () => Promise<void>;
+  /** Bara den här enheten, om inte `overallt` är satt. */
+  signOut: (overallt?: boolean) => Promise<void>;
 
   /**
    * Bolaget dashboarden visar just nu. Null tills bolagen hämtats. Valet
@@ -124,8 +125,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const db = dbRef.current;
     if (!db) return;
 
-    // Inloggningssidan har ingen session att läsa; där är det inget fel.
-    if (window.location.pathname === '/login') setReady(true);
+    // Före inloggningen finns ingen session att läsa; där är det inget fel.
+    if (/^\/(login|auth)(\/|$)/.test(window.location.pathname)) setReady(true);
     else void reload().finally(() => setReady(true));
 
     const { data: sub } = db.auth.onAuthStateChange((event, session) => {
@@ -196,8 +197,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       user,
       clearError: () => setError(null),
 
-      signOut: async () => {
-        await dbRef.current?.auth.signOut();
+      signOut: async (overallt = false) => {
+        // Utan scope loggar Supabase ut varje enhet.
+        await dbRef.current?.auth.signOut({ scope: overallt ? 'global' : 'local' });
         setState(EMPTY_STATE);
         setUser(null);
         window.location.href = '/login';

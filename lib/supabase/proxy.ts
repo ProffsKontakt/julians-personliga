@@ -1,12 +1,28 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
+import { csp } from '../csp';
+import { behoverKod } from '../tvafaktor';
 import type { Database } from './types';
 
 /** Sidor som får besökas utan session. Allt annat kräver inloggning. */
 const OPEN_PATHS = ['/login', '/auth'];
 
 export async function updateSession(request: NextRequest) {
-  let response = NextResponse.next({ request });
+  const nonce = btoa(crypto.randomUUID());
+  const policy = csp(
+    nonce,
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+    process.env.NODE_ENV === 'development',
+  );
+  /** Next läser engångskoden ur förfrågans CSP och sätter den på sina skript. */
+  const vidare = () => {
+    const headers = new Headers(request.headers);
+    headers.set('Content-Security-Policy', policy);
+    const svar = NextResponse.next({ request: { headers } });
+    svar.headers.set('Content-Security-Policy', policy);
+    return svar;
+  };
+  let response = vidare();
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -20,7 +36,7 @@ export async function updateSession(request: NextRequest) {
       getAll: () => request.cookies.getAll(),
       setAll: (list) => {
         for (const { name, value } of list) request.cookies.set(name, value);
-        response = NextResponse.next({ request });
+        response = vidare();
         for (const { name, value, options } of list) {
           response.cookies.set(name, value, options);
         }
@@ -33,6 +49,16 @@ export async function updateSession(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  const kodSaknas =
+    !!user?.factors?.length &&
+    behoverKod(user.factors, (await supabase.auth.getSession()).data.session?.access_token);
+
+  /** En förnyad session får inte tappas bort bara för att svaret omdirigerar. */
+  const omdirigera = (mal: URL) => {
+    const svar = NextResponse.redirect(mal);
+    for (const kaka of response.cookies.getAll()) svar.cookies.set(kaka);
+    return svar;
+  };
 
   const path = request.nextUrl.pathname;
   const isOpen = OPEN_PATHS.some((p) => path === p || path.startsWith(p + '/'));
@@ -45,26 +71,28 @@ export async function updateSession(request: NextRequest) {
    * Det här är också det enda som skyddar /api/receipt/parse och
    * /api/kapital/brief, som båda kostar pengar per anrop.
    */
-  if (!user && path.startsWith('/api/')) {
+  if ((!user || kodSaknas) && path.startsWith('/api/') && path !== '/api/vaken') {
     return NextResponse.json(
       { error: 'ej_inloggad', message: 'Du måste vara inloggad för att använda den här rutten.' },
       { status: 401 },
     );
   }
 
-  if (!user && !isOpen) {
+  if ((!user || kodSaknas) && !isOpen && path !== '/api/vaken') {
     const login = request.nextUrl.clone();
     login.pathname = '/login';
+    login.search = '';
+    if (kodSaknas) login.searchParams.set('steg', 'kod');
     // Spara vart användaren var på väg, så hen landar rätt efter inloggning.
     login.searchParams.set('next', path);
-    return NextResponse.redirect(login);
+    return omdirigera(login);
   }
 
-  if (user && path === '/login') {
+  if (user && !kodSaknas && path === '/login') {
     const home = request.nextUrl.clone();
     home.pathname = '/';
     home.search = '';
-    return NextResponse.redirect(home);
+    return omdirigera(home);
   }
 
   return response;

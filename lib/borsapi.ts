@@ -125,7 +125,7 @@ export async function sokBolag(fraga: string, limit = 10): Promise<Bolag[]> {
 /** Rapportkalender för ett bolag. Gratis hos BörsAPI. */
 export async function kommandeRapporter(bolagId: string): Promise<Kalenderhandelse[]> {
   const svar = await hamta<{ data: Kalenderhandelse[] }>(
-    `/api/v1/companies/${bolagId}/calendar`,
+    `/api/v1/companies/${encodeURIComponent(bolagId)}/calendar`,
     { order: 'asc' },
     60 * 60 * 6,
   );
@@ -133,12 +133,12 @@ export async function kommandeRapporter(bolagId: string): Promise<Kalenderhandel
 }
 
 export function insynsstatistik(bolagId: string): Promise<Insynsstatistik> {
-  return hamta<Insynsstatistik>(`/api/v1/companies/${bolagId}/insider-statistics`, {}, 60 * 60 * 6);
+  return hamta<Insynsstatistik>(`/api/v1/companies/${encodeURIComponent(bolagId)}/insider-statistics`, {}, 60 * 60 * 6);
 }
 
 export function blankningsstatistik(bolagId: string): Promise<Blankningsstatistik> {
   return hamta<Blankningsstatistik>(
-    `/api/v1/companies/${bolagId}/short-statistics`,
+    `/api/v1/companies/${encodeURIComponent(bolagId)}/short-statistics`,
     {},
     60 * 60 * 6,
   );

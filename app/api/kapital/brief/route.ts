@@ -15,7 +15,6 @@ interface BriefRequest {
     currency: string;
     tags: string[];
   }[];
-  totalValue: number;
 }
 
 const SYSTEM = `Du är en marknadsanalytiker som skriver en kort lägesbild för en
@@ -79,7 +78,7 @@ export async function POST(request: Request) {
         role: 'user',
         content: `Dagens datum: ${today()}.
 
-Portfölj (totalt ca ${Math.round(body.totalValue).toLocaleString('sv-SE')} SEK):
+Portfölj, i andelar:
 ${portfolio}
 
 Sök upp vad som händer i omvärlden som berör de här innehaven och skriv lägesbilden.`,

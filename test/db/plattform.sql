@@ -14,8 +14,13 @@ create table auth.users (id uuid primary key default gen_random_uuid(), email te
 create function auth.uid() returns uuid language sql stable
   as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
 
+create function auth.jwt() returns jsonb language sql stable
+  as $$ select jsonb_build_object('aal', current_setting('test.aal', true)) $$;
+create table auth.mfa_factors (user_id uuid references auth.users (id), status text);
+
 create schema storage;
-create table storage.buckets (id text primary key, name text not null, public boolean);
+create table storage.buckets (id text primary key, name text not null, public boolean,
+  file_size_limit bigint, allowed_mime_types text[]);
 create table storage.objects (
   id uuid primary key default gen_random_uuid(),
   bucket_id text references storage.buckets (id),
