@@ -79,7 +79,7 @@ export default function KontoPage() {
               <p className="text-[12px] text-[#ff6b4a]">Lösenorden är inte lika.</p>
             )}
 
-            <Button rounded type="submit" disabled={!canSave}>
+            <Button rounded className="btn-tron" type="submit" disabled={!canSave}>
               {state === 'sparar' ? 'Sparar…' : 'Byt lösenord'}
             </Button>
           </form>

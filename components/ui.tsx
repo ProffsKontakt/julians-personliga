@@ -1,6 +1,6 @@
 'use client';
 
-import type { CSSProperties, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 /**
  * Innehållslagrets ytor.
@@ -204,6 +204,9 @@ export function Row({
  * Konstas standardfärger ger en vit pill med svart text i mörkt läge — rätt
  * för en opak iOS-yta, fel här, där den lyser som en lampa. Den aktiva
  * pillen är i stället mörk med en accentkant, samma logik som korten.
+ *
+ * Pillen är ett eget element som glider mellan fälten. Fälten är olika breda,
+ * så läget mäts i stället för att räknas ut.
  */
 export function Tabs<T extends string>({
   value,
@@ -214,11 +217,39 @@ export function Tabs<T extends string>({
   onChange: (next: T) => void;
   options: readonly (readonly [T, string])[];
 }) {
+  const rad = useRef<HTMLDivElement>(null);
+  const [lage, setLage] = useState<{ x: number; w: number } | null>(null);
+  const [byten, setByten] = useState(0);
+
+  useLayoutEffect(() => {
+    const el = rad.current;
+    if (!el) return;
+    const mat = () => {
+      const vald = el.querySelector<HTMLElement>('[aria-selected=true]');
+      if (vald) setLage({ x: vald.offsetLeft, w: vald.offsetWidth });
+    };
+    mat();
+    const vakt = new ResizeObserver(mat);
+    vakt.observe(el);
+    return () => vakt.disconnect();
+  }, [value]);
+
   return (
     <div
+      ref={rad}
       role="tablist"
-      className="flex gap-1 rounded-full border border-[var(--hair)] bg-white/[0.045] p-1"
+      className="relative flex gap-1 rounded-full border border-[var(--hair)] bg-white/[0.045] p-1"
     >
+      {lage && (
+        <span
+          aria-hidden
+          className="tumme"
+          data-klar={byten > 0 ? '' : undefined}
+          style={{ '--x': `${lage.x}px`, '--w': `${lage.w}px` } as CSSProperties}
+        >
+          <span className="lins" data-droppe={byten === 0 ? undefined : byten % 2 ? 'a' : 'b'} />
+        </span>
+      )}
       {options.map(([key, label]) => {
         const active = key === value;
         return (
@@ -226,20 +257,15 @@ export function Tabs<T extends string>({
             key={key}
             role="tab"
             aria-selected={active}
-            onClick={() => onChange(key)}
-            className={`rounded-full py-2 font-medium transition-all duration-200 ${
+            onClick={() => {
+              if (!active) setByten((n) => n + 1);
+              onChange(key);
+            }}
+            className={`relative rounded-full py-2 font-medium transition-colors duration-200 ${
               // Fyra flikar får inte plats i lika breda fält på en telefon.
               options.length > 3 ? 'flex-auto px-1.5 text-[13px] sm:px-3 sm:text-[14px]' : 'flex-1 px-3 text-[14px]'
             }`}
-            style={
-              active
-                ? {
-                    background: 'rgb(var(--accent-rgb) / 0.14)',
-                    color: 'var(--accent)',
-                    boxShadow: 'inset 0 0 0 1px rgb(var(--accent-rgb) / 0.42)',
-                  }
-                : { color: 'var(--ink-2)' }
-            }
+            style={{ color: active ? 'var(--accent)' : 'var(--ink-2)' }}
           >
             {label}
           </button>

@@ -1,37 +1,13 @@
 'use client';
 
-import { App, Page, Navbar, Tabbar, TabbarLink } from 'konsta/react';
+import { App, Page } from 'konsta/react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '@/lib/store';
-import {
-  IconBriefcase,
-  IconChart,
-  IconDumbbell,
-  IconHome,
-  IconReceipt,
-  IconWarning,
-} from './icons';
+import { arAktiv, FLIKAR, type TronAccent } from './flikar';
+import { IconWarning } from './icons';
 import { GlassCard } from './ui';
-
-/**
- * Navigationen.
- *
- * `tron` avgör skärmens accentfärg. I filmen äger varje rutnät exakt en färg
- * — Flynns blå, Dillingers röda — och det är den regeln som gör bilderna
- * läsbara trots att nästan allt är svart. Här betyder cyan det som byggs upp
- * och rött det som förbrukas.
- */
-const TABS = [
-  { href: '/', label: 'Hem', Icon: IconHome, tron: 'bla' },
-  { href: '/foretag', label: 'Företag', Icon: IconBriefcase, tron: 'bla' },
-  { href: '/kapital', label: 'Kapital', Icon: IconChart, tron: 'bla' },
-  { href: '/kvitton', label: 'Kvitton', Icon: IconReceipt, tron: 'rod' },
-  { href: '/kraft', label: 'Kraft', Icon: IconDumbbell, tron: 'rod' },
-] as const;
-
-export type TronAccent = 'bla' | 'rod';
 
 interface ShellProps {
   title: string;
@@ -40,10 +16,6 @@ interface ShellProps {
   /** Överstyr accentfärgen. Utan den härleds den ur rutten. */
   tron?: TronAccent;
   children: ReactNode;
-}
-
-function isActive(href: string, pathname: string): boolean {
-  return href === '/' ? pathname === '/' : pathname.startsWith(href);
 }
 
 export default function Shell({ title, tron, children, ...props }: ShellProps) {
@@ -55,7 +27,7 @@ export default function Shell({ title, tron, children, ...props }: ShellProps) {
   const okand = loadFailed && pathname !== '/konto';
   const subtitle = okand ? undefined : props.subtitle;
   const right = okand ? undefined : props.right;
-  const accent = tron ?? TABS.find((t) => isActive(t.href, pathname))?.tron ?? 'bla';
+  const accent = tron ?? FLIKAR.find((t) => arAktiv(t.href, pathname))?.tron ?? 'bla';
 
   return (
     /*
@@ -76,25 +48,7 @@ export default function Shell({ title, tron, children, ...props }: ShellProps) {
       <div className="relative min-w-0 flex-1">
         <App theme="ios" dark safeAreas>
           <Page className="!bg-transparent">
-            {/* Telefon: Konstas stora iOS-navbar. */}
-            <div className="lg:hidden">
-              <Navbar
-                large
-                transparent
-                title={title}
-                subtitle={subtitle}
-                right={right}
-                className="!bg-transparent"
-                bgClassName="chrome"
-                titleClassName="text-white"
-                subtitleClassName="text-[var(--ink-2)]"
-              />
-              {/* Konsta döljer underrubriken i large-läge (titelraden sätts
-                  till opacity-0). Den får därför en egen rad här. */}
-              {subtitle && (
-                <p className="-mt-2 px-5 pb-1 text-[14px] text-[var(--ink-2)]">{subtitle}</p>
-              )}
-            </div>
+            <Topprad title={title} subtitle={subtitle} right={right} />
 
             {/* Desktop: egen rubrikrad. En 34px-titel längst ut till vänster
                 medan innehållet ligger centrerat hade läst som ett fel. */}
@@ -114,40 +68,57 @@ export default function Shell({ title, tron, children, ...props }: ShellProps) {
                 {okand ? null : children}
               </div>
             </div>
-
-            <Tabbar
-              labels
-              icons
-              /* Under arken: Konstas Sheet ligger på z-40, och tabbaren kommer
-                 senare i DOM:en. På samma nivå täckte den arkens Spara-knapp. */
-              className="fixed bottom-0 left-0 z-30 lg:hidden"
-              /* Ingen colors-override här: Konstas bgIos sätts med `!` och
-                 skulle slå ut .chrome, så innehållet lyste rakt igenom. */
-              bgClassName="chrome border-t-[0.5px] border-[var(--hair)]"
-            >
-              {TABS.map(({ href, label, Icon }) => {
-                const active = isActive(href, pathname);
-                return (
-                  <TabbarLink
-                    key={href}
-                    active={active}
-                    component={Link}
-                    linkProps={{ href }}
-                    icon={
-                      <Icon
-                        className="w-6 h-6"
-                        style={active ? { color: 'var(--accent)' } : undefined}
-                      />
-                    }
-                    label={label}
-                  />
-                );
-              })}
-            </Tabbar>
           </Page>
         </App>
       </div>
     </div>
+  );
+}
+
+/**
+ * Telefonens toppar. Raden ligger direkt i sidan: en `sticky` inuti en egen
+ * wrapper följer med wrappern ut ur bild, och så försvann både titeln och
+ * plusknappen så fort man rullade.
+ */
+function Topprad({ title, subtitle, right }: Pick<ShellProps, 'title' | 'subtitle' | 'right'>) {
+  const rubrik = useRef<HTMLDivElement>(null);
+  const [rullad, setRullad] = useState(false);
+
+  useEffect(() => {
+    const el = rubrik.current;
+    if (!el) return;
+    const vakt = new IntersectionObserver(
+      ([post]) => setRullad(!post.isIntersecting && post.boundingClientRect.height > 0),
+      { rootMargin: '-60px 0px 0px' },
+    );
+    vakt.observe(el);
+    return () => vakt.disconnect();
+  }, []);
+
+  return (
+    <>
+      <div className="topprad lg:hidden" data-rullad={rullad ? '' : undefined}>
+        <div className="relative flex h-11 items-center justify-end">
+          <span
+            aria-hidden
+            className="topptitel absolute inset-x-20 truncate text-center text-[17px] font-semibold text-white"
+          >
+            {title}
+          </span>
+          {right && (
+            <div className="glas tryck toppknapp pointer-events-auto flex h-11 min-w-11 items-center justify-center">
+              {right}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="px-5 pb-2 lg:hidden">
+        <div ref={rubrik}>
+          <h1 className="text-[34px] leading-tight font-bold tracking-tight text-white">{title}</h1>
+        </div>
+        {subtitle && <p className="mt-0.5 text-[14px] text-[var(--ink-2)]">{subtitle}</p>}
+      </div>
+    </>
   );
 }
 
@@ -205,8 +176,8 @@ function Rail({ pathname }: { pathname: string }) {
       </Link>
 
       <nav className="flex w-full flex-col items-center gap-1">
-        {TABS.map(({ href, label, Icon, tron }) => {
-          const active = isActive(href, pathname);
+        {FLIKAR.map(({ href, label, Icon, tron }) => {
+          const active = arAktiv(href, pathname);
           return (
             <Link
               key={href}

@@ -243,7 +243,7 @@ function Logger() {
               title="Tomt pass"
               body="Lägg till en övning. Vikt och reps förifylls med ditt bästa set senast — utgångspunkten för att lägga på lite."
               action={
-                <Button rounded onClick={() => setPickerOpen(true)} className="mt-2">
+                <Button rounded onClick={() => setPickerOpen(true)} className="btn-tron mt-2">
                   Lägg till övning
                 </Button>
               }
@@ -332,7 +332,7 @@ function Logger() {
 
             {misslyckades && <SparFel className="" />}
 
-            <Button large rounded onClick={() => void save()} disabled={!canSave || saving}>
+            <Button large rounded className="btn-tron" onClick={() => void save()} disabled={!canSave || saving}>
               {saving ? 'Sparar…' : 'Spara passet'}
             </Button>
           </div>
@@ -463,7 +463,7 @@ function ExercisePicker({
         {canCreate && (
           <Button
             rounded
-            className="mt-3"
+            className="btn-tron mt-3"
             disabled={skapar}
             onClick={async () => {
               setSkapar(true);

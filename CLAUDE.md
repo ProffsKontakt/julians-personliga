@@ -51,10 +51,11 @@ ambient-gradienten och allt glas blir grått. Ambienten renderas av `<Shell>`
    stöder aliaset — verifierat: `-webkit-backdrop-filter` ensamt ger
    `backdropFilter: none`. Skriv bara standardegenskapen; Lightning CSS
    prefixar själv.
-3. **Konstas `colors`-props sätts med `!`.** `colors={{ bgIos: '…' }}` slår ut
-   en egen klass på samma element. Tabbaren blev genomskinlig av precis det.
-   Låt `bgClassName` bära bakgrunden och skicka ingen `colors`-override.
-4. **Tabbaren ligger på `z-30`, under arken.** Konstas `Sheet` är `z-40`. När
+3. **En `border-box`-bakgrund målas under hela elementet**, inte bara i ramen.
+   Kortens ljuskant lyste därför igenom den tunna fyllningen och gjorde dem
+   grå. Kanten är nu en urstansad ring på `::after` (`mask … exclude`). Lägg
+   aldrig masken på ett element som själv har `backdrop-filter`.
+4. **Tabbaren (`Flikrad`) ligger på `z-30`, under arken.** Konstas `Sheet` är `z-40`. När
    tabbaren också låg där täckte den Spara-knappen på varje telefon, och
    appen gick inte att använda i tre månader utan att något larmade.
 5. **Lägg aldrig ett `Sheet` inuti ett `Block`.** Block är `relative z-10` och
@@ -95,21 +96,37 @@ falla av i.
    det är just frånvaron som gör att hierarkin läses. På mörkt går nästlade
    ytor **ljusare**, inte mörkare; man kan inte gå under svart.
 3. **Ljus sitter på kanter, aldrig i kroppen.** Ett kort är en mörk yta med en
-   ljusare överkant, inte en ljus platta. Pluginets `.glass-card` (15 % vitt +
-   jämn ram + `.glass-shine`) gör tvärtom och läser som grå plast — den och
-   dess syskonklasser används inte längre. Ytorna definieras i `app/globals.css`
-   som `.pane`, `.well` och `.chrome`.
+   ljusare överkant, inte en ljus platta. Pluginets `.glass-card` gör tvärtom
+   och används inte. Ytorna definieras i `app/globals.css`: `.pane` (kort),
+   `.well` (inuti kort), `.glas` (navigation), `.lins` (vald flik) och
+   `.k-sheet` (ark). Toningar i ett kort har höjd i px, aldrig i procent:
+   i en lång lista blir procenten en grå platta.
 4. **Högst två backdrop-filter per skärm.** Appen låg på 15–22 och hackade.
    Korten i rullflödet har medvetet inget filter — de ligger på ambientlagret,
    inte på rullande innehåll, så det finns ingenting att sudda. Filtren är
-   reserverade för navigationslagret. Verifiera med:
-   `[...document.querySelectorAll('*')].filter(el => getComputedStyle(el).backdropFilter !== 'none').length`
+   reserverade för `.glas`: flikraden och toppknappen. Är ett ark öppet har
+   arket filtret och de två släcks. `test/e2e/glas.spec.mjs` räknar dem.
 5. **Svensk text överallt** i gränssnittet. Kod, typer och kommentarer på svenska
    där de beskriver domänen; engelska där de beskriver tekniken.
 6. **Siffror är `tnum`** (tabulära) så de inte hoppar när värdet ändras.
 7. **Ingen påhittad data.** Saknas en kurs ska gränssnittet säga att den saknas,
    inte fylla i något rimligt. Samma sak när kvittots rader inte summerar till
    totalen: visa avvikelsen.
+
+## Glaset i rörelse
+
+- **Brytningen sker i `.lins`, inte i bakgrunden.** SVG-filter i
+  `backdrop-filter` ritas bara av Chromium, och appen används på iPhone. Linsen
+  bär därför en förstorad kopia av raden, motförskjuten så att den ligger över
+  originalet. Bana och kopia måste ha samma tid och kurva, annars glider de isär.
+- **`Flikrad` ligger i layouten, inte i `<Shell>`.** Den måste överleva sidbytet,
+  annars finns det inget läge att glida ifrån.
+- Allt som glider använder `--fjader` och bara `transform`. Animera aldrig
+  suddningens radie.
+- Rullstyrt ljus (`animation-timeline`) är en förbättring bakom `@supports` och
+  `prefers-reduced-motion`. Utan det står ljuset stilla, och det ska se rätt ut.
+- `.tryck` och `.btn-tron` tänds där fingret landar, via `<Tryckljus>`.
+- `.topprad` ligger direkt i `<Page>`. En `sticky` i en egen wrapper rullar bort.
 
 ## Diagram
 

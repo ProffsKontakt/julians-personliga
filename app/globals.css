@@ -48,22 +48,25 @@
 
   /* Innehållsytor. Steget mellan två ytor ska landa kring 1.2:1 — under det
      försvinner det, över det blir det grå plast. */
-  --surface-fill-top: rgb(255 255 255 / 0.03);
-  --surface-fill-mid: rgb(255 255 255 / 0.018);
-  --surface-fill-bot: rgb(255 255 255 / 0.012);
+  --surface-fill-top: rgb(255 255 255 / 0.075);
+  --surface-fill-mid: rgb(255 255 255 / 0.05);
+  --surface-fill-bot: rgb(255 255 255 / 0.035);
 
-  /* Kanten är aldrig enhetlig. Riktigt glas fångar ljus på ÖVERkanten.
-     0.30 på toppen ger 3.3:1 mot sidan och klarar därmed kravet på en
-     synlig kontrollgräns; underkanten är praktiskt taget osynlig. */
-  --edge-top: rgb(255 255 255 / 0.34);
-  --edge-mid: rgb(255 255 255 / 0.11);
-  --edge-low: rgb(255 255 255 / 0.05);
-  --edge-bot: rgb(255 255 255 / 0.03);
+  /* Kanten är aldrig enhetlig. Nyckelljuset kommer uppifrån vänster och
+     lämnar en svagare reflex i hörnet mittemot. */
+  --kant-ljus: rgb(255 255 255 / 0.42);
+  --kant-reflex: rgb(255 255 255 / 0.2);
+  --kant-skugga: rgb(255 255 255 / 0.07);
 
   --ink: rgb(255 255 255 / 0.93);
   --ink-2: rgb(255 255 255 / 0.58);
-  --ink-3: rgb(255 255 255 / 0.38);
+  --ink-3: rgb(255 255 255 / 0.52);
   --hair: rgb(255 255 255 / 0.1);
+
+  /* Fjädern bakom allt som glider. Kurvan är en dämpad svängning med ett par
+     procents översläng; utan linear() används närmaste bezier. */
+  --fjader: cubic-bezier(0.3, 1.25, 0.5, 1);
+  --fjader-tid: 560ms;
 
   /* Koncentriska radier: inner = yttre − padding. */
   --r-sheet: 28px;
@@ -80,6 +83,12 @@
   --glow-a: 0.34;
   /* Hur mycket accent kortets överkant bär. */
   --pane-tint: 0.17;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --fjader: linear(0, 0.09, 0.281, 0.491, 0.677, 0.82, 0.92, 0.982, 1.015, 1.029, 1.031, 1.027, 1.021, 1.014, 1.009, 1.005, 1.002, 1, 0.999, 0.999, 0.999, 0.999, 0.999, 1, 1);
+  }
 }
 
 /*
@@ -229,71 +238,101 @@
 .pane {
   position: relative;
   border-radius: var(--r-card);
-  /* Gradientram via padding-box/border-box. Inte mask-composite: Chrome
-     renderar då varken masken eller en eventuell blur. */
-  border: 1px solid transparent;
   background:
-    /* En hårfin accenttoning i överkanten. Utan den är fyllningen neutralt
-       vit över svart, och neutralt vit över svart ÄR grått — oavsett hur
-       låg alfan är. Det var det som fick den förra versionen att läsa som
-       plast i stället för som glas. */
+    /* Accenttoningen har fast höjd. I procent växte den med kortet, och en
+       lång lista blev grå rakt igenom. */
     radial-gradient(
-        100% 58% at 50% 0%,
+        90% 130px at 50% 0,
         rgb(var(--accent-rgb) / var(--pane-tint)),
         transparent 100%
       )
-      padding-box,
+      no-repeat,
     linear-gradient(
-        180deg,
-        var(--surface-fill-top) 0%,
-        var(--surface-fill-mid) 38%,
-        var(--surface-fill-bot) 100%
-      )
-      padding-box,
-    linear-gradient(
-        180deg,
-        var(--edge-top) 0%,
-        var(--edge-mid) 26%,
-        var(--edge-low) 64%,
-        var(--edge-bot) 100%
-      )
-      border-box;
+      180deg,
+      var(--surface-fill-top),
+      var(--surface-fill-mid) 90px,
+      var(--surface-fill-bot) 260px
+    );
   box-shadow:
-    /* Skarp ljuslinje längst upp innanför kanten. En mjuk, bred ljusbank
-       gjorde kortet suddigt i överkanten — ljus på glas är en reflex, inte
-       en dimma. */
-    inset 0 1px 0 rgb(255 255 255 / 0.1),
     /* Kontaktskugga. */ 0 1px 1px rgb(0 0 0 / 0.6),
     /* Bärande halo: skär ut kortet ur ambientglöden. */ 0 20px 44px -24px rgb(0 0 0 / 0.95);
 }
 
 /*
- * Accentkanten. Ett indraget 1px-streck längs överkanten — ljuset sitter på
- * kanten av en mörk kropp, aldrig i kroppen. Indraget horisontellt så att
- * linjen aldrig når hörnen, precis som ljusribborna i filmen.
+ * Ljuskanten. En egen, urstansad ring: som border-box-bakgrund målades den
+ * under HELA ytan och lyste igenom den tunna fyllningen, vilket var det som
+ * gjorde korten grå. Masken ligger på ett pseudoelement, aldrig på ett element
+ * med backdrop-filter (Chrome ritar då ingendera).
+ */
+.pane::after,
+.glas::after,
+.lins::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--ljus, -45deg) at 50% 50%,
+    var(--kant-ljus),
+    var(--kant-skugga) 22%,
+    var(--kant-skugga) 38%,
+    var(--kant-reflex) 50%,
+    var(--kant-skugga) 62%,
+    var(--kant-skugga) 78%,
+    var(--kant-ljus)
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+/*
+ * Accentkanten: ett ljusstreck på överkanten som glider i sidled när kortet
+ * rullar genom bild, som en reflex i en slipad kant. Bara transform, så den
+ * kostar ingen ommålning. Webbläsare utan rullstyrda animationer ser strecket
+ * stå still i mitten.
  */
 .pane-accent::before {
   content: '';
   position: absolute;
-  inset: 0 14px auto 14px;
+  z-index: 1;
+  inset: 0 22% auto;
   height: 1px;
-  border-radius: 1px;
   background: linear-gradient(
     90deg,
     transparent,
-    rgb(var(--accent-rgb) / 0.5) 16%,
-    rgb(var(--accent-rgb) / 0.75) 50%,
-    rgb(var(--accent-rgb) / 0.5) 84%,
+    rgb(var(--accent-rgb) / 0.55) 25%,
+    rgb(var(--accent-rgb) / 0.95) 50%,
+    rgb(var(--accent-rgb) / 0.55) 75%,
     transparent
   );
   pointer-events: none;
+}
+
+@keyframes reflex {
+  from {
+    transform: translateX(-32%);
+  }
+  to {
+    transform: translateX(32%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .pane-accent::before {
+      animation: reflex linear both;
+      animation-timeline: view();
+    }
+  }
 }
 
 /* Hero-ytan: samma logik, större radie, starkare glöd under. */
 .pane-hero {
   border-radius: var(--r-sheet);
   box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.12),
     0 1px 1px rgb(0 0 0 / 0.6),
     0 28px 64px -28px rgb(0 0 0 / 0.95),
     0 0 48px -14px rgb(var(--accent-rgb) / 0.16);
@@ -313,24 +352,313 @@
 }
 
 /*
- * Navigationslagret — det enda som får kosta en backdrop-filter.
- * Mörk fyllning, inte vit: en vit fyllning kan bara addera ljus, en mörk
- * klampar åt båda håll och håller texten läsbar över vad som helst.
+ * ═══════════════════════════════════════════════════════════════════
+ * NAVIGATIONSGLASET
+ *
+ * Flikraden och toppknappen svävar över rullande innehåll. De är de enda två
+ * ytorna med backdrop-filter, vilket är hela budgeten för en telefon.
+ * Fyllningen är mörk: en vit fyllning kan bara addera ljus, en mörk håller
+ * texten läsbar över vad som helst.
+ *
+ * Verklig ljusbrytning av bakgrunden kräver SVG-filter i backdrop-filter, och
+ * det ritar bara Chromium. Brytningen sker därför i .lins i stället: den bär
+ * en förstorad kopia av raden under sig och fungerar i Safari.
+ * ═══════════════════════════════════════════════════════════════════
  */
-.chrome {
-  background: linear-gradient(180deg, rgb(12 14 19 / 0.82) 0%, rgb(8 9 13 / 0.95) 55%, rgb(7 8 12 / 0.98) 100%);
-  backdrop-filter: blur(24px) saturate(130%);
+.glas {
+  position: relative;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgb(30 37 46 / 0.6), rgb(12 15 20 / 0.68));
+  backdrop-filter: blur(9px) saturate(170%);
+  box-shadow:
+    /* Tjockleken: ljuset samlas innanför överkanten, skuggan i underkanten. */
+    inset 0 6px 10px -7px rgb(255 255 255 / 0.28),
+    inset 0 -8px 12px -8px rgb(0 0 0 / 0.6),
+    0 1px 2px rgb(0 0 0 / 0.5),
+    0 14px 34px -8px rgb(0 0 0 / 0.75);
+}
+
+/* Kantljuset vandrar runt flikraden när sidan rullar. */
+@property --ljus {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: -45deg;
+}
+
+@keyframes kantljus {
+  to {
+    --ljus: 135deg;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (timeline-scope: --rull) {
+    body {
+      timeline-scope: --rull;
+    }
+    .k-page {
+      scroll-timeline: --rull block;
+    }
+    .flikrad .glas::after {
+      animation: kantljus linear both;
+      animation-timeline: --rull;
+    }
+  }
 }
 
 /*
- * Konsta lägger ett eget 2 px-blurlager i navbar och tabbar UTÖVER .chrome.
- * Två filter som suddar samma yta kostar två kompositeringspass och ger
- * ingenting — .chrome gör redan hela jobbet på 24 px. Med den här regeln
- * landar appen på två filterlager per skärm, vilket är budgeten för en
- * telefon.
+ * Tryckljuset: materialet tänds där fingret landar och glöden sprider sig.
+ * --tryck-x/y skrivs av <Tryckljus>.
  */
-.k-navbar > [class*='backdrop-blur-'],
-.k-toolbar > [class*='backdrop-blur-'] {
+.tryck,
+.btn-tron {
+  transition: scale var(--fjader-tid) var(--fjader);
+}
+
+.tryck::before,
+.btn-tron::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    circle 110px at var(--tryck-x, 50%) var(--tryck-y, 50%),
+    rgb(var(--accent-rgb) / 0.34),
+    transparent
+  );
+  opacity: 0;
+  transition: opacity 480ms ease-out;
+}
+
+.tryck:active,
+.btn-tron:active:not(:disabled) {
+  scale: 0.96;
+  transition-duration: 140ms;
+}
+
+.tryck:active::before,
+.btn-tron:active:not(:disabled)::before {
+  opacity: 1;
+  transition-duration: 60ms;
+}
+
+/* Hela knappen är träffyta, inte bara ikonen i den. */
+.toppknapp > * {
+  display: flex;
+  min-width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 10px;
+}
+
+/*
+ * Flikraden. --i är linsens läge, ett heltal i vila och ett bråk under drag.
+ * Linsen och kopian inuti den rör sig med samma kurva och tid, åt var sitt
+ * håll, så kopian ligger alltid rätt över originalet. Allt är transform:
+ * rörelsen flyter även medan React ritar nästa sida.
+ */
+.flikrad {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 30;
+  padding: 28px 14px calc(env(safe-area-inset-bottom, 0px) * 0.6 + 10px);
+  pointer-events: none;
+  /* Bara remsan under kapseln släcks: bakom själva glaset måste innehållet
+     synas, annars finns det ingenting för glaset att vara glas mot. */
+  background: linear-gradient(to top, var(--page-deep) 6px, transparent 46px);
+}
+
+.flikrad .glas {
+  max-width: 460px;
+  margin-inline: auto;
+  padding: 4px;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.flikrad .tryck:active {
+  scale: 1.015;
+}
+
+.flikrader {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+}
+
+.flik {
+  display: flex;
+  height: 54px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 999px;
+  color: rgb(255 255 255 / 0.94);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.flik:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.linsbana {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(100% / var(--n));
+  pointer-events: none;
+  transform: translateX(calc(var(--i) * 100%));
+  transition:
+    transform var(--fjader-tid) var(--fjader),
+    opacity 200ms ease;
+}
+
+.lins {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 999px;
+  /* Opak nog att dölja originalet under kopian. */
+  background:
+    radial-gradient(120% 90% at 50% 120%, rgb(var(--accent-rgb) / 0.3), transparent 70%),
+    linear-gradient(180deg, #2b333c, #161b21);
+  box-shadow:
+    inset 0 5px 8px -5px rgb(255 255 255 / 0.4),
+    inset 0 -6px 10px -6px rgb(0 0 0 / 0.55);
+}
+
+.linskopia {
+  --forstoring: 1.1;
+  width: calc(var(--n) * 100%);
+  transform-origin: 0 50%;
+  transform: translateX(calc((0.5 - var(--forstoring) * (var(--i) + 0.5)) / var(--n) * 100%))
+    scale(var(--forstoring));
+  transition: transform var(--fjader-tid) var(--fjader);
+}
+
+.linskopia .flik {
+  color: var(--accent);
+}
+
+/* Droppen tänjs ut i farten och drar ihop sig när den landar. Två likadana
+   animationer: namnbytet är det som startar om den. */
+@keyframes droppe-a {
+  35% {
+    transform: scale(1.22, 1.1);
+  }
+  70% {
+    transform: scale(0.97, 1.03);
+  }
+}
+@keyframes droppe-b {
+  35% {
+    transform: scale(1.22, 1.1);
+  }
+  70% {
+    transform: scale(0.97, 1.03);
+  }
+}
+[data-droppe='a'] {
+  animation: droppe-a var(--fjader-tid) ease-out;
+}
+[data-droppe='b'] {
+  animation: droppe-b var(--fjader-tid) ease-out;
+}
+
+/* Under drag följer linsen fingret utan eftersläpning, lyft ur raden. */
+[data-drar] .linsbana,
+[data-drar] .linskopia {
+  transition: none;
+}
+.linslyft {
+  position: absolute;
+  inset: 0;
+  transition: scale 260ms var(--fjader);
+}
+[data-drar] .linslyft {
+  scale: 1.14 1.16;
+}
+
+/*
+ * Toppraden. Rubriken rullar bort, den lilla titeln tonas in, och knappen
+ * ligger kvar. Upplösningen är en ren gradient utan filter.
+ */
+.topprad {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: calc(env(safe-area-inset-top, 0px) + 56px);
+  padding: calc(env(safe-area-inset-top, 0px) + 8px) 16px 0;
+  pointer-events: none;
+}
+
+.topprad::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -20px;
+  background: linear-gradient(to bottom, var(--page-deep) 45%, transparent);
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.topptitel {
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 180ms ease,
+    transform var(--fjader-tid) var(--fjader);
+}
+
+.topprad[data-rullad]::before,
+.topprad[data-rullad] .topptitel {
+  opacity: 1;
+  transform: none;
+}
+
+/* Segmentens tumme: samma droppe, i fält som inte är lika breda. */
+.tumme {
+  position: absolute;
+  inset: 4px auto 4px 0;
+  width: var(--w);
+  transform: translateX(var(--x));
+  pointer-events: none;
+}
+.tumme[data-klar] {
+  transition:
+    transform var(--fjader-tid) var(--fjader),
+    width var(--fjader-tid) var(--fjader);
+}
+.tumme .lins {
+  background: rgb(var(--accent-rgb) / 0.15);
+  box-shadow: inset 0 4px 8px -5px rgb(var(--accent-rgb) / 0.7);
+}
+
+/*
+ * Arken är tjockt glas: text och fält ligger på dem, så de är nästan opaka.
+ * Filtret finns bara medan arket är öppet, och då släcks navigationens två.
+ */
+.k-sheet {
+  background:
+    radial-gradient(90% 160px at 50% 0, rgb(var(--accent-rgb) / 0.09), transparent) no-repeat,
+    rgb(17 20 26 / 0.86);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.26),
+    inset 0 14px 22px -18px rgb(255 255 255 / 0.35);
+  transition-duration: 480ms;
+  transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.k-sheet.-translate-y-full {
+  backdrop-filter: blur(28px) saturate(150%);
+}
+
+body:has(.k-sheet.-translate-y-full) .glas {
   backdrop-filter: none;
 }
 
@@ -391,10 +719,12 @@
   .pane,
   .pane-hero {
     background: #16161c;
-    border-color: rgb(255 255 255 / 0.28);
+    --kant-skugga: rgb(255 255 255 / 0.28);
   }
 
-  .chrome {
+  .glas,
+  .k-sheet,
+  .k-sheet.-translate-y-full {
     background: #101016;
     backdrop-filter: none;
   }
@@ -415,7 +745,13 @@
   .pane,
   .pane-hero {
     background: #16161c;
-    border-color: rgb(255 255 255 / 0.4);
+    --kant-skugga: rgb(255 255 255 / 0.4);
+  }
+
+  .glas,
+  .k-sheet {
+    background: #101016;
+    --kant-skugga: rgb(255 255 255 / 0.4);
   }
 }
 
@@ -423,7 +759,9 @@
   .pane,
   .pane-hero,
   .well,
-  .chrome {
+  .glas,
+  .lins,
+  .k-sheet {
     background: Canvas;
     border: 1px solid CanvasText;
     box-shadow: none;
@@ -487,13 +825,6 @@
     inset 0 1px 0 rgb(255 255 255 / 0.18),
     0 0 24px -8px rgb(var(--accent-rgb) / 0.5);
   color: #fff;
-  transition:
-    box-shadow 200ms ease,
-    transform 120ms ease;
-}
-
-.btn-tron:active {
-  transform: scale(0.985);
 }
 
 .btn-tron:disabled {
