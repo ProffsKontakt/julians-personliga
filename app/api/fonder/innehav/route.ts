@@ -1,4 +1,5 @@
-import { aktiefakta, genomlys } from '@/lib/fonder/kallor';
+import { after } from 'next/server';
+import { aktiefakta, genomlys, sparaArkivet } from '@/lib/fonder/kallor';
 import { isinLista, medInloggning } from '@/lib/fonder/svar';
 
 export const runtime = 'nodejs';
@@ -21,6 +22,7 @@ export async function POST(request: Request) {
       Promise.all(fonder.map(async (i) => [i, await forsok([i], () => genomlys(i), null)] as const)),
       aktier.length ? forsok(aktier, () => aktiefakta(aktier), {}) : {},
     ]);
+    after(sparaArkivet);
     return { fonder: Object.fromEntries(f), aktier: a, fel };
   });
 }

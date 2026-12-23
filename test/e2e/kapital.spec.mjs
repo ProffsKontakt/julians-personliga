@@ -30,6 +30,7 @@ test('utländsk aktie: valuta och kurs fylls i, och värdet räknas om med Riksb
   await page.route('**/api/fonder/sok**', (r) =>
     r.fulfill({ json: { fel: [], traffar: [{ isin: ISIN, namn: 'Apple', typ: 'aktie', sub: 'Aktie · USA' }] } }),
   );
+  await page.route('**/api/fonder/innehav', (r) => r.fulfill({ json: { fonder: {}, aktier: { [ISIN]: null }, fel: [] } }));
   await page.route('**/api/borsdata/bolag**', (r) => r.fulfill({ json: { bolag: [] } }));
   await page.route('**/api/kurser', (r) => {
     const f = r.request().postDataJSON();

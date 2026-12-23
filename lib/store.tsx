@@ -13,6 +13,7 @@ import {
 } from 'react';
 import type { Valutor } from './kurstolk';
 import { AKTIVT_BOLAG } from './forstaBolag';
+import { glomFondsvar } from './fondsvar';
 import * as repo from './repo';
 import { supabaseBrowser } from './supabase/client';
 import {
@@ -314,6 +315,7 @@ export function StoreProvider({
       signOut: async (overallt = false) => {
         // Utan scope loggar Supabase ut varje enhet.
         await dbRef.current?.auth.signOut({ scope: overallt ? 'global' : 'local' });
+        glomFondsvar();
         setState(EMPTY_STATE);
         setUser(null);
         window.location.href = '/login';

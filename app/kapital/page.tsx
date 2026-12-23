@@ -1,7 +1,7 @@
 'use client';
 
 import { Block, Button } from 'konsta/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { BarList } from '@/components/charts';
 import Bevakning from '@/components/Bevakning';
 import HoldingForm from '@/components/HoldingForm';
@@ -13,7 +13,8 @@ import Shell from '@/components/Shell';
 import { RaderaKnapp } from '@/components/sparning';
 import { Chip, EmptyState, GlassCard, Row, SectionTitle, StatTile, Tabs } from '@/components/ui';
 import { concentrationWarnings, exposureBy, summarize, valuate } from '@/lib/analytics';
-import { arFond, genomlysPortfolj, type Innehavssvar } from '@/lib/exponering';
+import { arFond, genomlysPortfolj } from '@/lib/exponering';
+import { useFondinnehav } from '@/lib/fondsvar';
 import { bankFor, kontotext } from '@/lib/konton';
 import { useKurser } from '@/lib/kurser';
 import { useStore } from '@/lib/store';
@@ -36,6 +37,7 @@ export default function KapitalPage() {
   const [kontoark, setKontoark] = useState<Kontoarksval | undefined>();
 
   const holdings = state.holdings;
+  const fondsvar = useFondinnehav(holdings, ready);
   const summary = useMemo(
     () => summarize(holdings, state.cashflows, fx),
     [holdings, state.cashflows, fx],
@@ -114,7 +116,7 @@ export default function KapitalPage() {
           onRemove={removeHolding}
         />
       ) : view === 'exponering' ? (
-        <Exposure holdings={holdings} />
+        <Exposure holdings={holdings} fondsvar={fondsvar} />
       ) : view === 'bevakning' ? (
         <Bevakning holdings={holdings} />
       ) : (
@@ -281,42 +283,17 @@ const DIMENSIONER = {
 
 const KALLA = { fi: 'Finansinspektionen', danske: 'Danske Invest' } as const;
 
-function Exposure({ holdings }: { holdings: Holding[] }) {
+function Exposure({
+  holdings,
+  fondsvar: { svar, fel, igen },
+}: {
+  holdings: Holding[];
+  fondsvar: ReturnType<typeof useFondinnehav>;
+}) {
   const { state, valutor } = useStore();
   const { banker, konton } = state;
   const fx = valutor.kurser;
   const [dimension, setDimension] = useState<keyof typeof DIMENSIONER>('sektorer');
-  const [svar, setSvar] = useState<Innehavssvar | null>(null);
-  const [fel, setFel] = useState<string | null>(null);
-  const [forsok, setForsok] = useState(0);
-
-  const lista = (fond: boolean) =>
-    holdings.flatMap((h) => (h.isin && arFond(h) === fond ? [h.isin] : [])).sort();
-  const fraga = JSON.stringify({ fonder: lista(true), aktier: lista(false) });
-
-  useEffect(() => {
-    let aktuell = true;
-    setSvar(null);
-    setFel(null);
-    void (async () => {
-      try {
-        const res = await fetch('/api/fonder/innehav', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: fraga,
-        });
-        const payload = await res.json();
-        if (!res.ok) throw new Error(payload.message);
-        if (aktuell) setSvar(payload);
-      } catch {
-        if (aktuell) setFel('Det gick inte att hämta vad fonderna äger. Försök igen om en stund.');
-      }
-    })();
-    return () => {
-      aktuell = false;
-    };
-  }, [fraga, forsok]);
-
   const genom = useMemo(
     () => (svar ? genomlysPortfolj(valuate(holdings, fx), svar) : null),
     [holdings, svar, fx],
@@ -353,12 +330,12 @@ function Exposure({ holdings }: { holdings: Holding[] }) {
         {genomlyst && fel ? (
           <div className="space-y-3">
             <p className="text-[14px] leading-relaxed text-white/75">{fel}</p>
-            <Button rounded outline onClick={() => setForsok((n) => n + 1)}>
+            <Button rounded outline onClick={igen}>
               Försök igen
             </Button>
           </div>
         ) : genomlyst && !genom ? (
-          <p className="text-[14px] text-[var(--ink-3)]">Läser vad fonderna äger…</p>
+          <p className="text-[14px] text-[var(--ink-3)]">Läser vad fonderna äger… Första gången kan det ta en stund.</p>
         ) : (
           <BarList
             data={visade.map((e) => ({

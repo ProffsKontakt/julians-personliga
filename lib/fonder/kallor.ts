@@ -1,18 +1,15 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { noteringar } from '../avanza';
+import { DELAR, delFor, lasArkiv, type FiArkiv } from './arkiv';
 import {
-  fiRader,
   fondstam,
   land,
   sektor,
   tolkaDanske,
   tolkaDanskeLista,
-  tolkaFi,
-  tolkaFiHuvud,
   tolkaRobur,
   traff,
-  zipfiler,
   type Fondinnehav,
   type Fondkurs,
   type Innehavsrad,
@@ -83,13 +80,16 @@ const senasteFil = unstable_cache(
   { revalidate: DYGN },
 );
 
-// Arkivet är för stort för Nexts cache. Det hålls i minnet medan funktionen
-// är varm, och det som plockas ur det cachas per arkiv.
-let arkiv: { fil: string; data: Promise<Buffer> } | null = null;
-function oppna(fil: string): Promise<Buffer> {
+/*
+ * Arkivet tar flera sekunder att hämta. Det läses därför en gång per kvartal:
+ * registret och fondernas innehav cachas i delar, och `sparaArkivet()` lägger in
+ * alla på en gång. Därefter räcker cachen, även för en fond ingen frågat om.
+ */
+let arkiv: { fil: string; data: Promise<FiArkiv> } | null = null;
+function oppna(fil: string): Promise<FiArkiv> {
   if (arkiv?.fil !== fil) {
     const data = hamta(`${FI}/FondInnehavLista/download?filnamn=${encodeURIComponent(fil)}`).then(
-      async (r) => Buffer.from(await r.arrayBuffer()),
+      async (r) => lasArkiv(Buffer.from(await r.arrayBuffer())),
     );
     arkiv = { fil, data };
     data.catch(() => (arkiv = null));
@@ -97,58 +97,30 @@ function oppna(fil: string): Promise<Buffer> {
   return arkiv!.data;
 }
 
-interface FiRegister {
-  fonder: { isin: string; namn: string; fil: string }[];
-  /** ISIN → [namn, landkod, sektorkod] för varje aktie någon svensk fond äger. */
-  aktier: Record<string, [string, string, string]>;
+const fiRegister = unstable_cache(async (fil: string) => (await oppna(fil)).register, ['fi-register-1'], {
+  revalidate: 30 * DYGN,
+});
+const fiDel = unstable_cache(async (fil: string, del: number) => (await oppna(fil)).delar[del], ['fi-del-1'], {
+  revalidate: 30 * DYGN,
+});
+
+async function fiFond(arkivfil: string, fil: string): Promise<Fondinnehav> {
+  const fond = (await fiDel(arkivfil, delFor(fil)))[fil];
+  if (!fond) throw new Error('Fonden saknas i arkivet.');
+  return fond;
 }
 
-const fiRegister = unstable_cache(
-  async (fil: string): Promise<FiRegister> => {
-    const fonder: FiRegister['fonder'] = [];
-    const roster = new Map<string, Map<string, number>>();
-    for (const f of zipfiler(await oppna(fil))) {
-      if (!f.namn.endsWith('.xml')) continue;
-      const xml = f.las();
-      const { isin, namn } = tolkaFiHuvud(xml);
-      if (isin) fonder.push({ isin, namn, fil: f.namn });
-      for (const r of fiRader(xml)) {
-        if (r.slag !== 'aktie' || !r.isin) continue;
-        const v = JSON.stringify([r.namn, r.land, sektor(r.sektor) ? r.sektor : '']);
-        const m = roster.get(r.isin) ?? new Map<string, number>();
-        m.set(v, (m.get(v) ?? 0) + 1);
-        roster.set(r.isin, m);
-      }
-    }
-    if (fonder.length === 0) throw new Error('Okänt format från Finansinspektionen.');
-    // Fondbolagen är oense om namn, land och sektor. Det vanligaste svaret gäller.
-    const vanligast = (m: Map<string, number>, i: number) => {
-      const n = new Map<string, number>();
-      for (const [v, antal] of m) {
-        const x = (JSON.parse(v) as string[])[i];
-        if (x) n.set(x, (n.get(x) ?? 0) + antal);
-      }
-      return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
-    };
-    return {
-      fonder,
-      aktier: Object.fromEntries(
-        [...roster].map(([isin, m]) => [isin, [vanligast(m, 0), vanligast(m, 1), vanligast(m, 2)]]),
-      ),
-    };
-  },
-  ['fi-register-1'],
-  { revalidate: 30 * DYGN },
-);
-
-const fiFond = unstable_cache(
-  async (arkivfil: string, fil: string): Promise<Fondinnehav> => {
-    for (const f of zipfiler(await oppna(arkivfil))) if (f.namn === fil) return tolkaFi(f.las());
-    throw new Error('Fonden saknas i arkivet.');
-  },
-  ['fi-fond-1'],
-  { revalidate: 30 * DYGN },
-);
+/** Körs efter svaret. Gör ingenting när allt redan kom ur cachen. */
+export async function sparaArkivet(): Promise<void> {
+  if (!arkiv) return;
+  const { fil } = arkiv;
+  try {
+    await Promise.all([fiRegister(fil), ...Array.from({ length: DELAR }, (_, i) => fiDel(fil, i))]);
+    if (arkiv?.fil === fil) arkiv = null;
+  } catch (e) {
+    console.error('fi-arkiv', e);
+  }
+}
 
 /* Innehav -------------------------------------------------------------- */
 
@@ -192,8 +164,10 @@ async function finn(isin: string, namn?: string): Promise<Fondinnehav | null> {
  * steg ner. Det som inte går att följa blir kvar som okänt.
  */
 export async function genomlys(isin: string): Promise<Fondinnehav | null> {
-  const fond = await finn(isin);
-  if (!fond) return null;
+  const kalla = await finn(isin);
+  if (!kalla) return null;
+  // Vikterna läggs till nedan. Originalet delas med andra frågor.
+  const fond = structuredClone(kalla);
   const bolag = new Map<string, Innehavsrad>();
   const lagg = (r: Innehavsrad, vikt: number) => {
     const nyckel = r.isin ?? r.namn;

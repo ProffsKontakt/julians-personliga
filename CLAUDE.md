@@ -342,6 +342,8 @@ på `till_konto_id`. Raderas ett konto eller en bank ligger raderna kvar utan ko
     per land och sektor för hela fonden, men bara de tio största innehaven.
     **Sektortalen gäller aktiedelen** och måste räknas om med andelen aktier.
   - *Swedbank Robur*: dagskurs.
+  FI:s arkiv tar flera sekunder att hämta. Det läses en gång per kvartal, cachas i
+  delar (`arkiv.ts`), och telefonen visar sitt senaste svar direkt (`lib/fondsvar.ts`).
   Tolkarna (`tolka.ts`) kastar när formatet inte känns igen. Det en källa inte
   täcker hamnar i "Okänt"; summan är alltid hela portföljen. Bara ISIN och
   söktext skickas till servern, aldrig antal eller belopp.

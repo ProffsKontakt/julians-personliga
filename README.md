@@ -28,15 +28,14 @@ Kopiera `.env.example` till `.env.local`:
 | `NEXT_PUBLIC_SUPABASE_URL` | Allt — databas och inloggning | Appen startar inte |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Allt — databas och inloggning | Appen startar inte |
 | `ANTHROPIC_API_KEY` | Kvittotolkning, marknadsbriefing | Manuell inmatning |
-| `ANTHROPIC_WORKSPACE_ID` | Bara om nyckeln saknar workspace | Se nedan |
+| `ANTHROPIC_WORKSPACE_ID` | Bara om nyckeln gäller hela organisationen | Se nedan |
 | `BORSDATA_API_KEY` | Bolagsbevakning (svenska aktier) | Fliken Bolagen är tom |
 
-**Fallgrop med Anthropic-nyckeln.** En nyckel skapad på *organisationsnivå*
-tillhör ingen workspace, och då avvisar Anthropic varje anrop med 400 och ber om
-huvudet `anthropic-workspace-id`. Två vägar ut: skapa en nyckel som är kopplad
-till en workspace, eller sätt `ANTHROPIC_WORKSPACE_ID` (Anthropic Console →
-Settings → Workspaces) så skickar appen huvudet åt dig. Appen känner igen det
-felet och säger vad som är fel i stället för att bara returnera 400.
+**Fallgrop med Anthropic-nyckeln.** Skapa den med *Scope* satt till en workspace,
+och låt `ANTHROPIC_WORKSPACE_ID` vara tom. En nyckel för hela organisationen måste
+i varje anrop säga vilken workspace den gäller, och då ska variabeln innehålla
+workspacens id (Anthropic Console → Settings → Workspaces, börjar med `wrkspc_`).
+Ett värde som inte ser ut som ett id skickas inte.
 
 På Vercel läggs de under **Project → Settings → Environment Variables**.
 

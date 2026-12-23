@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
-import { genomlysPortfolj, kortnamn, nyaKurser, papperslista } from '../lib/exponering.ts';
+import { genomlysPortfolj, kortnamn, nyaKurser, papperslista, slaIhop, tackning } from '../lib/exponering.ts';
+import { DELAR, delFor, lasArkiv } from '../lib/fonder/arkiv.ts';
 import {
   fondstam,
   tolkaDanske,
@@ -38,8 +39,7 @@ test('Finansinspektionen: aktier, räntepapper, kassa och fondandelar hålls is�
   assert.throws(() => tolkaFi('<html>underhåll</html>'));
 });
 
-test('zip: packade och opackade filer läses, skräp avvisas', () => {
-  const filer = [['a.xml', 'hej åäö', 8], ['b.xml', 'rakt', 0]];
+function zip(filer) {
   const delar = [];
   const katalog = [];
   let pos = 0;
@@ -58,11 +58,43 @@ test('zip: packade och opackade filer läses, skräp avvisas', () => {
   }
   const slut = Buffer.alloc(22);
   slut.writeUInt32LE(0x06054b50, 0);
-  slut.writeUInt16LE(2, 10);
+  slut.writeUInt16LE(filer.length, 10);
   slut.writeUInt32LE(pos, 16);
-  const ut = [...zipfiler(Buffer.concat([...delar, ...katalog, slut]))];
+  return Buffer.concat([...delar, ...katalog, slut]);
+}
+
+test('zip: packade och opackade filer läses, skräp avvisas', () => {
+  const ut = [...zipfiler(zip([['a.xml', 'hej åäö', 8], ['b.xml', 'rakt', 0]]))];
   assert.deepEqual(ut.map((f) => [f.namn, f.las()]), [['a.xml', 'hej åäö'], ['b.xml', 'rakt']]);
   assert.throws(() => [...zipfiler(Buffer.from('<html>inte en zip, men lång nog</html>'))]);
+});
+
+test('arkivet: varje fond ligger i sin del, och en trasig fond fäller inte de andra', () => {
+  const tom = '<Fond_ISIN-kod>SE0000000009</Fond_ISIN-kod><Fond_namn>Tom fond</Fond_namn>';
+  const { register, delar } = lasArkiv(zip([['a.xml', FI, 8], ['tom.xml', tom, 8], ['las.txt', 'x', 0]]));
+  assert.deepEqual(register.fonder.map((f) => f.isin), ['SE0000000001', 'SE0000000009']);
+  assert.deepEqual(register.aktier.US0378331005, ['Apple', 'US', '45']);
+  assert.equal(delar.length, DELAR);
+  assert.deepEqual(delar[delFor('a.xml')]['a.xml'], tolkaFi(FI));
+  assert.equal(delar[delFor('tom.xml')]['tom.xml'], undefined);
+  assert.throws(() => lasArkiv(zip([['las.txt', 'x', 0]])));
+});
+
+test('sparat svar visas bara när det täcker alla innehav, och en tyst källa skriver inte över', () => {
+  const f = { fonder: ['A', 'B'], aktier: ['C'] };
+  const sparat = { fonder: { A: { namn: 'gammal' }, B: null, X: { namn: 'såld' } }, aktier: { C: null }, hamtat: 1 };
+  assert.deepEqual(Object.keys(tackning(sparat, f).fonder), ['A', 'B']);
+  assert.equal(tackning(sparat, { fonder: ['A', 'Ny'], aktier: [] }), null);
+  assert.equal(tackning(null, f), null);
+  assert.deepEqual(tackning(null, { fonder: [], aktier: [] }), { fonder: {}, aktier: {}, fel: [] });
+
+  const nytt = { fonder: { A: null, B: { namn: 'ny' } }, aktier: { C: null }, fel: ['A'] };
+  const { visa, spara } = slaIhop(sparat, nytt, f, 99);
+  assert.deepEqual(visa.fonder, { A: { namn: 'gammal' }, B: { namn: 'ny' } });
+  assert.deepEqual(visa.fel, []);
+  assert.equal(spara.hamtat, 0);
+  assert.deepEqual(slaIhop(null, nytt, f, 99).visa.fel, ['A']);
+  assert.equal(slaIhop(null, { ...nytt, fel: [] }, f, 99).spara.hamtat, 99);
 });
 
 const set = (o) => Object.entries(o).map(([l, v]) => `<set label="${l}" value="${v}" displayvalue='${v}%' />`).join('');

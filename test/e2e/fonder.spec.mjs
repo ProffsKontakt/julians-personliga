@@ -8,6 +8,7 @@ const kurs = (k, datum) => ({ isin: ISIN, namn: NAMN, kurs: k, valuta: 'SEK', da
 
 test('fond: sök, koppla, få kurs och se sektor och land', async ({ page }) => {
   let skickat;
+  let svarar = true;
   await page.route('**/api/fonder/sok**', (r) =>
     r.fulfill({
       json: {
@@ -25,6 +26,7 @@ test('fond: sök, koppla, få kurs och se sektor och land', async ({ page }) => 
     }),
   );
   await page.route('**/api/fonder/innehav', (r) => {
+    if (!svarar) return r.abort();
     skickat = r.request().postDataJSON();
     return r.fulfill({
       json: {
@@ -80,6 +82,24 @@ test('fond: sök, koppla, få kurs och se sektor och land', async ({ page }) => 
   await expect(page.getByText(/Finansinspektionen, innehav per 2026-09-30/)).toBeVisible();
   // Bara ISIN lämnar webbläsaren.
   expect(skickat).toEqual({ fonder: [ISIN], aktier: [] });
+
+  // Nästa gång visas det senaste svaret direkt, även när källan är nere och svaret är gammalt.
+  svarar = false;
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('jarvis.fonder'));
+    localStorage.setItem('jarvis.fonder', JSON.stringify({ ...s, hamtat: 1 }));
+  });
+  const forsok = page.waitForRequest('**/api/fonder/innehav');
+  await page.reload();
+  await forsok; // redan när Kapital öppnas, inte först på fliken
+  await page.getByRole('tab', { name: 'Exponering' }).click();
+  await expect(page.getByRole('img', { name: /^IT: 5\s400\skr/ })).toBeVisible();
+
+  // Vilka fonder man äger ligger inte kvar efter utloggning.
+  await page.goto('/konto');
+  await page.getByRole('button', { name: 'Logga ut här' }).click();
+  await page.waitForURL('**/login');
+  expect(await page.evaluate(() => localStorage.getItem('jarvis.fonder'))).toBeNull();
 });
 
 test('fondkällorna kräver inloggning', async ({ request }) => {

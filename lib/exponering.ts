@@ -11,6 +11,42 @@ export interface Innehavssvar {
   fel: string[];
 }
 
+/** Det senaste svaret, som telefonen sparar. */
+export interface SparatSvar extends Pick<Innehavssvar, 'fonder' | 'aktier'> {
+  hamtat: number;
+}
+
+type Fraga = { fonder: string[]; aktier: string[] };
+
+const valj = <T,>(alla: Record<string, T>, isin: string[]): Record<string, T> =>
+  Object.fromEntries(isin.flatMap((i) => (i in alla ? [[i, alla[i]]] : [])));
+
+/** Det sparade svaret, om det täcker varje innehav. Annars null, aldrig en halv bild. */
+export function tackning(sparat: SparatSvar | null, f: Fraga): Innehavssvar | null {
+  const { fonder = {}, aktier = {} } = sparat ?? {};
+  if (!f.fonder.every((i) => i in fonder) || !f.aktier.every((i) => i in aktier)) return null;
+  return { fonder: valj(fonder, f.fonder), aktier: valj(aktier, f.aktier), fel: [] };
+}
+
+/** Nytt svar över sparat. En källa som inte svarade skriver inte över det som fanns. */
+export function slaIhop(
+  sparat: SparatSvar | null,
+  nytt: Innehavssvar,
+  f: Fraga,
+  nu: number,
+): { visa: Innehavssvar; spara: SparatSvar } {
+  const del = <T,>(isin: string[], nya: Record<string, T>, gamla: Record<string, T> = {}) => ({
+    ...valj(gamla, isin),
+    ...valj(nya, isin.filter((i) => !nytt.fel.includes(i))),
+  });
+  const fonder = del(f.fonder, nytt.fonder, sparat?.fonder);
+  const aktier = del(f.aktier, nytt.aktier, sparat?.aktier);
+  const fel = nytt.fel.filter((i) => !(i in fonder) && !(i in aktier));
+  // Svarade inte alla källor frågar appen igen nästa gång.
+  const hamtat = nytt.fel.length > 0 ? 0 : nu;
+  return { visa: { fonder, aktier, fel }, spara: { fonder, aktier, hamtat } };
+}
+
 export interface Genomlysning {
   sektorer: Exposure[];
   lander: Exposure[];
