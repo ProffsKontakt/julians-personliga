@@ -185,6 +185,22 @@ konto. En trigger på `auth.users` avvisar registrering med annan adress.
 - Ägarens mejladress står bara i databasen. Repot har en platshållare som
   stänger registreringen helt; skriv aldrig in den riktiga adressen här.
 
+### Fart
+
+- **Servern läser all data innan sidan ritas** (`lib/forstaData.ts`, anropas i
+  layouten) och siffrorna finns i den första HTML:en. Läsningen går som den
+  inloggade användaren genom RLS, bara när en hel sida öppnas, och högst 1,5 s;
+  därefter läser klienten själv. Proxyn sätter `x-jarvis-anvandare` först när
+  sessionen och tvåfaktorn är prövade, och tar alltid bort ett inkommande.
+- Därför måste första renderingen bli **lika på servern och i telefonen**: ange
+  `timeZone: 'Europe/Stockholm'`, läs aldrig `localStorage` under render. Det
+  valda bolaget ligger även i en kaka.
+- **Sidorna innehåller ingen data**, så flikarna förhämtas och ligger kvar i
+  minnet (`staleTimes`). Läser en sida någon gång data på servern måste det ändras.
+- `write()` i `lib/store.tsx` tar en lista med de delar skrivningen ändrar, och
+  bara de läses om. Raderar databasen följdrader ska även de nämnas.
+- `test/e2e/fart.spec.mjs` vaktar allt ovan.
+
 ### Företagsmodulen
 
 `companies`, `deals` och `fixed_costs` (migrationerna `…_foretag.sql` och

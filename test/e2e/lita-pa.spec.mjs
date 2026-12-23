@@ -4,13 +4,16 @@ import { expect, test } from '@playwright/test';
 /* Ett test per fel som hittades i genomlysningen inför version 1. */
 
 const REST = '**/rest/v1/**';
+const DATABAS = 'http://localhost:54999';
 const nere = (route) => route.fulfill({ status: 400, json: { message: 'databasen nere' } });
 const barnere = (metod) => (route) =>
   route.request().method() === metod ? nere(route) : route.fallback();
 
+let adress;
 test.beforeEach(async ({ page }) => {
+  adress = `${randomUUID()}@example.com`;
   await page.goto('/login');
-  await page.fill('input[type=email]', `${randomUUID()}@example.com`);
+  await page.fill('input[type=email]', adress);
   await page.fill('input[type=password]', 'hemligt');
   await page.getByRole('button', { name: 'Logga in' }).click();
   await page.waitForURL('/');
@@ -150,13 +153,13 @@ test('läsfel visas som fel, inte som en tom app, och skriver ingenting', async 
   page.on('request', (r) => {
     if (r.url().includes('/rest/v1/') && r.method() === 'POST') skrivningar.push(r.url());
   });
-  await page.route(REST, nere);
+  await page.request.post(`${DATABAS}/nere/${adress}`);
   await page.goto('/foretag');
   await expect(page.getByText(/gick inte att hämta/)).toBeVisible();
   await expect(page.getByText(/Inga affärer|0 affärer/)).toHaveCount(0);
   expect(skrivningar).toEqual([]);
 
-  await page.unroute(REST);
+  await page.request.post(`${DATABAS}/uppe/${adress}`);
   await page.getByRole('button', { name: 'Hämta igen' }).click();
   await expect(page.getByText(/Inga affärer i Testbolaget/)).toBeVisible();
 });

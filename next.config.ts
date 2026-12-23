@@ -16,6 +16,11 @@ const SAKERHET = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  /*
+   * Sidorna innehåller ingen data, bara skal, så de får ligga kvar i minnet.
+   * Annars väntar varje flikbyte på ett svar från servern.
+   */
+  experimental: { staleTimes: { dynamic: 14_400, static: 14_400 } },
   poweredByHeader: false,
   // Konsta ships untranspiled-ish ESM; Next handles it, but this keeps
   // tree-shaking predictable across the react entry point.

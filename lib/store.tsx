@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { Valutor } from './kurstolk';
+import { AKTIVT_BOLAG } from './forstaBolag';
 import * as repo from './repo';
 import { supabaseBrowser } from './supabase/client';
 import {
@@ -96,14 +97,26 @@ type Utfall<T> = { ok: true; value: T } | { ok: false };
 
 const StoreContext = createContext<StoreValue | null>(null);
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<HubState>(EMPTY_STATE);
-  const [ready, setReady] = useState(false);
+export function StoreProvider({
+  children,
+  forsta = null,
+  forstaBolag = null,
+}: {
+  children: ReactNode;
+  /** Det servern redan läst. `null`: den kunde inte, läs själv. */
+  forsta?: HubState | null;
+  /** Bolaget som visades senast, ur kakan. */
+  forstaBolag?: string | null;
+}) {
+  const [state, setState] = useState<HubState>(forsta ?? EMPTY_STATE);
+  const [ready, setReady] = useState(forsta !== null);
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
-  const harHamtat = useRef(false);
+  const harHamtat = useRef(forsta !== null);
   const [user, setUser] = useState<User | null>(null);
-  const [activeCompanyId, setActiveCompanyId] = useState<string | null>(null);
+  const [activeCompanyId, setActiveCompanyId] = useState<string | null>(
+    () => (forsta?.companies.find((c) => c.id === forstaBolag) ?? forsta?.companies[0])?.id ?? null,
+  );
   const [valutor, setValutorState] = useState<Valutor>(FORSTA_VALUTOR);
   const [senasteKopia, setSenasteKopiaState] = useState<string | null>(null);
   useEffect(() => {
@@ -123,11 +136,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     dbRef.current = supabaseBrowser();
   }
 
-  const refresh = useCallback(async (userId: string) => {
+  /** Utan `delar` läses allt. */
+  const refresh = useCallback(async (userId: string, delar?: readonly repo.Del[]) => {
     const db = dbRef.current;
     if (!db) return;
     try {
-      setState(await repo.loadAll(db, userId));
+      const nytt = delar ? await repo.hamta(db, userId, delar) : await repo.loadAll(db, userId);
+      setState((innan) => ({ ...innan, ...nytt }));
       harHamtat.current = true;
       setLoadFailed(false);
     } catch (e) {
@@ -136,20 +151,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const reload = useCallback(async () => {
-    const db = dbRef.current;
-    if (!db) return;
-    setError(null);
-    try {
-      const { data, error: authError } = await db.auth.getUser();
-      if (!data.user) throw new Error(authError?.message ?? 'Du är inte inloggad.');
-      setUser(data.user);
-      await refresh(data.user.id);
-    } catch (e) {
-      setError(`Kunde inte läsa inloggningen: ${e instanceof Error ? e.message : 'okänt fel'}`);
-      if (!harHamtat.current) setLoadFailed(true);
-    }
-  }, [refresh]);
+  const las = useCallback(
+    async (redanLast: boolean) => {
+      const db = dbRef.current;
+      if (!db) return;
+      setError(null);
+      try {
+        // getSession(), inte getUser(): id:t används bara för att fråga, och
+        // databasen prövar token vid varje rad. Ett extra anrop hade fördröjt
+        // starten utan att skydda något. På servern gäller fortfarande getUser().
+        const { data, error: authError } = await db.auth.getSession();
+        const anvandare = data.session?.user;
+        if (!anvandare) throw new Error(authError?.message ?? 'Du är inte inloggad.');
+        setUser(anvandare);
+        if (!redanLast) await refresh(anvandare.id);
+      } catch (e) {
+        setError(`Kunde inte läsa inloggningen: ${e instanceof Error ? e.message : 'okänt fel'}`);
+        if (!harHamtat.current) setLoadFailed(true);
+      }
+    },
+    [refresh],
+  );
+  const reload = useCallback(() => las(false), [las]);
 
   useEffect(() => {
     const db = dbRef.current;
@@ -157,7 +180,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     // Före inloggningen finns ingen session att läsa; där är det inget fel.
     if (/^\/(login|auth)(\/|$)/.test(window.location.pathname)) setReady(true);
-    else void reload().finally(() => setReady(true));
+    else void las(harHamtat.current).finally(() => setReady(true));
 
     const { data: sub } = db.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
@@ -173,7 +196,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => {
       sub.subscription.unsubscribe();
     };
-  }, [reload]);
+  }, [las]);
 
   useEffect(() => {
     if (state.companies.length === 0) return;
@@ -190,15 +213,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   /**
-   * Kör en skrivning och hämtar om allt efteråt.
+   * Kör en skrivning och hämtar om de delar den kan ha ändrat.
    *
-   * Datamängderna är små — en persons kvitton och pass — så en omhämtning
-   * kostar ingenting och garanterar att det som visas är det som faktiskt
-   * ligger i databasen. Optimistiska uppdateringar hade gett en snabbare
+   * Omhämtningen garanterar att det som visas är det som faktiskt ligger i
+   * databasen. Raderar databasen följdrader (ett bolag tar med sig sina
+   * affärer) ska även de delarna nämnas. Optimistiska uppdateringar hade gett en snabbare
    * känsla och en hel klass av buggar på köpet.
    */
   const write = useCallback(
-    async <T,>(fn: (db: repo.Db, userId: string) => Promise<T>): Promise<Utfall<T>> => {
+    async <T,>(
+      delar: readonly repo.Del[],
+      fn: (db: repo.Db, userId: string) => Promise<T>,
+    ): Promise<Utfall<T>> => {
       const db = dbRef.current;
       if (!db || !user) {
         setError('Du är inte inloggad.');
@@ -207,7 +233,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setError(null);
       try {
         const result = await fn(db, user.id);
-        await refresh(user.id);
+        await refresh(user.id, delar);
         return { ok: true, value: result };
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Något gick fel vid sparandet.');
@@ -237,12 +263,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       saveReceipt: async (receipt) => {
         const ny = !state.receipts.some((r) => r.id === receipt.id);
-        return (await write((db, uid) => repo.saveReceipt(db, uid, receipt, ny))).ok;
+        return (await write(['receipts'], (db, uid) => repo.saveReceipt(db, uid, receipt, ny))).ok;
       },
 
       removeReceipt: async (receipt) => {
         // Kvittot först: misslyckas det ska bilden finnas kvar.
-        const utfall = await write(async (db) => {
+        const utfall = await write(['receipts'], async (db) => {
           await repo.deleteReceipt(db, receipt.id);
           if (receipt.imageKey) await repo.deleteReceiptImage(db, receipt.imageKey);
         });
@@ -250,27 +276,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       saveHolding: async (holding) => {
-        return (await write((db, uid) => repo.upsertHolding(db, uid, holding))).ok;
+        return (await write(['holdings'], (db, uid) => repo.upsertHolding(db, uid, holding))).ok;
       },
 
       savePrices: async (kurser) => {
         return (
-          await write((db) =>
+          await write(['holdings'], (db) =>
             Promise.all(kurser.map((k) => repo.updatePrice(db, k.id, k.kurs, k.datum))),
           )
         ).ok;
       },
 
       removeHolding: async (id) => {
-        return (await write((db) => repo.deleteHolding(db, id))).ok;
+        return (await write(['holdings'], (db) => repo.deleteHolding(db, id))).ok;
       },
 
       saveCashflow: async (c) => {
-        return (await write((db, uid) => repo.saveCashflow(db, uid, c))).ok;
+        return (await write(['cashflows'], (db, uid) => repo.saveCashflow(db, uid, c))).ok;
       },
 
       removeCashflow: async (id) => {
-        return (await write((db) => repo.deleteCashflow(db, id))).ok;
+        return (await write(['cashflows'], (db) => repo.deleteCashflow(db, id))).ok;
       },
 
       valutor,
@@ -280,30 +306,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       },
 
       addExercise: async (exercise) => {
-        const utfall = await write((db, uid) => repo.insertExercise(db, uid, exercise));
+        const utfall = await write(['exercises'], (db, uid) => repo.insertExercise(db, uid, exercise));
         return utfall.ok ? utfall.value : null;
       },
 
       addWorkout: async (workout) => {
-        return (await write((db, uid) => repo.insertWorkout(db, uid, workout))).ok;
+        return (await write(['workouts'], (db, uid) => repo.insertWorkout(db, uid, workout))).ok;
       },
 
       removeWorkout: async (id) => {
-        return (await write((db) => repo.deleteWorkout(db, id))).ok;
+        return (await write(['workouts'], (db) => repo.deleteWorkout(db, id))).ok;
       },
 
       activeCompany,
       setActiveCompany: (id) => {
         setActiveCompanyId(id);
         safeSet(AKTIVT_BOLAG, id);
+        // Även som kaka, så att servern ritar rätt bolag från början.
+        document.cookie = `${AKTIVT_BOLAG}=${id}; path=/; max-age=31536000; samesite=strict; secure`;
       },
 
       saveCompany: async (company) => {
-        return (await write((db, uid) => repo.upsertCompany(db, uid, company))).ok;
+        return (await write(['companies'], (db, uid) => repo.upsertCompany(db, uid, company))).ok;
       },
 
       removeCompany: async (id) => {
-        return (await write((db) => repo.deleteCompany(db, id))).ok;
+        return (await write(['companies', 'deals', 'fixedCosts'], (db) => repo.deleteCompany(db, id))).ok;
       },
 
       saveDeal: async (deal) => {
@@ -315,20 +343,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           setError('Inget bolag valt.');
           return false;
         }
-        return (await write((db, uid) => repo.upsertDeal(db, uid, { ...deal, companyId }))).ok;
+        return (await write(['deals'], (db, uid) => repo.upsertDeal(db, uid, { ...deal, companyId }))).ok;
       },
 
       removeDeal: async (id) => {
-        return (await write((db) => repo.deleteDeal(db, id))).ok;
+        return (await write(['deals'], (db) => repo.deleteDeal(db, id))).ok;
       },
 
       importDeals: async (deals) => {
-        const utfall = await write((db, uid) => repo.insertDeals(db, uid, deals));
+        const utfall = await write(['deals'], (db, uid) => repo.insertDeals(db, uid, deals));
         return utfall.ok ? utfall.value : null;
       },
 
       removeDeals: async (ids) => {
-        return (await write((db) => repo.deleteDeals(db, ids))).ok;
+        return (await write(['deals'], (db) => repo.deleteDeals(db, ids))).ok;
       },
 
       exportera: async () => {
@@ -354,11 +382,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           setError('Inget bolag valt.');
           return false;
         }
-        return (await write((db, uid) => repo.upsertFixedCosts(db, uid, rader))).ok;
+        return (await write(['fixedCosts'], (db, uid) => repo.upsertFixedCosts(db, uid, rader))).ok;
       },
 
       removeFixedCost: async (id) => {
-        return (await write((db) => repo.deleteFixedCost(db, id))).ok;
+        return (await write(['fixedCosts'], (db) => repo.deleteFixedCost(db, id))).ok;
       },
 
       // Bilduppladdning hämtar inte om — kvittot är inte sparat ännu.
@@ -385,7 +413,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 
-const AKTIVT_BOLAG = 'jarvis.aktivtBolag';
 const VALUTANYCKEL = 'jarvis.valutor';
 const SENASTE_KOPIA = 'jarvis.senasteKopia';
 

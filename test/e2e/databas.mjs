@@ -1,7 +1,9 @@
 /*
  * Låtsas-Supabase för webbläsartesterna. Ligger helt i minnet och ger varje
  * inloggad adress en egen databas, så testerna kan köra samtidigt.
- * Fel simuleras i testerna med page.route, inte här.
+ * Fel simuleras i testerna med page.route. Undantaget är läsfel: den första
+ * läsningen görs av servern och syns inte i webbläsaren, så den slås av med
+ * POST /nere/<adress> och på igen med POST /uppe/<adress>.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -17,6 +19,7 @@ const idFor = (email) => {
 /** Den enda tvåfaktorskod som godtas. */
 const KOD = '123456';
 const faktorer = new Map();
+const nere = new Set();
 const session = (sub, email, aal) => {
   const exp = Math.floor(Date.now() / 1000) + 3600;
   return {
@@ -60,6 +63,7 @@ http
       res.setHeader('access-control-allow-origin', '*');
       res.setHeader('access-control-allow-headers', req.headers['access-control-request-headers'] ?? '*');
       res.setHeader('access-control-allow-methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+      res.setHeader('access-control-max-age', '3600');
       res.setHeader('content-type', 'application/json');
       const svara = (o, kod = 200) => {
         res.statusCode = kod;
@@ -74,6 +78,12 @@ http
       }
       // Bilduppladdningar är multipart, inte JSON. Innehållet spelar ingen roll.
       if (url.pathname.startsWith('/storage/')) return svara({ Key: 'bild', Id: randomUUID() });
+
+      const lage = url.pathname.match(/^\/(nere|uppe)\/(.+)$/);
+      if (lage) {
+        nere[lage[1] === 'nere' ? 'add' : 'delete'](idFor(decodeURIComponent(lage[2])));
+        return svara({});
+      }
 
       const kropp = text ? JSON.parse(text) : null;
       if (url.pathname.endsWith('/token')) {
@@ -114,6 +124,8 @@ http
       if (krav.aal !== 'aal2' && (faktorer.get(krav.sub) ?? []).some((f) => f.status === 'verified')) {
         return req.method === 'GET' ? svara([]) : svara({ message: 'RLS' }, 403);
       }
+
+      if (req.method === 'GET' && nere.has(krav.sub)) return svara({ message: 'databasen nere' }, 400);
 
       const db = databas(krav.sub);
       const tabell = url.pathname.split('/').pop();

@@ -87,69 +87,28 @@ export async function exportera(db: Db): Promise<Sakerhetskopia> {
   return { skapad: new Date().toISOString(), version: SCHEMA_VERSION, tabeller };
 }
 
-export async function loadAll(db: Db, userId: string): Promise<HubState> {
-  const [receipts, holdings, cashflows, bild, exercises, workouts, companies, deals, fixedCosts] =
-    await Promise.all([
-      loadReceipts(db),
-      db.from('holdings').select('*').order('created_at', { ascending: false }),
-      alla((a, b) =>
-        db.from('cashflows').select('*').order('date', { ascending: false }).order('id').range(a, b),
-      ),
-      db.from('omvarldsbilder').select('*').limit(1),
-      db.from('exercises').select('*').order('name'),
-      loadWorkouts(db),
-      db.from('companies').select('*').order('created_at'),
-      alla((a, b) =>
-        db.from('deals').select('*').order('oppnad', { ascending: false }).order('id').range(a, b),
-      ),
-      db.from('fixed_costs').select('*').order('manad', { ascending: false }),
-    ]);
+type Lasare = { [D in Del]: (db: Db, userId: string) => Promise<HubState[D]> };
+export type Del = Exclude<keyof HubState, keyof typeof EJ_LAST>;
 
-  // Ett läsfel får aldrig se ut som en tom databas. Då hade appen visat
-  // "inga affärer" — och dessutom lagt in startdatan en gång till nedan.
-  check(holdings.error, 'Kunde inte läsa innehaven');
-  check(cashflows.error, 'Kunde inte läsa kassaflödena');
-  check(bild.error, 'Kunde inte läsa omvärldsbilden');
-  check(exercises.error, 'Kunde inte läsa övningarna');
-  check(companies.error, 'Kunde inte läsa bolagen');
-  check(deals.error, 'Kunde inte läsa affärerna');
-  check(fixedCosts.error, 'Kunde inte läsa de fasta kostnaderna');
+/** Det som inte läses från databasen. */
+const EJ_LAST = { version: SCHEMA_VERSION, programs: EMPTY_STATE.programs };
 
-  const exerciseRows = exercises.data ?? [];
-  const companyRows = companies.data ?? [];
+/*
+ * En läsare per del av tillståndet, så att en sparning kan hämta om just det
+ * den ändrade. Ett läsfel kastas alltid: det får aldrig se ut som en tom
+ * databas, för då hade appen visat "inga affärer" och lagt in startdatan igen.
+ */
+const LASARE: Lasare = {
+  receipts: loadReceipts,
+  workouts: loadWorkouts,
 
-  // Första inloggningen: det första bolaget är känt — Optimera Energi — så det
-  // läggs in direkt i stället för att mötas av ett tomt formulär. Unik-
-  // villkoret på (user_id, namn) gör att två flikar inte kan skapa två.
-  if (companyRows.length === 0) {
-    const seeded = await db
-      .from('companies')
-      .insert({ user_id: userId, namn: FORSTA_BOLAGET, kortnamn: 'OE' })
-      .select();
-    if (seeded.data) companyRows.push(...seeded.data);
-  }
-
-  // Första inloggningen: lägg in grundbiblioteket så man kan logga ett pass
-  // direkt i stället för att först mata in en övningskatalog.
-  if (exerciseRows.length === 0) {
-    const seeded = await db
-      .from('exercises')
-      .insert(
-        SEED_EXERCISES.map((e) => ({
-          user_id: userId,
-          name: e.name,
-          muscle: e.muscle,
-          bodyweight: e.bodyweight ?? false,
-        })),
-      )
-      .select();
-    if (seeded.data) exerciseRows.push(...seeded.data);
-  }
-
-  return {
-    ...EMPTY_STATE,
-    receipts,
-    holdings: (holdings.data ?? []).map((h) => ({
+  holdings: async (db) => {
+    const { data, error } = await db
+      .from('holdings')
+      .select('*')
+      .order('created_at', { ascending: false });
+    check(error, 'Kunde inte läsa innehaven');
+    return (data ?? []).map((h) => ({
       id: h.id,
       kind: h.kind,
       name: h.name,
@@ -165,39 +124,91 @@ export async function loadAll(db: Db, userId: string): Promise<HubState> {
       createdAt: h.created_at,
       borsapiId: h.borsapi_id ?? undefined,
       borsapiNamn: h.borsapi_namn ?? undefined,
-    })),
-    cashflows: (cashflows.data ?? []).map((c) => ({
+    }));
+  },
+
+  cashflows: async (db) => {
+    const { data, error } = await alla((a, b) =>
+      db.from('cashflows').select('*').order('date', { ascending: false }).order('id').range(a, b),
+    );
+    check(error, 'Kunde inte läsa kassaflödena');
+    return data.map((c) => ({
       id: c.id,
       date: c.date,
       amount: n(c.amount),
       type: c.type,
       account: c.account,
       note: c.note ?? undefined,
-    })),
-    omvarldsbild: bild.data?.[0]
-      ? {
-          text: bild.data[0].text,
-          kallor: bild.data[0].kallor as Kalla[],
-          avkortad: bild.data[0].avkortad,
-          skapad: bild.data[0].skapad,
-        }
-      : null,
-    exercises: exerciseRows.map((e) => ({
+    }));
+  },
+
+  omvarldsbild: async (db) => {
+    const { data, error } = await db.from('omvarldsbilder').select('*').limit(1);
+    check(error, 'Kunde inte läsa omvärldsbilden');
+    const bild = data?.[0];
+    return bild
+      ? { text: bild.text, kallor: bild.kallor as Kalla[], avkortad: bild.avkortad, skapad: bild.skapad }
+      : null;
+  },
+
+  exercises: async (db, userId) => {
+    const { data, error } = await db.from('exercises').select('*').order('name');
+    check(error, 'Kunde inte läsa övningarna');
+    let rader = data ?? [];
+    // Första inloggningen: lägg in grundbiblioteket så man kan logga ett pass
+    // direkt i stället för att först mata in en övningskatalog.
+    if (rader.length === 0) {
+      const lagda = await db
+        .from('exercises')
+        .insert(
+          SEED_EXERCISES.map((e) => ({
+            user_id: userId,
+            name: e.name,
+            muscle: e.muscle,
+            bodyweight: e.bodyweight ?? false,
+          })),
+        )
+        .select();
+      rader = lagda.data ?? [];
+    }
+    return rader.map((e) => ({
       id: e.id,
       name: e.name,
       muscle: e.muscle,
       bodyweight: e.bodyweight,
-    })),
-    workouts,
-    companies: companyRows.map((c) => ({
+    }));
+  },
+
+  companies: async (db, userId) => {
+    const { data, error } = await db.from('companies').select('*').order('created_at');
+    check(error, 'Kunde inte läsa bolagen');
+    let rader = data ?? [];
+    // Första inloggningen: det första bolaget är känt — Optimera Energi — så det
+    // läggs in direkt i stället för att mötas av ett tomt formulär. Unik-
+    // villkoret på (user_id, namn) gör att två flikar inte kan skapa två.
+    if (rader.length === 0) {
+      const lagda = await db
+        .from('companies')
+        .insert({ user_id: userId, namn: FORSTA_BOLAGET, kortnamn: 'OE' })
+        .select();
+      rader = lagda.data ?? [];
+    }
+    return rader.map((c) => ({
       id: c.id,
       namn: c.namn,
       kortnamn: c.kortnamn ?? undefined,
       orgnr: c.orgnr ?? undefined,
       aktiv: c.aktiv,
       createdAt: c.created_at,
-    })),
-    deals: (deals.data ?? []).map((d) => ({
+    }));
+  },
+
+  deals: async (db) => {
+    const { data, error } = await alla((a, b) =>
+      db.from('deals').select('*').order('oppnad', { ascending: false }).order('id').range(a, b),
+    );
+    check(error, 'Kunde inte läsa affärerna');
+    return data.map((d) => ({
       id: d.id,
       companyId: d.company_id,
       kund: d.kund,
@@ -215,8 +226,16 @@ export async function loadAll(db: Db, userId: string): Promise<HubState> {
       ursprung: d.ursprung,
       externId: d.extern_id ?? undefined,
       synkadAt: d.synkad_at ?? undefined,
-    })),
-    fixedCosts: (fixedCosts.data ?? []).map((c) => ({
+    }));
+  },
+
+  fixedCosts: async (db) => {
+    const { data, error } = await db
+      .from('fixed_costs')
+      .select('*')
+      .order('manad', { ascending: false });
+    check(error, 'Kunde inte läsa de fasta kostnaderna');
+    return (data ?? []).map((c) => ({
       id: c.id,
       companyId: c.company_id,
       manad: c.manad,
@@ -226,8 +245,22 @@ export async function loadAll(db: Db, userId: string): Promise<HubState> {
       belopp: n(c.belopp),
       note: c.note ?? undefined,
       createdAt: c.created_at,
-    })),
-  };
+    }));
+  },
+};
+
+/** Läser de namngivna delarna samtidigt. */
+export async function hamta<D extends Del>(
+  db: Db,
+  userId: string,
+  delar: readonly D[],
+): Promise<Pick<HubState, D>> {
+  const par = await Promise.all(delar.map(async (d) => [d, await LASARE[d](db, userId)] as const));
+  return Object.fromEntries(par) as Pick<HubState, D>;
+}
+
+export async function loadAll(db: Db, userId: string): Promise<HubState> {
+  return { ...EMPTY_STATE, ...(await hamta(db, userId, Object.keys(LASARE) as Del[])) };
 }
 
 async function loadReceipts(db: Db): Promise<Receipt[]> {

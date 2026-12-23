@@ -95,7 +95,7 @@ export default function Omvarld() {
         <>
           <SectionTitle>
             Lägesbild{' '}
-            {new Date(bild.skapad).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short' })}
+            {new Date(bild.skapad).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Stockholm' })}
           </SectionTitle>
           <GlassCard>
             {bild.avkortad && (
