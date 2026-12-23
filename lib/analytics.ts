@@ -229,7 +229,8 @@ export function buildInsights(receipts: Receipt[]): Insight[] {
     });
   }
 
-  // 4. Billigaste proteinkällan per kg av det du faktiskt köper.
+  // 4. Lägst pris per kilo VARA bland proteinkällorna. Proteinhalten är okänd,
+  //    så det är inte samma sak som billigast protein.
   const protein = products
     .filter((p) => ['kott', 'fisk', 'agg', 'mejeri'].includes(p.category))
     .filter((p) => p.avgPricePerKg)
@@ -237,8 +238,8 @@ export function buildInsights(receipts: Receipt[]): Insight[] {
   if (protein) {
     insights.push({
       kind: 'fynd',
-      title: `Billigaste proteinet du köper: ${protein.name}`,
-      body: `${protein.avgPricePerKg!.toFixed(0)} kr/kg i snitt över ${protein.purchases} köp. Bygg fler måltider runt den.`,
+      title: `Lägst kilopris bland proteinkällorna: ${protein.name}`,
+      body: `${protein.avgPricePerKg!.toFixed(0)} kr/kg i snitt över ${protein.purchases} köp. Det är priset per kilo vara, inte per gram protein.`,
     });
   }
 

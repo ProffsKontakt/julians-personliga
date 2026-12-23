@@ -67,6 +67,11 @@ http
       };
       if (req.method === 'OPTIONS' || url.pathname === '/') return svara({});
 
+      if (url.pathname.includes('/object/sign/')) {
+        if (req.method === 'POST') return svara({ signedURL: '/object/sign/kvitton/bild?token=t' });
+        res.setHeader('content-type', 'image/svg+xml');
+        return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="120"><rect width="60" height="120" fill="#fff"/></svg>');
+      }
       // Bilduppladdningar är multipart, inte JSON. Innehållet spelar ingen roll.
       if (url.pathname.startsWith('/storage/')) return svara({ Key: 'bild', Id: randomUUID() });
 
@@ -125,6 +130,14 @@ http
             })),
           );
         }
+        if (tabell === 'receipts') {
+          return svara(
+            rader.map((r) => ({
+              ...r,
+              receipt_items: (db.receipt_items ?? []).filter((i) => i.receipt_id === r.id),
+            })),
+          );
+        }
         return svara(rader);
       }
       if (req.method === 'POST') {
@@ -142,7 +155,12 @@ http
         return svara([]);
       }
       if (req.method === 'DELETE') {
-        db[tabell] = rader.filter((r) => r.id !== id);
+        // receipt_items rensas per kvitto: receipt_id=eq.X&id=not.in.(a,b)
+        const kvitto = url.searchParams.get('receipt_id')?.replace(/^eq\./, '');
+        const behall = id?.match(/^not\.in\.\((.*)\)$/)?.[1].split(',') ?? [];
+        db[tabell] = kvitto
+          ? rader.filter((r) => r.receipt_id !== kvitto || behall.includes(r.id))
+          : rader.filter((r) => r.id !== id);
         return svara([]);
       }
       return svara({}, 405);

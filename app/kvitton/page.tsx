@@ -4,8 +4,9 @@ import { Block, Button, Sheet } from 'konsta/react';
 import { useMemo, useRef, useState } from 'react';
 import { BarList, StackedShare, TIER_COLORS, ColumnChart } from '@/components/charts';
 import { IconCamera, IconSparkle, IconWarning } from '@/components/icons';
+import { OSAKER, ReceiptForm } from '@/components/ReceiptForm';
 import Shell from '@/components/Shell';
-import { RaderaKnapp, SparFel } from '@/components/sparning';
+import { RaderaKnapp } from '@/components/sparning';
 import { Chip, EmptyState, GlassCard, Row, SectionTitle, StatTile, Tabs } from '@/components/ui';
 import {
   buildInsights,
@@ -15,22 +16,26 @@ import {
   spendByMonth,
   spendByTier,
 } from '@/lib/analytics';
-import { CATEGORY_META, meta } from '@/lib/food';
+import { CATEGORY_META } from '@/lib/food';
 import { prepareImage } from '@/lib/image';
+import { franKvitto, franTolkning, tomtKvitto, type Kvittoutkast } from '@/lib/kvittoutkast';
 import type { ParsedReceipt } from '@/lib/receipt-schema';
 import { useStore } from '@/lib/store';
 import type { Receipt, ReceiptItem } from '@/lib/types';
-import { kr, monthLabel, num, today, uid } from '@/lib/utils';
+import { kr, monthLabel, num, today } from '@/lib/utils';
 
 type View = 'oversikt' | 'varor' | 'kvitton';
 
 export default function KvittonPage() {
-  const { state, ready, addReceipt, removeReceipt, uploadImage } = useStore();
+  const { state, ready, saveReceipt, removeReceipt, uploadImage } = useStore();
   const [view, setView] = useState<View>('oversikt');
   const [busy, setBusy] = useState(false);
-  const [misslyckades, setMisslyckades] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ parsed: ParsedReceipt; imageKey?: string } | null>(null);
+  const [form, setForm] = useState<{ rubrik: string; avbryt: string; start: Kvittoutkast } | null>(
+    null,
+  );
+  /** Bilden som inte gick att tolka. */
+  const [otolkad, setOtolkad] = useState<Blob | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const receipts = state.receipts;
@@ -42,13 +47,15 @@ export default function KvittonPage() {
   const insights = useMemo(() => buildInsights(receipts), [receipts]);
 
   const totalSpend = receipts.reduce((a, r) => a + r.total, 0);
-  const lowConfidence = items.filter((i) => (i.confidence ?? 1) < 0.6).length;
+  const lowConfidence = items.filter((i) => (i.confidence ?? 1) < OSAKER).length;
 
   async function handleFile(file: File) {
     setError(null);
+    setOtolkad(null);
     setBusy(true);
     try {
       const image = await prepareImage(file);
+      setOtolkad(image.blob);
       const response = await fetch('/api/receipt/parse', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -63,7 +70,12 @@ export default function KvittonPage() {
 
       // Bilden laddas upp direkt; kvittot sparas först när du godkänt raderna.
       const imageKey = await uploadImage(image.blob);
-      setDraft({ parsed: payload.receipt as ParsedReceipt, imageKey });
+      setOtolkad(null);
+      setForm({
+        rubrik: 'Kontrollera kvittot',
+        avbryt: 'Kasta',
+        start: franTolkning(payload.receipt as ParsedReceipt, () => crypto.randomUUID(), imageKey),
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Kunde inte läsa bilden.');
     } finally {
@@ -72,51 +84,19 @@ export default function KvittonPage() {
     }
   }
 
-  async function commitDraft() {
-    if (!draft) return;
-    const { parsed, imageKey } = draft;
-
+  /** Misslyckas tolkningen ska bilden följa med in i det handskrivna kvittot. */
+  async function forHand(bild?: Blob) {
     setBusy(true);
-    setMisslyckades(false);
-    const ok = await addReceipt({
-      store: parsed.store || 'Okänd butik',
-      purchasedAt: parsed.purchasedAt || today(),
-      total: parsed.total,
-      currency: 'SEK',
-      source: 'llm',
-      imageKey,
-      note: parsed.warnings.length ? parsed.warnings.join(' · ') : undefined,
-      items: parsed.items.map<ReceiptItem>((item) => ({
-        id: uid('i'),
-        raw: item.raw,
-        name: item.name,
-        brand: item.brand ?? undefined,
-        category: item.category,
-        quantity: item.quantity,
-        unit: item.unit,
-        weightGrams: item.weightGrams ?? undefined,
-        volumeMl: item.volumeMl ?? undefined,
-        totalPrice: item.totalPrice,
-        discount: item.discount ?? undefined,
-        confidence: item.confidence,
-      })),
-    });
+    const imageKey = bild ? await uploadImage(bild) : undefined;
     setBusy(false);
-    // Tolkningen har kostat ett modellanrop. Den släpps först när den är sparad.
-    if (ok) setDraft(null);
-    else setMisslyckades(true);
+    setError(null);
+    setOtolkad(null);
+    setForm({
+      rubrik: 'Nytt kvitto',
+      avbryt: 'Avbryt',
+      start: tomtKvitto(crypto.randomUUID(), today(), imageKey),
+    });
   }
-
-  function discardDraft() {
-    // Den uppladdade bilden blir kvar i storage. Det är ett medvetet val:
-    // hellre en föräldralös bild än ett raderingsanrop som kan misslyckas
-    // och lämna kvittot utan bild.
-    setMisslyckades(false);
-    setDraft(null);
-  }
-
-  const draftSum = draft ? draft.parsed.items.reduce((a, i) => a + i.totalPrice, 0) : 0;
-  const draftMismatch = draft ? Math.abs(draftSum - draft.parsed.total) : 0;
 
   return (
     <Shell title="Kvitton" subtitle={ready ? `${receipts.length} inlästa` : 'Läser…'}>
@@ -124,7 +104,6 @@ export default function KvittonPage() {
         ref={fileInput}
         type="file"
         accept="image/*"
-        capture="environment"
         className="hidden"
         onChange={(e) => {
           const file = e.target.files?.[0];
@@ -149,9 +128,27 @@ export default function KvittonPage() {
         {error && (
           <GlassCard className="flex items-start gap-3">
             <IconWarning className="w-5 h-5 shrink-0 text-[#ff6b4a]" />
-            <p className="text-[14px] leading-relaxed text-white/80">{error}</p>
+            <div>
+              <p className="text-[14px] leading-relaxed text-white/80">{error}</p>
+              {otolkad && (
+                <button
+                  onClick={() => void forHand(otolkad)}
+                  className="mt-2 text-[14px] font-medium text-[var(--accent)]"
+                >
+                  Skriv in det för hand, med bilden
+                </button>
+              )}
+            </div>
           </GlassCard>
         )}
+
+        <button
+          onClick={() => void forHand()}
+          disabled={busy}
+          className="w-full py-1 text-center text-[14px] font-medium text-[var(--accent)]"
+        >
+          Lägg in för hand
+        </button>
 
         <Tabs
           value={view}
@@ -188,88 +185,29 @@ export default function KvittonPage() {
       ) : view === 'varor' ? (
         <Products products={products} />
       ) : (
-        <ReceiptList receipts={receipts} onRemove={removeReceipt} />
+        <ReceiptList
+          receipts={receipts}
+          onRemove={removeReceipt}
+          onEdit={(r) => setForm({ rubrik: 'Ändra kvitto', avbryt: 'Avbryt', start: franKvitto(r) })}
+        />
       )}
 
       {/* Inget onBackdropClick: ett feltryck bredvid arket kastade en tolkning
           som redan kostat pengar. Kasta är ett eget, uttalat val. */}
-      <Sheet
-        opened={draft !== null}
-        className="max-h-[88vh] overflow-auto pb-safe"
-      >
-        {draft && (
-          <div className="p-4">
-            <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-white/25" />
-            <h2 className="text-[20px] font-semibold text-white">{draft.parsed.store}</h2>
-            <p className="mt-0.5 text-[13px] text-[var(--ink-2)]">
-              {draft.parsed.purchasedAt || 'Datum saknas på kvittot'} ·{' '}
-              {draft.parsed.items.length} varor
-            </p>
-
-            {draftMismatch > 1 && (
-              <div className="mt-3 flex items-start gap-2 rounded-2xl border border-[#ff6b4a]/30 bg-[#ff6b4a]/10 p-3">
-                <IconWarning className="w-5 h-5 shrink-0 text-[#ff6b4a]" />
-                <p className="text-[13px] leading-relaxed text-white/80">
-                  Raderna summerar till {kr(draftSum, true)} men kvittot säger{' '}
-                  {kr(draft.parsed.total, true)}. Skillnad {kr(draftMismatch, true)} — troligen en
-                  rad som inte gick att läsa.
-                </p>
-              </div>
-            )}
-
-            {draft.parsed.warnings.length > 0 && (
-              <ul className="mt-3 space-y-1">
-                {draft.parsed.warnings.map((w, i) => (
-                  <li key={i} className="text-[13px] leading-relaxed text-[var(--ink-2)]">
-                    · {w}
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <ul className="mt-4 divide-y divide-[var(--hair)]">
-              {draft.parsed.items.map((item, i) => {
-                const m = meta(item.category);
-                const ppk =
-                  item.weightGrams && item.weightGrams > 0
-                    ? (item.totalPrice / item.weightGrams) * 1000
-                    : undefined;
-                return (
-                  <li key={i} className="flex items-start gap-3 py-2.5">
-                    <span className="text-[18px] leading-none pt-0.5">{m.icon}</span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[15px] text-white">{item.name}</p>
-                      <p className="truncate text-[12px] text-[var(--ink-3)]">
-                        {num(item.quantity)} {item.unit}
-                        {item.weightGrams ? ` · ${num(item.weightGrams)} g` : ''}
-                        {ppk ? ` · ${kr(ppk)}/kg` : ''}
-                        {item.confidence < 0.6 ? ' · osäker' : ''}
-                      </p>
-                    </div>
-                    <span className="tnum shrink-0 text-[15px] font-medium text-white/85">
-                      {kr(item.totalPrice, true)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-
-            {!draft.imageKey && (
-              <p className="mt-3 text-[13px] leading-relaxed text-[var(--ink-2)]">
-                Bilden gick inte att spara. Varorna går att spara ändå.
-              </p>
-            )}
-            {misslyckades && <SparFel />}
-
-            <div className="sticky bottom-0 -mx-4 mt-4 flex gap-2 border-t-[0.5px] border-white/10 bg-black/70 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <Button rounded outline onClick={discardDraft} className="flex-1">
-                Kasta
-              </Button>
-              <Button rounded onClick={() => void commitDraft()} disabled={busy} className="flex-[2]">
-                Spara {kr(draft.parsed.total)}
-              </Button>
-            </div>
-          </div>
+      <Sheet opened={form !== null} className="max-h-[92vh] overflow-auto pb-safe">
+        {form && (
+          <ReceiptForm
+            key={form.start.id}
+            {...form}
+            // En uppladdad bild blir kvar i storage när man kastar. Medvetet:
+            // hellre en föräldralös bild än ett kvitto som tappat sin.
+            onClose={() => setForm(null)}
+            onSave={async (r) => {
+              if (!(await saveReceipt(r))) return false;
+              setForm(null);
+              return true;
+            }}
+          />
         )}
       </Sheet>
     </Shell>
@@ -377,7 +315,7 @@ function Overview({
             <IconWarning className="w-5 h-5 shrink-0 text-[#ff6b4a]" />
             <p className="text-[14px] leading-relaxed text-white/70">
               {lowConfidence} varurader lästes med låg säkerhet. Siffrorna ovan är i den delen
-              ungefärliga — kolla dem under fliken Varor.
+              ungefärliga. Öppna kvittona märkta med osäkra rader under fliken Kvitton och rätta dem.
             </p>
           </GlassCard>
         </>
@@ -446,9 +384,11 @@ function Products({ products }: { products: ReturnType<typeof rollupProducts> })
 function ReceiptList({
   receipts,
   onRemove,
+  onEdit,
 }: {
   receipts: Receipt[];
   onRemove: (r: Receipt) => Promise<boolean>;
+  onEdit: (r: Receipt) => void;
 }) {
   return (
     <Block className="!mt-0 space-y-0">
@@ -457,16 +397,22 @@ function ReceiptList({
         {receipts.map((receipt) => {
           const lineSum = receipt.items.reduce((a, i) => a + i.totalPrice, 0);
           const mismatch = Math.abs(lineSum - receipt.total) > 1;
+          const osakra = receipt.items.filter((i) => (i.confidence ?? 1) < OSAKER).length;
           return (
             <GlassCard key={receipt.id} className="space-y-2">
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+                <button
+                  onClick={() => onEdit(receipt)}
+                  aria-label={`Öppna kvitto från ${receipt.store}`}
+                  className="min-w-0 flex-1 text-left"
+                >
                   <p className="truncate text-[16px] font-semibold text-white">{receipt.store}</p>
                   <p className="text-[12px] text-[var(--ink-3)]">
                     {receipt.purchasedAt} · {receipt.items.length} varor
                     {receipt.source === 'manuell' ? ' · manuell' : ''}
+                    {receipt.imageKey ? ' · bild' : ''}
                   </p>
-                </div>
+                </button>
                 <div className="flex items-center gap-2">
                   <span className="tnum text-[16px] font-semibold text-white">
                     {kr(receipt.total)}
@@ -482,7 +428,14 @@ function ReceiptList({
 
               {mismatch && (
                 <p className="text-[12px] text-[#ff6b4a]">
-                  Rader: {kr(lineSum, true)} — avviker från totalen.
+                  {receipt.items.length === 0
+                    ? 'Inga varor inlagda, så kvittot saknas i kategorierna.'
+                    : `Rader: ${kr(lineSum, true)} — avviker från totalen.`}
+                </p>
+              )}
+              {osakra > 0 && (
+                <p className="text-[12px] text-[#ff6b4a]">
+                  {osakra} {osakra === 1 ? 'osäker rad' : 'osäkra rader'}. Tryck på kvittot för att rätta.
                 </p>
               )}
 

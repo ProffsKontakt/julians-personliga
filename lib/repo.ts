@@ -243,55 +243,67 @@ function check(error: { message: string } | null, vad: string): void {
   if (error) throw new Error(`${vad}: ${error.message}`);
 }
 
-export async function insertReceipt(
+/**
+ * Sparar ett kvitto med alla rader, nytt eller ändrat.
+ *
+ * Det är flera anrop och alltså inte atomärt. Id:n sätts av klienten, så ett
+ * nytt försök efter ett avbrott skriver över samma rader i stället för att
+ * dubblera dem. Borttagna rader raderas sist: går något fel dessförinnan har
+ * ingenting försvunnit.
+ */
+export async function saveReceipt(
   db: Db,
   userId: string,
-  receipt: Omit<Receipt, 'id' | 'createdAt'>,
+  receipt: Receipt,
+  ny: boolean,
 ): Promise<void> {
-  const { data, error } = await db
-    .from('receipts')
-    .insert({
-      user_id: userId,
-      store: receipt.store,
-      purchased_at: receipt.purchasedAt,
-      total: receipt.total,
-      currency: receipt.currency,
-      source: receipt.source,
-      image_path: receipt.imageKey ?? null,
-      note: receipt.note ?? null,
-    })
-    .select('id')
-    .single();
-
+  const { error } = await db.from('receipts').upsert({
+    id: receipt.id,
+    user_id: userId,
+    store: receipt.store,
+    purchased_at: receipt.purchasedAt,
+    total: receipt.total,
+    currency: receipt.currency,
+    source: receipt.source,
+    image_path: receipt.imageKey ?? null,
+    note: receipt.note ?? null,
+  });
   check(error, 'Kunde inte spara kvittot');
-  if (!data) throw new Error('Kvittot sparades men gav ingen id tillbaka');
 
-  if (receipt.items.length === 0) return;
+  if (receipt.items.length > 0) {
+    const { error: itemError } = await db.from('receipt_items').upsert(
+      receipt.items.map((i) => ({
+        id: i.id,
+        receipt_id: receipt.id,
+        user_id: userId,
+        raw: i.raw,
+        name: i.name,
+        brand: i.brand ?? null,
+        category: i.category,
+        quantity: i.quantity,
+        unit: i.unit,
+        weight_grams: i.weightGrams ?? null,
+        volume_ml: i.volumeMl ?? null,
+        total_price: i.totalPrice,
+        discount: i.discount ?? null,
+        confidence: i.confidence ?? null,
+      })),
+    );
 
-  const { error: itemError } = await db.from('receipt_items').insert(
-    receipt.items.map((i) => ({
-      receipt_id: data.id,
-      user_id: userId,
-      raw: i.raw,
-      name: i.name,
-      brand: i.brand ?? null,
-      category: i.category,
-      quantity: i.quantity,
-      unit: i.unit,
-      weight_grams: i.weightGrams ?? null,
-      volume_ml: i.volumeMl ?? null,
-      total_price: i.totalPrice,
-      discount: i.discount ?? null,
-      confidence: i.confidence ?? null,
-    })),
-  );
-
-  // Raderna är poängen med kvittot. Går de inte in är ett kvitto utan rader
-  // värre än inget — ta bort huvudet så användaren kan försöka igen.
-  if (itemError) {
-    await db.from('receipts').delete().eq('id', data.id);
-    throw new Error(`Kunde inte spara varuraderna: ${itemError.message}`);
+    // Raderna är poängen med kvittot. Ett nytt kvitto utan sina rader är värre
+    // än inget; ett befintligt får däremot aldrig raderas för att en ändring föll.
+    if (itemError) {
+      if (ny) await db.from('receipts').delete().eq('id', receipt.id);
+      throw new Error(`Kunde inte spara varuraderna: ${itemError.message}`);
+    }
   }
+
+  if (ny) return;
+  const kvar = db.from('receipt_items').delete().eq('receipt_id', receipt.id);
+  const { error: raderaError } = await (receipt.items.length > 0
+    ? kvar.not('id', 'in', `(${receipt.items.map((i) => i.id).join(',')})`)
+    : kvar);
+  check(raderaError, 'Kunde inte ta bort de strukna varorna');
 }
 
 export async function deleteReceipt(db: Db, id: string): Promise<void> {
