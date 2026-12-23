@@ -238,7 +238,9 @@ export function Tabs<T extends string>({
     <div
       ref={rad}
       role="tablist"
-      className="relative flex gap-1 rounded-full border border-[var(--hair)] bg-white/[0.045] p-1"
+      className={`relative flex rounded-full border border-[var(--hair)] bg-white/[0.045] p-1 ${
+        options.length > 4 ? 'sm:gap-1' : 'gap-1'
+      }`}
     >
       {lage && (
         <span

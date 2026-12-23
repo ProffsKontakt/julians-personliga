@@ -64,10 +64,13 @@ test('utländsk aktie: valuta och kurs fylls i, och värdet räknas om med Riksb
 test('insättning: lägg in, ändra och ta bort', async ({ page }) => {
   await loggaIn(page);
   await laggInAktie(page);
-  // Fem flikar ska rymmas på den smalaste telefonen.
+  // Fem flikar ska rymmas på den smalaste telefonen, även med ett brett reservtypsnitt.
   const bredd = page.viewportSize();
   await page.setViewportSize({ width: 360, height: 740 });
-  expect(await page.getByRole('tablist').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  expect(await page.getByRole('tablist').evaluate((e) => {
+    e.style.fontFamily = 'DejaVu Sans';
+    return e.scrollWidth <= e.clientWidth;
+  })).toBe(true);
   await page.setViewportSize(bredd);
   await page.getByRole('tab', { name: 'Konton' }).click();
   await page.getByRole('button', { name: 'Lägg till', exact: true }).click();
