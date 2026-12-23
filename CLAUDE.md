@@ -221,8 +221,10 @@ Resultat             = Σ TB (vunna) − Σ fasta kostnader för månaden
    användaren, och radnivåsäkerheten avgör vad som får läsas och skrivas. En
    secret-nyckel går förbi hela RLS och har ingen plats här.
 2. **Varje ny tabell ska ha `user_id`, RLS påslagen med `force`, och en policy
-   mot `auth.uid()`** — i samma migration som tabellen skapas. Verifiera efteråt
-   med ett anonymt anrop: läsning ska ge tom lista, skrivning ska ge `42501`.
+   mot `auth.uid()`** — i samma migration som tabellen skapas. Den ska också ha
+   den restriktiva policyn `<tabell>_tvafaktor` mot `private.tvafaktor_ok()`, se
+   `…_skarpt_skydd.sql`. `npm run test:db` fäller en tabell som saknar något av
+   det. Anonyma har inga rättigheter alls: läsning och skrivning ska ge `42501`.
 3. **Nya rutter under `/api/` som kostar pengar anropar `requireUser()` först.**
    Middleware skyddar redan `/api/` med 401, men ett enda lager mellan ett
    anonymt anrop och en faktura är för tunt.
@@ -231,6 +233,13 @@ Resultat             = Σ TB (vunna) − Σ fasta kostnader för månaden
 5. **Omdirigeringsmål valideras** med `internSokvag()` i `lib/omdirigering.ts`,
    aldrig med en egen koll av de första tecknen. Bara interna sökvägar släpps igenom; en öppen omdirigering där skickar användaren vidare med sessionen
    nyss satt.
+6. **CSP:n i `lib/csp.ts` luckras inte upp.** Inga `'unsafe-inline'`-skript och
+   inga nya domäner utan att servern verkligen inte kan göra anropet i stället.
+   Den kräver att sidorna renderas per förfrågan (`connection()` i layouten).
+7. **Tvåfaktor kontrolleras på tre ställen**: proxyn, `requireUser()` och
+   databasen. Databasen är den som räknas; de andra två ger rätt sida och rätt fel.
+8. **`signOut()` anropas alltid med `scope`.** Utan den loggas alla enheter ut.
+9. **Belopp skickas aldrig till modellen.** Omvärldsbilden får andelar, inte kronor.
 
 ## Externa datakällor
 

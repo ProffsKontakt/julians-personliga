@@ -9,13 +9,23 @@ begin
     assert t.r and t.f, format('%s saknar RLS med force', t.relname);
     assert exists (select from pg_attribute where attrelid = t.oid and attname = 'user_id' and attnotnull),
       format('%s saknar user_id', t.relname);
-    assert exists (select from pg_policies where schemaname = 'public' and tablename = t.relname),
+    assert exists (select from pg_policies where schemaname = 'public' and tablename = t.relname
+                   and permissive = 'PERMISSIVE'),
       format('%s saknar policy', t.relname);
     assert not exists (
-      select from pg_policies where schemaname = 'public' and tablename = t.relname
+      select from pg_policies where schemaname = 'public' and tablename = t.relname and permissive = 'PERMISSIVE'
         and (qual not like '%auth.uid()%' or with_check not like '%auth.uid()%'
              or with_check is null or roles <> '{authenticated}')),
       format('%s har en policy som inte låser till ägaren', t.relname);
+    assert exists (
+      select from pg_policies where schemaname = 'public' and tablename = t.relname
+        and permissive = 'RESTRICTIVE' and cmd = 'ALL' and roles = '{authenticated}'
+        and qual like '%tvafaktor_ok()%' and with_check like '%tvafaktor_ok()%'),
+      format('%s saknar tvåfaktorpolicy', t.relname);
+    assert not has_table_privilege('anon', t.oid, 'select, insert, update, delete, truncate'),
+      format('anonyma har rättigheter i %s', t.relname);
+    assert not has_table_privilege('authenticated', t.oid, 'truncate'),
+      format('inloggade kan tömma %s förbi RLS', t.relname);
   end loop;
   assert (select count(*) from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r') >= 11,
     'tabeller saknas';
@@ -85,10 +95,40 @@ do $$ begin
   exception when insufficient_privilege then null; end;
 end $$;
 
+-- A slår på tvåfaktor: utan angiven kod syns och skrivs ingenting.
+reset role;
+insert into auth.mfa_factors values ('00000000-0000-0000-0000-00000000000a', 'unverified');
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-00000000000a';
+set test.aal = 'aal1';
+do $$ begin
+  assert (select count(*) from companies) = 1, 'en obekräftad faktor låste ute ägaren';
+end $$;
+reset role;
+update auth.mfa_factors set status = 'verified';
+set role authenticated;
+do $$ begin
+  assert (select count(*) from companies) = 0, 'bolag syns utan tvåfaktorskod';
+  assert (select count(*) from storage.objects) = 0, 'bilder syns utan tvåfaktorskod';
+  begin
+    insert into companies (user_id, namn) values (auth.uid(), 'X');
+    raise exception 'gick att skriva utan tvåfaktorskod' using errcode = 'P0001';
+  exception when insufficient_privilege then null; end;
+end $$;
+set test.aal = 'aal2';
+do $$ begin
+  assert (select count(*) from companies) = 1, 'rätt kod släppte inte in ägaren';
+end $$;
+
 reset test.uid;
+reset test.aal;
 set role anon;
 do $$ begin
-  assert (select count(*) from companies) = 0, 'anonym ser bolag';
+  assert vaken(), 'pingen fungerar inte';
+  begin
+    perform from companies;
+    raise exception 'anonym kunde läsa' using errcode = 'P0001';
+  exception when insufficient_privilege then null; end;
   begin
     insert into companies (user_id, namn) values ('00000000-0000-0000-0000-00000000000a', 'X');
     raise exception 'anonym kunde skriva' using errcode = 'P0001';

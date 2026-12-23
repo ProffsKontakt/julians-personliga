@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { IconCheck, IconSparkle, IconWarning } from '@/components/icons';
 import { Monogram } from '@/components/Shell';
+import { KodFalt } from '@/components/Tvafaktor';
 import { GlassCard } from '@/components/ui';
 import { internSokvag } from '@/lib/omdirigering';
 import { supabaseBrowser } from '@/lib/supabase/client';
@@ -33,6 +34,9 @@ function LoginInner() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [state, setState] = useState<'idle' | 'sending' | 'reset-sent'>('idle');
+  // Proxyn skickar hit den som har lösenordet men inte har angett koden.
+  const [kodsteg, setKodsteg] = useState(params.get('steg') === 'kod');
+  const [kod, setKod] = useState('');
   const [error, setError] = useState<string | null>(
     params.get('fel') === 'utgangen'
       ? 'Återställningslänken har gått ut eller redan använts.'
@@ -63,6 +67,13 @@ function LoginInner() {
         return;
       }
 
+      const { data: niva } = await supabaseBrowser().auth.mfa.getAuthenticatorAssuranceLevel();
+      if (niva?.nextLevel === 'aal2' && niva.currentLevel !== 'aal2') {
+        setKodsteg(true);
+        setState('idle');
+        return;
+      }
+
       // Hård navigering, inte router.push: middleware måste läsa den nysatta
       // sessionskakan, och det sker först vid en riktig förfrågan.
       window.location.href = internSokvag(next);
@@ -70,6 +81,38 @@ function LoginInner() {
       setError(err instanceof Error ? err.message : 'Något gick fel.');
       setState('idle');
     }
+  }
+
+  async function provaKod(e: React.FormEvent) {
+    e.preventDefault();
+    setState('sending');
+    setError(null);
+    try {
+      const mfa = supabaseBrowser().auth.mfa;
+      const { data, error: lasFel } = await mfa.listFactors();
+      if (lasFel) throw lasFel;
+      // Koden kan komma från huvudappen eller från reserven.
+      for (const faktor of data.totp) {
+        const { error: kodFel } = await mfa.challengeAndVerify({ factorId: faktor.id, code: kod });
+        if (!kodFel) {
+          window.location.href = internSokvag(next);
+          return;
+        }
+        if (kodFel.status === 429) throw new Error('För många försök. Vänta en stund.');
+      }
+      setError('Fel kod. Vänta in nästa och försök igen.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Något gick fel.');
+    }
+    setKod('');
+    setState('idle');
+  }
+
+  async function borjaOm() {
+    await supabaseBrowser().auth.signOut({ scope: 'local' });
+    setKodsteg(false);
+    setKod('');
+    setError(null);
   }
 
   async function resetPassword() {
@@ -146,6 +189,23 @@ function LoginInner() {
               </GlassCard>
             ) : (
               <GlassCard accent>
+                {kodsteg ? (
+                <form onSubmit={provaKod} className="flex flex-col gap-3">
+                  <p className="text-center text-[14px] text-[var(--ink-2)]">
+                    Koden från din autentiseringsapp
+                  </p>
+                  <KodFalt value={kod} onChange={setKod} />
+                  <Button
+                    large
+                    rounded
+                    type="submit"
+                    disabled={kod.length !== 6 || state === 'sending'}
+                    className="btn-tron"
+                  >
+                    {state === 'sending' ? 'Kontrollerar…' : 'Fortsätt'}
+                  </Button>
+                </form>
+                ) : (
                 <form onSubmit={login} className="flex flex-col gap-3">
                   <input
                     type="email"
@@ -175,6 +235,7 @@ function LoginInner() {
                     </span>
                   </Button>
                 </form>
+                )}
 
                 {error && (
                   <div className="hair-t mt-3 flex items-start gap-2 pt-3">
@@ -185,11 +246,11 @@ function LoginInner() {
 
                 <button
                   type="button"
-                  onClick={() => void resetPassword()}
+                  onClick={() => void (kodsteg ? borjaOm() : resetPassword())}
                   disabled={state === 'sending'}
                   className="mt-3 w-full text-center text-[13px] font-medium text-white/40 active:text-[var(--accent)]"
                 >
-                  Glömt lösenordet?
+                  {kodsteg ? 'Byt konto' : 'Glömt lösenordet?'}
                 </button>
               </GlassCard>
             )}

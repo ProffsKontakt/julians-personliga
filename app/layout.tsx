@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { connection } from 'next/server';
 import { StoreProvider } from '@/lib/store';
 import './globals.css';
 
@@ -33,7 +34,10 @@ export const viewport: Viewport = {
   viewportFit: 'cover',
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // Sidorna måste renderas per förfrågan: skriptens engångskod i CSP:n (lib/csp.ts)
+  // kan inte bakas in i en förbyggd sida.
+  await connection();
   return (
     // Konsta omdefinierar dark-varianten till `&:where(.dark, .dark *)`.
     // Utan klassen här hamnar hela appen i ljust läge oavsett systemtema.

@@ -288,7 +288,6 @@ function Briefing({ holdings, totalValue }: { holdings: Holding[]; totalValue: n
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          totalValue,
           holdings: vals.map((v) => ({
             name: v.holding.name,
             ticker: v.holding.ticker,

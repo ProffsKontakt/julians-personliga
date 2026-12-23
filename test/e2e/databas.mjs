@@ -14,7 +14,22 @@ const idFor = (email) => {
   const h = createHash('sha256').update(email).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
+/** Den enda tvåfaktorskod som godtas. */
+const KOD = '123456';
+const faktorer = new Map();
+const session = (sub, email, aal) => {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  return {
+    access_token: `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub, email, exp, aal })}.c2ln`,
+    refresh_token: 'r',
+    token_type: 'bearer',
+    expires_in: 3600,
+    expires_at: exp,
+    user: anvandare(sub, email),
+  };
+};
 const anvandare = (sub, email) => ({
+  factors: faktorer.get(sub) ?? [],
   id: sub,
   aud: 'authenticated',
   role: 'authenticated',
@@ -58,17 +73,7 @@ http
       const kropp = text ? JSON.parse(text) : null;
       if (url.pathname.endsWith('/token')) {
         const { email } = kropp;
-        const sub = idFor(email);
-        const exp = Math.floor(Date.now() / 1000) + 3600;
-        const jwt = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub, email, exp })}.c2ln`;
-        return svara({
-          access_token: jwt,
-          refresh_token: 'r',
-          token_type: 'bearer',
-          expires_in: 3600,
-          expires_at: exp,
-          user: anvandare(sub, email),
-        });
+        return svara(session(idFor(email), email, 'aal1'));
       }
 
       let krav;
@@ -78,6 +83,32 @@ http
         return svara({ message: 'ingen session' }, 401);
       }
       if (url.pathname.endsWith('/user')) return svara(anvandare(krav.sub, krav.email));
+      if (url.pathname.endsWith('/logout')) return svara({}, 204);
+      if (url.pathname.includes('/factors')) {
+        const mina = faktorer.get(krav.sub) ?? [];
+        const [, faktorId, steg] = url.pathname.match(/\/factors(?:\/([^/]+))?(?:\/(\w+))?$/);
+        if (steg === 'challenge') return svara({ id: randomUUID(), type: 'totp', expires_at: 9e9 });
+        if (steg === 'verify') {
+          if (kropp.code !== KOD) return svara({ code: 422, error_code: 'mfa_verification_failed', msg: 'fel' }, 422);
+          mina.find((f) => f.id === faktorId).status = 'verified';
+          return svara(session(krav.sub, krav.email, 'aal2'));
+        }
+        if (req.method === 'DELETE') {
+          faktorer.set(krav.sub, mina.filter((f) => f.id !== faktorId));
+          return svara({ id: faktorId });
+        }
+        const ny = { id: randomUUID(), factor_type: 'totp', status: 'unverified', friendly_name: kropp.friendly_name };
+        faktorer.set(krav.sub, [...mina, ny]);
+        return svara({
+          ...ny,
+          type: 'totp',
+          totp: { qr_code: '<svg xmlns="http://www.w3.org/2000/svg"/>', secret: 'HEMLIGT', uri: 'otpauth://totp/x' },
+        });
+      }
+      // Som databasens restriktiva policy: faktor men ingen kod ger ingenting.
+      if (krav.aal !== 'aal2' && (faktorer.get(krav.sub) ?? []).some((f) => f.status === 'verified')) {
+        return req.method === 'GET' ? svara([]) : svara({ message: 'RLS' }, 403);
+      }
 
       const db = databas(krav.sub);
       const tabell = url.pathname.split('/').pop();

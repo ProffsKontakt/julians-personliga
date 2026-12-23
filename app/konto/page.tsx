@@ -4,6 +4,7 @@ import { Block, Button } from 'konsta/react';
 import { useState } from 'react';
 import { IconCheck, IconWarning } from '@/components/icons';
 import Shell from '@/components/Shell';
+import Tvafaktor from '@/components/Tvafaktor';
 import { GlassCard, SectionTitle } from '@/components/ui';
 import { useStore } from '@/lib/store';
 import { supabaseBrowser } from '@/lib/supabase/client';
@@ -25,13 +26,16 @@ export default function KontoPage() {
     setState('sparar');
     setError(null);
 
-    const { error: updateError } = await supabaseBrowser().auth.updateUser({ password });
+    const auth = supabaseBrowser().auth;
+    const { error: updateError } = await auth.updateUser({ password });
 
     if (updateError) {
       setError(updateError.message);
       setState('idle');
       return;
     }
+    // Byts lösenordet för att någon kommit över det ska den personen ut direkt.
+    await auth.signOut({ scope: 'others' });
     setPassword('');
     setRepeat('');
     setState('klart');
@@ -41,6 +45,9 @@ export default function KontoPage() {
   return (
     <Shell title="Konto" subtitle={user?.email ?? undefined}>
       <Block className="!mt-0 space-y-0">
+        <SectionTitle>Tvåfaktor</SectionTitle>
+        <Tvafaktor />
+
         <SectionTitle>Lösenord</SectionTitle>
         <GlassCard>
           <form onSubmit={save} className="flex flex-col gap-3">
@@ -78,7 +85,7 @@ export default function KontoPage() {
           {state === 'klart' && (
             <div className="hair-t mt-3 flex items-center gap-2 pt-3">
               <IconCheck className="w-5 h-5 text-[var(--accent)]" />
-              <p className="text-[13px] text-white/70">Lösenordet är bytt.</p>
+              <p className="text-[13px] text-white/70">Lösenordet är bytt och andra enheter är utloggade.</p>
             </div>
           )}
           {error && (
@@ -95,9 +102,14 @@ export default function KontoPage() {
             Sessionen ligger kvar på den här enheten tills du loggar ut. Loggar du ut på telefonen
             påverkas inte datorn.
           </p>
-          <Button rounded outline onClick={() => void signOut()}>
-            Logga ut
-          </Button>
+          <div className="flex flex-col gap-2">
+            <Button rounded outline onClick={() => void signOut()}>
+              Logga ut här
+            </Button>
+            <Button rounded outline onClick={() => void signOut(true)}>
+              Logga ut överallt
+            </Button>
+          </div>
         </GlassCard>
       </Block>
     </Shell>

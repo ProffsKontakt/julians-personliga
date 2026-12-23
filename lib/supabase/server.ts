@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { behoverKod } from '../tvafaktor';
 import type { Database } from './types';
 
 /**
@@ -57,6 +58,17 @@ export async function requireUser(): Promise<
       ok: false,
       response: Response.json(
         { error: 'ej_inloggad', message: 'Du måste vara inloggad för att använda den här rutten.' },
+        { status: 401 },
+      ),
+    };
+  }
+
+  const { data } = await supabase.auth.getSession();
+  if (behoverKod(user.factors, data.session?.access_token)) {
+    return {
+      ok: false,
+      response: Response.json(
+        { error: 'kod_kravs', message: 'Ange din tvåfaktorskod först. Ladda om sidan.' },
         { status: 401 },
       ),
     };
