@@ -76,7 +76,7 @@ test('mobil: bolag och fast kostnad går att spara', async ({ page }) => {
   await page.getByRole('tab', { name: 'Kostnader' }).click();
   await page.getByRole('button', { name: 'Lägg till', exact: true }).click();
   const kostnad = ark(page, 'Fast kostnad');
-  await kostnad.getByLabel('Belopp').fill('12 500');
+  await kostnad.getByLabel('Belopp per månad').fill('12 500');
   await spara(kostnad).click();
   await expect(page.getByText(/12\s500\skr/).first()).toBeVisible();
 });

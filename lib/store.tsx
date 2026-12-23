@@ -65,7 +65,8 @@ interface StoreValue {
   removeWorkout: (id: string) => Promise<boolean>;
   saveDeal: (deal: Deal) => Promise<boolean>;
   removeDeal: (id: string) => Promise<boolean>;
-  saveFixedCost: (cost: FixedCost) => Promise<boolean>;
+  /** Alla rader sparas, eller ingen. Id måste vara ett uuid. */
+  saveFixedCosts: (costs: FixedCost[]) => Promise<boolean>;
   removeFixedCost: (id: string) => Promise<boolean>;
   uploadImage: (blob: Blob) => Promise<string | undefined>;
   imageUrl: (path: string) => Promise<string | null>;
@@ -266,13 +267,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return (await write((db) => repo.deleteDeal(db, id))).ok;
       },
 
-      saveFixedCost: async (cost) => {
-        const companyId = cost.companyId || activeCompanyId;
-        if (!companyId) {
+      saveFixedCosts: async (costs) => {
+        const rader = costs.map((c) => ({ ...c, companyId: c.companyId || activeCompanyId || '' }));
+        if (rader.some((c) => !c.companyId)) {
           setError('Inget bolag valt.');
           return false;
         }
-        return (await write((db, uid) => repo.upsertFixedCost(db, uid, { ...cost, companyId }))).ok;
+        return (await write((db, uid) => repo.upsertFixedCosts(db, uid, rader))).ok;
       },
 
       removeFixedCost: async (id) => {

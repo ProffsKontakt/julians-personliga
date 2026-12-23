@@ -170,6 +170,8 @@ export type FixedCostRow = {
   user_id: string;
   company_id: string;
   manad: string;
+  aterkommer: boolean;
+  slutar: string | null;
   kategori: CostCategoryCode;
   belopp: number;
   note: string | null;
