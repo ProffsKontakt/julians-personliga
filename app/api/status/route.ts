@@ -53,7 +53,7 @@ export async function GET() {
       prova(
         'Hubben',
         'Affärer och månadskostnader',
-        async () => `Svarar med ${(await hamtaHubben()).affarer.length} affärer.`,
+        async () => `Svarar med ${(await hamtaHubben(auth)).affarer.length} affärer.`,
         async (e) => (e instanceof Error ? e.message : 'Svarar inte just nu.'),
       ),
       prova(

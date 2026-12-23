@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { affarer, kostnader } = await hamtaHubben();
+    const { affarer, kostnader } = await hamtaHubben(auth);
     const db = await supabaseServer();
     const { error } = await db.rpc('synka_hubben', {
       p_bolag: bolag,

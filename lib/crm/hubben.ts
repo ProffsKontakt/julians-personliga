@@ -101,8 +101,16 @@ export class HubbFel extends Error {
   }
 }
 
-/** Hämtar och tolkar hela svaret. Bara på servern. */
-export async function hamtaHubben(): Promise<Hubbrader> {
+/**
+ * Hämtar och tolkar hela svaret. Bara på servern.
+ *
+ * Kräver att sessionen visat en tvåfaktorskod. Ett gissat lösenord ska aldrig
+ * räcka för att nå ett annat system än det här.
+ */
+export async function hamtaHubben({ medKod }: { medKod: boolean }): Promise<Hubbrader> {
+  if (!medKod) {
+    throw new HubbFel('Slå på tvåfaktor under Konto först. Hubben går inte att nå med bara lösenordet.', 403);
+  }
   const adress = process.env.HUBB_URL;
   const nyckel = process.env.HUBB_NYCKEL;
   if (!adress || !nyckel) {

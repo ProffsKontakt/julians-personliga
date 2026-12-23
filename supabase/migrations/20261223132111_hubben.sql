@@ -1,4 +1,4 @@
--- Kopplingen till bolagets egen hubb. Hubben äger sina rader (ursprung = 'crm'),
+-- Affärer och månadskostnader från hubben (bolagets eget system). Hubben äger raderna:
 -- appen visar dem och skriver dem bara genom synka_hubben().
 
 alter table companies add column hubb_synkad_at timestamptz;

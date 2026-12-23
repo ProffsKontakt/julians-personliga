@@ -255,6 +255,8 @@ databasfunktionen `synka_hubben()`, som den inloggade användaren. Reglerna:
 - Appen ändrar aldrig en rad från hubben. Formulär och papperskorgar är låsta.
 - Hubben vet kostnaden först när affären är vunnen. Fråga `kostnadOkand()` innan
   TB visas, annars ser en offert ut som ren vinst.
+- **Hubben nås bara av en session som visat tvåfaktorskoden**; `hamtaHubben()` kräver
+  `medKod`. Adressen är fast och inget från klienten skickas vidare dit.
 - Högst ett bolag är kopplat (`companies.hubb_synkad_at`). Siffror äldre än en
   timme hämtas om när appen öppnas eller tas fram igen (`lib/store.tsx`).
 - Innevarande månads kostnader gäller till och med hämtningsdagen.

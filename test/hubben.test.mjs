@@ -60,12 +60,13 @@ test('nyckeln skickas bara över https, och utan variabler sägs det rent ut', a
     delete process.env.HUBB_URL;
     delete process.env.HUBB_NYCKEL;
   });
-  await assert.rejects(hamtaHubben(), /HUBB_URL och HUBB_NYCKEL saknas/);
+  await assert.rejects(hamtaHubben({ medKod: false }), /tvåfaktor/);
+  await assert.rejects(hamtaHubben({ medKod: true }), /HUBB_URL och HUBB_NYCKEL saknas/);
   process.env.HUBB_NYCKEL = 'x';
   process.env.HUBB_URL = 'http://exempel.se/api';
-  await assert.rejects(hamtaHubben(), /https/);
+  await assert.rejects(hamtaHubben({ medKod: true }), /https/);
   assert.equal(anrop.mock.callCount(), 0);
   process.env.HUBB_URL = 'https://exempel.se/api';
-  await assert.rejects(hamtaHubben(), /godtog inte nyckeln/);
+  await assert.rejects(hamtaHubben({ medKod: true }), /godtog inte nyckeln/);
   assert.equal(anrop.mock.calls[0].arguments[1].redirect, 'error');
 });

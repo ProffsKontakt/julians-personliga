@@ -1,14 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
-async function loggaIn(page, till = '/foretag') {
+async function loggaIn(page, { kod = true } = {}) {
   await page.goto('/login');
   const email = `${randomUUID()}@example.com`;
   await page.fill('input[type=email]', email);
   await page.fill('input[type=password]', 'hemligt');
   await page.getByRole('button', { name: 'Logga in' }).click();
   await page.waitForURL('/');
-  await page.goto(till);
+  if (kod) {
+    await page.goto('/konto');
+    await page.getByRole('button', { name: 'Slå på tvåfaktor' }).click();
+    await page.getByLabel('Tvåfaktorskod').fill('123456');
+    await page.getByRole('button', { name: 'Slå på', exact: true }).click();
+    await expect(page.getByText('Tvåfaktor är på')).toBeVisible();
+  }
+  await page.goto('/foretag');
   return email;
 }
 
@@ -87,4 +94,12 @@ test('ett fel syns vid kopplingen, och rutten kräver inloggning', async ({ page
   await page.getByRole('button', { name: 'Koppla', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Hubben godtog inte nyckeln.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Koppla', exact: true })).toBeEnabled();
+});
+
+test('bara lösenordet räcker inte för att nå hubben', async ({ page }) => {
+  await loggaIn(page, { kod: false });
+  await page.getByRole('button', { name: 'Koppla', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Slå på tvåfaktor under Konto först.' })).toBeVisible();
+  const svar = await page.request.post('/api/crm/synk', { data: { bolag: randomUUID() } });
+  expect(svar.status()).toBe(403);
 });
