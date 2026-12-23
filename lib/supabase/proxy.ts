@@ -4,6 +4,9 @@ import { csp } from '../csp';
 import { behoverKod } from '../tvafaktor';
 import type { Database } from './types';
 
+/** Sätts på vägen in till sidan när användaren är inloggad, med tvåfaktor om det krävs. */
+export const ANVANDARHUVUD = 'x-jarvis-anvandare';
+
 /** Sidor som får besökas utan session. Allt annat kräver inloggning. */
 const OPEN_PATHS = ['/login', '/auth'];
 
@@ -15,8 +18,11 @@ export async function updateSession(request: NextRequest) {
     process.env.NODE_ENV === 'development',
   );
   /** Next läser engångskoden ur förfrågans CSP och sätter den på sina skript. */
-  const vidare = () => {
+  const vidare = (anvandare?: string) => {
     const headers = new Headers(request.headers);
+    // Aldrig från klienten: huvudet betyder att proxyn prövat sessionen.
+    headers.delete(ANVANDARHUVUD);
+    if (anvandare) headers.set(ANVANDARHUVUD, anvandare);
     headers.set('Content-Security-Policy', policy);
     const svar = NextResponse.next({ request: { headers } });
     svar.headers.set('Content-Security-Policy', policy);
@@ -95,5 +101,11 @@ export async function updateSession(request: NextRequest) {
     return omdirigera(home);
   }
 
+  // Bara när en hel sida öppnas. Förhämtningen av flikarna ska inte läsa om allt.
+  if (user && !kodSaknas && !isOpen && request.headers.get('sec-fetch-dest') === 'document') {
+    const svar = vidare(user.id);
+    for (const kaka of response.cookies.getAll()) svar.cookies.set(kaka);
+    return svar;
+  }
   return response;
 }

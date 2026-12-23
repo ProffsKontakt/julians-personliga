@@ -108,6 +108,7 @@ export default function Flikrad() {
             <Link
               key={href}
               href={href}
+              prefetch
               draggable={false}
               aria-current={i === aktiv ? 'page' : undefined}
               className="flik"

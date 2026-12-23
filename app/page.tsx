@@ -457,14 +457,17 @@ function Pil({ href }: { href: string }) {
 
 function KontoLank() {
   return (
-    <Link href="/konto" className="p-2 text-[15px] font-medium" style={{ color: 'var(--accent)' }}>
+    <Link href="/konto" prefetch className="p-2 text-[15px] font-medium" style={{ color: 'var(--accent)' }}>
       Konto
     </Link>
   );
 }
 
 function halsning(): string {
-  const hour = new Date().getHours();
+  // Svensk tid: servern, som ritar första bilden, går på UTC.
+  const hour = Number(
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Stockholm', hour: '2-digit', hourCycle: 'h23' }).format(),
+  );
   if (hour < 5) return 'Sent uppe.';
   if (hour < 10) return 'God morgon.';
   if (hour < 14) return 'God förmiddag.';

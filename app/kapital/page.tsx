@@ -216,7 +216,7 @@ function Portfolio({
                     `${talTillText(v.holding.quantity)} × ${talTillText(v.holding.avgCost)} ${v.holding.currency}`,
                     v.holding.account,
                     v.hasPrice
-                      ? v.holding.lastPriceAt && `kurs ${new Date(v.holding.lastPriceAt).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' })}`
+                      ? v.holding.lastPriceAt && `kurs ${new Date(v.holding.lastPriceAt).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', timeZone: 'Europe/Stockholm' })}`
                       : 'ingen kurs',
                   ]
                     .filter(Boolean)

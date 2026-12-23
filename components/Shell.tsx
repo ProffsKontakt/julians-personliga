@@ -182,6 +182,7 @@ function Rail({ pathname }: { pathname: string }) {
             <Link
               key={href}
               href={href}
+              prefetch
               data-tron={tron}
               aria-current={active ? 'page' : undefined}
               className="group relative flex w-full flex-col items-center gap-1.5 py-3 transition-opacity duration-200"
