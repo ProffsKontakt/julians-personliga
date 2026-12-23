@@ -10,17 +10,22 @@ export class MissingKeyError extends Error {
   }
 }
 
+/** Namnet på en workspace, eller citattecken runt id:t, är inte ett id. */
+function workspaceUrMiljon(): string | null {
+  const id = process.env.ANTHROPIC_WORKSPACE_ID?.trim() ?? '';
+  return /^wrkspc_[A-Za-z0-9]+$/.test(id) ? id : null;
+}
+
 export function client(): Anthropic {
   if (!process.env.ANTHROPIC_API_KEY) throw new MissingKeyError();
 
   /*
-   * Nycklar skapade på organisationsnivå tillhör ingen workspace. Anthropic
-   * avvisar då varje anrop med 400 och ber om huvudet anthropic-workspace-id.
-   * Är ANTHROPIC_WORKSPACE_ID satt skickar vi det, så att en organisationsnyckel
-   * fungerar utan att behöva bytas ut. En workspace-scopad nyckel behöver inget
-   * av detta — då lämnas variabeln tom och huvudet skickas aldrig.
+   * En nyckel för hela organisationen måste säga vilken workspace den gäller, i
+   * huvudet anthropic-workspace-id. En nyckel för en enda workspace behöver det
+   * inte, men skickas ett ogiltigt id avvisas även den. Därför skickas bara
+   * något som ser ut som ett id.
    */
-  const workspaceId = process.env.ANTHROPIC_WORKSPACE_ID?.trim();
+  const workspaceId = workspaceUrMiljon();
 
   return new Anthropic(
     workspaceId ? { defaultHeaders: { 'anthropic-workspace-id': workspaceId } } : undefined,
@@ -51,14 +56,29 @@ export function errorResponse(error: unknown): Response {
       { status: 401 },
     );
   }
-  // Den vanligaste snubbeltråden vid uppsättning: en nyckel som saknar workspace.
-  // Generiska "400 invalid_request_error" säger ingenting; det här gör det.
+  // Anthropics egen text, så att loggen visar vad som verkligen var fel.
+  if (error instanceof Anthropic.APIError) console.error('[jarvis] Anthropic:', error.status, error.message);
+  // Id:t pekar på en workspace som nyckeln inte når.
+  if (error instanceof Anthropic.NotFoundError && /workspace/i.test(error.message)) {
+    return Response.json(
+      {
+        error: 'fel_workspace',
+        message:
+          'ANTHROPIC_WORKSPACE_ID i Vercel hör inte ihop med nyckeln. Ta bort variabeln om nyckeln gäller en enda workspace, annars byt till rätt id. Deploya sedan om.',
+      },
+      { status: 503 },
+    );
+  }
   if (error instanceof Anthropic.APIError && /anthropic-workspace-id/.test(error.message)) {
     return Response.json(
       {
         error: 'saknar_workspace',
         message:
-          'Din ANTHROPIC_API_KEY är skapad på organisationsnivå och tillhör ingen workspace. Antingen: skapa en nyckel som är kopplad till en workspace i Anthropic Console, eller lägg till ANTHROPIC_WORKSPACE_ID i Vercels environment variables och deploya om.',
+          'Nyckeln fungerar, men den gäller hela organisationen och måste då få veta vilken workspace den ska använda. ' +
+          (process.env.ANTHROPIC_WORKSPACE_ID?.trim() && !workspaceUrMiljon()
+            ? 'ANTHROPIC_WORKSPACE_ID i Vercel är inte ett giltigt id: det ska börja med wrkspc_. '
+            : 'ANTHROPIC_WORKSPACE_ID saknas i Vercel. ') +
+          'Enklast är att skapa en ny nyckel med Scope satt till en workspace. Deploya sedan om.',
       },
       { status: 503 },
     );

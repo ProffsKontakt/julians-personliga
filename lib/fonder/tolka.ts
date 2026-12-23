@@ -160,10 +160,9 @@ export function fiRader(xml: string): FiRad[] {
   });
 }
 
-export function tolkaFi(xml: string): Fondinnehav {
+export function tolkaFi(xml: string, rader = fiRader(xml)): Fondinnehav {
   const datum = falt(xml, 'Kvartalsslut');
   const { namn } = tolkaFiHuvud(xml);
-  const rader = fiRader(xml);
   if (!datum || !namn || rader.length === 0) throw new Error('Okänt format från Finansinspektionen.');
 
   const ut: Fondinnehav = { namn, kalla: 'fi', datum, sektorer: {}, lander: {}, bolag: [], fonder: [] };
