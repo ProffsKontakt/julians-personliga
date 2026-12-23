@@ -57,7 +57,8 @@ interface StoreValue {
   saveCompany: (company: Company) => Promise<boolean>;
   removeCompany: (id: string) => Promise<boolean>;
 
-  addReceipt: (receipt: Omit<Receipt, 'id' | 'createdAt'>) => Promise<boolean>;
+  /** Nytt eller ändrat kvitto, med alla rader. Id måste vara uuid. */
+  saveReceipt: (receipt: Receipt) => Promise<boolean>;
   removeReceipt: (receipt: Receipt) => Promise<boolean>;
   saveHolding: (holding: Holding) => Promise<boolean>;
   /** Skriver bara kurs och kursdag. */
@@ -207,8 +208,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         window.location.href = '/login';
       },
 
-      addReceipt: async (receipt) => {
-        return (await write((db, uid) => repo.insertReceipt(db, uid, receipt))).ok;
+      saveReceipt: async (receipt) => {
+        const ny = !state.receipts.some((r) => r.id === receipt.id);
+        return (await write((db, uid) => repo.saveReceipt(db, uid, receipt, ny))).ok;
       },
 
       removeReceipt: async (receipt) => {

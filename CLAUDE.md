@@ -276,6 +276,9 @@ Resultat             = Σ TB (vunna) − Σ fasta kostnader för månaden
 - Läsfel kastas i `lib/repo.ts`. De får aldrig bli en tom lista.
 - Radering går via `RaderaKnapp`, som frågar först.
 - En avstängd Spara-knapp säger varför (`Hinder`).
+- Kvitton har ett enda formulär, `components/ReceiptForm.tsx`, för tolkade,
+  handskrivna och sparade. Ett oläsligt datum lämnas tomt, aldrig dagens.
+  En rad som en människa öppnat och godkänt har ingen `confidence` längre.
 
 ## Innan du säger att något är klart
 
