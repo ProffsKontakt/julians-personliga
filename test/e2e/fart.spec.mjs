@@ -54,7 +54,8 @@ test('flikbyte frågar inte servern, och förhämtningen bär ingen data', async
   for (const kropp of forhamtat) expect(kropp).not.toContain('Kund A');
 
   const anrop = [];
-  page.on('request', (r) => anrop.push(r.url()));
+  // Undersidornas förhämtning i bakgrunden är inget man väntar på.
+  page.on('request', (r) => /\/foretag\/\w+\?_rsc=/.test(r.url()) || anrop.push(r.url()));
   const meny = page.getByRole('navigation', { name: 'Huvudmeny' });
   for (const [flik, rubrik] of [['Företag', 'Testbolaget'], ['Kapital', 'Kapital'], ['Kraft', 'Kraft']]) {
     await meny.getByRole('link', { name: flik }).click();

@@ -34,16 +34,30 @@ test('koppla, se siffrorna, och koppla från', async ({ page }) => {
   await expect(page.getByText('1 vunna', { exact: true })).toBeVisible();
   await expect(page.getByText(/Hubbkund [BC]/)).toHaveCount(0);
   await page.locator('li').filter({ hasText: 'Hubbkund A' }).getByRole('button').click();
-  const ark = page.locator('.k-sheet').filter({ hasText: 'Ändra affär' });
-  await expect(ark.getByText('Hämtad från hubben.')).toBeVisible();
-  await expect(ark.getByRole('button', { name: 'Spara', exact: true })).toBeDisabled();
-  await ark.getByRole('button', { name: 'Avbryt' }).click();
+  const kort = page.getByRole('dialog', { name: 'Kundkort' });
+  await expect(kort.getByText('Modell X')).toBeVisible();
+  await expect(kort.getByText('15,36 kWh', { exact: true })).toBeVisible();
+  await expect(kort.getByText('Säljare Ett')).toBeVisible();
+  await expect(kort.getByText('Hämtad från hubben.')).toBeVisible();
+  await expect(kort.getByRole('button', { name: 'Ändra affären' })).toHaveCount(0);
+  await kort.getByRole('button', { name: 'Stäng' }).click();
+  await expect(kort).toBeHidden();
+
+  await page.getByRole('tab', { name: 'Analys' }).click();
+  await expect(page).toHaveURL('/foretag/analys');
+  await expect(page.getByText('1 av 1', { exact: true })).toBeVisible();
+  await expect(page.getByText('Märke A')).toBeVisible();
+  await page.getByRole('button', { name: /^Säljare Ett/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Säljare' }).getByText(/Bara 2 avgjorda/)).toBeVisible();
+  await page.keyboard.press('Escape');
 
   await page.getByRole('tab', { name: 'Kostnader' }).click();
   await expect(page.getByText(/Köpta leads, till och med/)).toBeVisible();
   await expect(page.getByRole('button', { name: /^Ta bort/ })).toHaveCount(0);
 
   // Ligger kvar efter en omladdning, och är färsk: ingen ny hämtning.
+  await page.getByRole('tab', { name: 'Översikt' }).click();
+  await expect(page).toHaveURL('/foretag');
   let anrop = 0;
   page.on('request', (r) => r.url().endsWith('/api/crm/synk') && anrop++);
   await page.reload();

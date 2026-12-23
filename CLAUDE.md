@@ -286,6 +286,20 @@ Resultat             = Σ TB (vunna) − Σ fasta kostnader för månaden
 - Ett databasvillkor kopplar `stangd` till `status` — en stängd affär måste ha
   ett datum, en öppen får inte ha ett.
 
+**Varje flik är en egen sida**: `/foretag`, `/foretag/affarer`, `/foretag/analys`,
+`/foretag/kostnader`. `components/foretag/Ram.tsx` ligger i layouten och äger det
+gemensamma: bolaget, periodvalet, affärsformuläret. Sidorna läser det med `useForetag()`.
+
+**Kundkortet** är en `Sidopanel`: ett äkta `<dialog>` i full höjd som glider in från
+höger. Det ligger i adressen (`?affar=`), så att bakåt stänger det.
+
+**Säljare och innehåll** (`deals.saljare`, `deals.innehall`) kommer bara från hubben, och
+innehållet bara för vunna affärer. Regler för `lib/saljanalys.ts`:
+
+- Okänt innehåll är aldrig "utan solpaneler". Det står utanför, och antalet visas.
+- Under `MINST_AVGJORDA` avgjorda affärer sägs det att underlaget är för litet.
+- Säljare jämförs även inom samma leadkälla. Appen visar var skillnaden sitter, aldrig varför.
+
 **Affärer visar bara det som är vunnet**, per månad. Hubbens leads, offerter och
 förluster räknas på Översikt men listas aldrig. Egna rader som inte är vunna ligger
 under en egen rubrik, annars går de inte att ändra.

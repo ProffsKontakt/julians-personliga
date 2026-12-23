@@ -287,6 +287,17 @@ export const WON_STATUSES: readonly DealStatus[] = ['vunnen', 'fakturerad'];
 
 export const DEAL_OPEN_STATUSES: readonly DealStatus[] = ['lead', 'offert', 'forhandling'];
 
+export const PRODUKTER = ['sol', 'batteri', 'laddbox', 'varmepump', 'ovrigt'] as const;
+export type Produkt = (typeof PRODUKTER)[number];
+
+/** Vad en affär från hubben innehåller. Lagras som det kom, i en jsonb-kolumn. */
+export interface Innehall {
+  produkter: Produkt[];
+  batteri: { marke: string; modell: string | null; kwh: number | null } | null;
+  paneler: number | null;
+  rader: { kategori: string; namn: string; antal: number }[];
+}
+
 export interface Deal {
   id: string;
   companyId: string;
@@ -313,6 +324,10 @@ export interface Deal {
   stangd?: ISODate;
   /** Varifrån affären kom: "rekommendation", "Hemsida", "kalla samtal" … */
   kalla?: string;
+  /** Säljarens namn. Bara från hubben. */
+  saljare?: string;
+  /** Saknas för handskrivna affärer och för det hubben inte vet. */
+  innehall?: Innehall;
   note?: string;
   createdAt: ISODateTime;
   ursprung: DealUrsprung;

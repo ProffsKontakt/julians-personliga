@@ -60,12 +60,22 @@ const iDag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockhol
 const affar = (id, status, belopp, rorlig_kostnad, stangd) => ({
   id, kund: `Hubbkund ${id}`, titel: 'Solceller', status, belopp, rorlig_kostnad, oppnad: '2026-06-01', stangd, ungefar: false,
 });
+const INNEHALL = {
+  saljare: 'Säljare Ett',
+  kalla: 'Mässa',
+  innehall: {
+    produkter: ['sol', 'batteri'],
+    batteri: { marke: 'Märke A', modell: 'Modell X', kwh: 15.36 },
+    paneler: 12,
+    rader: [{ kategori: 'Batteri', namn: 'Batteri X 15,36 kWh', antal: 1 }, { kategori: 'Solpanel', namn: 'Panel Y', antal: 12 }],
+  },
+};
 const HUBB = {
   version: 1,
   affarer: [
-    affar('A', 'vunnen', 100_000, 60_000, iDag),
+    { ...affar('A', 'vunnen', 100_000, 60_000, iDag), ...INNEHALL },
     affar('B', 'offert', 50_000, null, null),
-    affar('C', 'forlorad', 30_000, null, iDag),
+    { ...affar('C', 'forlorad', 30_000, null, iDag), saljare: 'Säljare Ett', kalla: 'Mässa' },
   ],
   manader: [{ manad: iDag.slice(0, 7), fasta: 5_000, loner: 20_000, leads: 3_000, pagaende: true }],
 };

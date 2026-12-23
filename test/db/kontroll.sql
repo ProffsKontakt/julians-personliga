@@ -127,7 +127,8 @@ declare
   a jsonb := '{"extern_id":"a","kund":"K","titel":"T","status":"vunnen","varde":10,"rorlig_kostnad":4,"oppnad":"2026-06-01","stangd":"2026-07-01","note":null}';
 begin
   perform synka_hubben(bolag, jsonb_build_array(a, a || '{"extern_id":"b"}'), manader);
-  perform synka_hubben(bolag, jsonb_build_array(a || '{"varde":20}'), manader);
+  perform synka_hubben(bolag, jsonb_build_array(a || '{"varde":20,"saljare":"S","kalla":"X","innehall":{"produkter":["sol"]}}'), manader);
+  assert (select saljare || kalla || (innehall -> 'produkter' ->> 0) from deals where ursprung = 'crm') = 'SXsol', 'innehållet skrivs fel';
   assert (select string_agg(extern_id || varde::int, ',') from deals where ursprung = 'crm') = 'a20', 'synken skriver fel';
   assert (select count(*) from deals where ursprung = 'manuell') = 1, 'synken rörde en handskriven affär';
   assert (select count(*) from fixed_costs where ursprung = 'crm') = 1, 'synken dubblerar kostnader';

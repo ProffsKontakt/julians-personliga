@@ -784,6 +784,62 @@ body:has(.k-sheet.-translate-y-full) .glas {
 }
 
 /*
+ * Panelen som glider in från höger i full höjd: ett kundkort, en säljare.
+ * Ett äkta <dialog>, så att den ligger överst och Escape stänger. Ytan är tät:
+ * inget filter, och listan bakom stör inte läsningen.
+ */
+.sidopanel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: min(100vw, 480px);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  color: var(--ink);
+  background:
+    radial-gradient(120% 220px at 50% 0, rgb(var(--accent-rgb) / 0.1), transparent) no-repeat,
+    #0e1116;
+  box-shadow:
+    inset 1px 0 0 rgb(255 255 255 / 0.2),
+    -30px 0 80px rgb(0 0 0 / 0.55);
+}
+.sidopanel[open] {
+  animation: fran-hoger 420ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.sidopanel[data-stanger] {
+  animation: till-hoger 260ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.sidopanel::backdrop {
+  background: rgb(3 5 8 / 0.6);
+  animation: tona-in 300ms ease-out;
+}
+.sidopanel[data-stanger]::backdrop {
+  opacity: 0;
+  transition: opacity 240ms;
+}
+@keyframes fran-hoger {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes till-hoger {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes tona-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
  * Arkens fotrad ligger på en redan opak yta. Den behöver ingen backdrop-
  * filter — och arken finns i DOM:en även när de är stängda, så varje sådan
  * rad hade kostat ett lager dygnet runt.

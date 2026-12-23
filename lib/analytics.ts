@@ -1,4 +1,4 @@
-import { CATEGORY_META, type Tier } from './food';
+import { CATEGORY_META, type Tier } from './food.ts';
 import {
   DEAL_OPEN_STATUSES,
   WON_STATUSES,
@@ -12,8 +12,8 @@ import {
   type Receipt,
   type ReceiptItem,
   type Workout,
-} from './types';
-import { monthKey } from './utils';
+} from './types.ts';
+import { monthKey } from './utils.ts';
 
 /* ================================================================== */
 /* MAT                                                                 */
