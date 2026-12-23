@@ -7,7 +7,14 @@
  */
 
 export type AccountType = 'ISK' | 'KF' | 'AF' | 'PENSION' | 'ANNAT';
-export type CashflowType = 'insattning' | 'uttag' | 'utdelning' | 'avgift';
+export type CashflowType = 
+  | 'insattning'
+  | 'uttag'
+  | 'utdelning'
+  | 'avgift'
+  | 'ranta'
+  | 'skatt'
+  | 'overforing';
 export type CurrencyCode = 'SEK' | 'USD' | 'EUR' | 'NOK' | 'DKK';
 export type HoldingKind = 'aktie' | 'fond' | 'etf' | 'krypto' | 'ranta';
 export type ReceiptSource = 'llm' | 'manuell';
@@ -62,6 +69,22 @@ export type ReceiptItemRow = {
   price_per_kg: number | null;
 }
 
+export type BankRow = {
+  id: string;
+  user_id: string;
+  namn: string;
+  created_at: string;
+}
+
+export type KontoRow = {
+  id: string;
+  user_id: string;
+  bank_id: string;
+  namn: string;
+  typ: AccountType;
+  created_at: string;
+}
+
 export type HoldingRow = {
   borsapi_id: string | null;
   borsapi_namn: string | null;
@@ -78,6 +101,7 @@ export type HoldingRow = {
   last_price_at: string | null;
   currency: CurrencyCode;
   account: AccountType;
+  konto_id: string | null;
   tags: string[];
   created_at: string;
 }
@@ -89,6 +113,8 @@ export type CashflowRow = {
   amount: number;
   type: CashflowType;
   account: AccountType;
+  konto_id: string | null;
+  till_konto_id: string | null;
   note: string | null;
 }
 
@@ -244,6 +270,8 @@ export type Database = {
     Tables: {
       receipts: Table<ReceiptRow>;
       receipt_items: Table<ReceiptItemRow, ReceiptItemRels>;
+      banker: Table<BankRow>;
+      konton: Table<KontoRow>;
       holdings: Table<HoldingRow>;
       cashflows: Table<CashflowRow>;
       omvarldsbilder: Table<OmvarldsbildRow>;

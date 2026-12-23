@@ -262,8 +262,11 @@ export function Tabs<T extends string>({
               onChange(key);
             }}
             className={`relative rounded-full py-2 font-medium transition-colors duration-200 ${
-              // Fyra flikar får inte plats i lika breda fält på en telefon.
-              options.length > 3 ? 'flex-auto px-1.5 text-[13px] sm:px-3 sm:text-[14px]' : 'flex-1 px-3 text-[14px]'
+              // Fyra flikar eller fler får inte plats i lika breda fält på en telefon.
+              options.length > 4
+                ? 'flex-auto px-1 text-[12px] sm:px-3 sm:text-[14px]'
+                : options.length > 3
+                  ? 'flex-auto px-1.5 text-[13px] sm:px-3 sm:text-[14px]' : 'flex-1 px-3 text-[14px]'
             }`}
             style={{ color: active ? 'var(--accent)' : 'var(--ink-2)' }}
           >

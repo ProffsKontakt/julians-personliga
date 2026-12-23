@@ -226,6 +226,14 @@ http
         // receipt_items rensas per kvitto: receipt_id=eq.X&id=not.in.(a,b)
         const kvitto = url.searchParams.get('receipt_id')?.replace(/^eq\./, '');
         const ids = id?.match(/^in\.\((.*)\)$/)?.[1].split(',') ?? [];
+        // Som databasens följdregler: kontona följer banken, raderna blir kvar utan konto.
+        if (tabell === 'banker' || tabell === 'konton') {
+          const bort = (db.konton ?? []).filter((k) => (tabell === 'banker' ? k.bank_id : k.id) === id).map((k) => k.id);
+          db.konton = (db.konton ?? []).filter((k) => !bort.includes(k.id));
+          for (const r of [...(db.holdings ?? []), ...(db.cashflows ?? [])])
+            for (const f of ['konto_id', 'till_konto_id']) if (bort.includes(r[f])) r[f] = null;
+          if (tabell === 'konton') return svara([]);
+        }
         const behall = id?.match(/^not\.in\.\((.*)\)$/)?.[1].split(',') ?? [];
         db[tabell] = kvitto
           ? rader.filter((r) => r.receipt_id !== kvitto || behall.includes(r.id))

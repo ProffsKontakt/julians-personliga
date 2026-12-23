@@ -294,6 +294,8 @@ export interface PortfolioSummary {
   withdrawn: number;
   dividends: number;
   fees: number;
+  interest: number;
+  tax: number;
   /** Andel av portföljen som saknar kurs — ett mått på hur mycket du får gissa. */
   staleShare: number;
   unpricedCount: number;
@@ -317,6 +319,8 @@ export function summarize(
   const withdrawn = sum('uttag');
   const dividends = sum('utdelning');
   const fees = sum('avgift');
+  const interest = sum('ranta');
+  const tax = sum('skatt');
 
   return {
     marketValue,
@@ -327,6 +331,8 @@ export function summarize(
     withdrawn,
     dividends,
     fees,
+    interest,
+    tax,
     staleShare: marketValue > 0 ? staleValue / marketValue : 0,
     unpricedCount: unpriced.length,
   };
@@ -338,10 +344,10 @@ export interface Exposure {
   share: number;
 }
 
-/** Exponering per godtycklig nyckel: konto, typ, valuta eller tagg. */
+/** Exponering per tillgångsslag, valuta, tagg, eller det `key` svarar för varje innehav. */
 export function exposureBy(
   holdings: Holding[],
-  key: 'account' | 'kind' | 'currency' | 'tags',
+  key: 'kind' | 'currency' | 'tags' | ((h: Holding) => string),
   fx: Vaxelkurser,
 ): Exposure[] {
   const vals = valuate(holdings, fx);
@@ -353,7 +359,7 @@ export function exposureBy(
         ? v.holding.tags.length
           ? v.holding.tags
           : ['otaggat']
-        : [String(v.holding[key])];
+        : [typeof key === 'function' ? key(v.holding) : v.holding[key]];
     // En innehav med flera taggar räknas fullt i varje tagg — summan kan alltså
     // överstiga 100 %. Det är avsikten: taggar beskriver överlappande teman.
     for (const label of labels) {

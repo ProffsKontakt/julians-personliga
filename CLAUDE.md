@@ -152,6 +152,9 @@ bibliotek.
   kvarvarande `transform` fångar in ark och klistrade rader.
 - Lägesrapporten på Hem (`lib/lagesrapport.ts`) säger högst tre saker som går att
   göra något åt, och bara sådant det finns siffror för.
+- **Aldrig lutning eller skala på en lång lista.** Den räknas på hela kortets höjd och
+  kastar listan över rubriken. Kort med fler än fem rader får `res-upp-lang`.
+  `test/e2e/langlista.spec.mjs` vaktar det.
 - `test/e2e/rymd.spec.mjs` vaktar reservlägena.
 
 ## Diagram
@@ -282,6 +285,20 @@ Resultat             = Σ TB (vunna) − Σ fasta kostnader för månaden
   får aldrig räknas som förluster.
 - Ett databasvillkor kopplar `stangd` till `status` — en stängd affär måste ha
   ett datum, en öppen får inte ha ett.
+
+**Affärer visar bara det som är vunnet**, per månad. Hubbens leads, offerter och
+förluster räknas på Översikt men listas aldrig. Egna rader som inte är vunna ligger
+under en egen rubrik, annars går de inte att ändra.
+
+### Banker och konton
+
+`banker` och `konton`. Innehav och kassaflöden pekar på `konto_id`; en överföring även
+på `till_konto_id`. Raderas ett konto eller en bank ligger raderna kvar utan konto.
+
+- Kolumnen `account` (kontotyp) gäller bara när `konto_id` saknas. Visa alltid
+  kontot med `kontotext()` i `lib/konton.ts`.
+- Appen vet inte vad som ligger oinvesterat. Skriv aldrig ut ett saldo.
+- `Kontoval` skapar bank och konto på plats, så att ett halvfyllt formulär överlever.
 
 ### Säkerhetsregler som inte får brytas
 

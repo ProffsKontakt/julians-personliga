@@ -3,15 +3,15 @@
 import { Button, List, ListInput, Sheet } from 'konsta/react';
 import { useEffect, useRef, useState } from 'react';
 import { IconCheck, IconSparkle, IconWarning } from '@/components/icons';
+import { Kontoval, NYTT_KONTO } from '@/components/Konton';
 import { Hinder, SparFel } from '@/components/sparning';
 import { arFond, kortnamn } from '@/lib/exponering';
 import type { Soktraff } from '@/lib/fonder/kallor';
 import { VALUTOR, type Kurssvar } from '@/lib/kurstolk';
+import { useStore } from '@/lib/store';
 import { talTillText, tolkaTal } from '@/lib/tal';
 import {
-  ACCOUNT_TYPES,
   HOLDING_KINDS,
-  type AccountType,
   type Currency,
   type Holding,
   type HoldingKind,
@@ -26,7 +26,7 @@ const EMPTY = {
   avgCost: '',
   lastPrice: '',
   currency: 'SEK' as Currency,
-  account: 'ISK' as AccountType,
+  kontoId: '',
   tags: '',
   borsapiId: '' as string,
   borsapiNamn: '' as string,
@@ -63,6 +63,7 @@ export default function HoldingForm({
   onSave: (holding: Holding) => Promise<boolean>;
   initial?: Holding;
 }) {
+  const { konton } = useStore().state;
   const [form, setForm] = useState(() =>
     initial
       ? {
@@ -73,7 +74,7 @@ export default function HoldingForm({
           avgCost: talTillText(initial.avgCost),
           lastPrice: initial.lastPrice ? talTillText(initial.lastPrice) : '',
           currency: initial.currency,
-          account: initial.account,
+          kontoId: konton.find((k) => k.id === initial.kontoId)?.id ?? '',
           tags: initial.tags.join(', '),
           borsapiId: initial.borsapiId ?? '',
           borsapiNamn: initial.borsapiNamn ?? '',
@@ -226,7 +227,9 @@ export default function HoldingForm({
               ? otolkat('GAV', form.avgCost)
               : form.lastPrice.trim() !== '' && (lastPrice === undefined || lastPrice <= 0)
                 ? otolkat('Kursen', form.lastPrice)
-                : null;
+                : form.kontoId === NYTT_KONTO
+                  ? 'Skapa kontot först, eller välj ett som finns.'
+                  : null;
 
   async function submit() {
     if (hinder !== null || quantity === undefined || avgCost === undefined) return;
@@ -251,7 +254,9 @@ export default function HoldingForm({
               ? initial.lastPriceAt
               : new Date().toISOString(),
       currency: form.currency,
-      account: form.account,
+      // Utan konto behålls den gamla kontotypen. För ett nytt innehav gissas ingen.
+      account: konton.find((k) => k.id === form.kontoId)?.typ ?? initial?.account ?? 'ANNAT',
+      kontoId: form.kontoId || undefined,
       tags: form.tags
         .split(',')
         .map((t) => t.trim())
@@ -421,21 +426,6 @@ export default function HoldingForm({
             ))}
           </ListInput>
           <ListInput
-            label="Konto"
-            type="select"
-            dropdown
-            value={form.account}
-            onChange={(e: React.ChangeEvent<HTMLSelectElement>) =>
-              set('account', e.target.value as AccountType)
-            }
-          >
-            {ACCOUNT_TYPES.map((a) => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
-          </ListInput>
-          <ListInput
             label="Teman"
             type="text"
             placeholder="halvledare, USA, utdelning"
@@ -444,6 +434,15 @@ export default function HoldingForm({
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('tags', e.target.value)}
           />
         </List>
+
+        <div className="px-1 pb-4">
+          <Kontoval
+            label="Konto"
+            tomt="Inget konto valt"
+            value={form.kontoId}
+            onChange={(id) => set('kontoId', id)}
+          />
+        </div>
 
         <div className="px-1 pb-4 [&>*]:mt-0">
           <Hinder text={hinder} />

@@ -82,6 +82,19 @@ export type HoldingKind = (typeof HOLDING_KINDS)[number];
 export const ACCOUNT_TYPES = ['ISK', 'KF', 'AF', 'PENSION', 'ANNAT'] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
+export interface Bank {
+  id: string;
+  namn: string;
+}
+
+/** Ett konto hos en bank, t.ex. ett ISK. */
+export interface Konto {
+  id: string;
+  bankId: string;
+  namn: string;
+  typ: AccountType;
+}
+
 export type Currency = 'SEK' | 'USD' | 'EUR' | 'NOK' | 'DKK';
 
 export interface Holding {
@@ -98,7 +111,9 @@ export interface Holding {
   /** Senast kända kurs per andel, i `currency`. */
   lastPrice?: number;
   lastPriceAt?: ISODateTime;
+  /** Kontotypen från innan kontona fanns. Gäller bara när `kontoId` saknas. */
   account: AccountType;
+  kontoId?: string;
   /** Fri taggning: "halvledare", "utdelning", "USA". Driver exponeringsvyn. */
   tags: string[];
   createdAt: ISODateTime;
@@ -111,7 +126,15 @@ export interface Holding {
   borsapiNamn?: string;
 }
 
-export const CASHFLOW_TYPES = ['insattning', 'uttag', 'utdelning', 'avgift'] as const;
+export const CASHFLOW_TYPES = [
+  'insattning',
+  'uttag',
+  'overforing',
+  'utdelning',
+  'ranta',
+  'avgift',
+  'skatt',
+] as const;
 export type CashFlowType = (typeof CASHFLOW_TYPES)[number];
 
 export interface CashFlow {
@@ -120,7 +143,11 @@ export interface CashFlow {
   /** Alltid positivt; `type` bestämmer riktningen. */
   amount: number;
   type: CashFlowType;
+  /** Som på innehaven: gäller bara när `kontoId` saknas. */
   account: AccountType;
+  kontoId?: string;
+  /** Mottagaren, bara för en överföring mellan egna konton. */
+  tillKontoId?: string;
   note?: string;
 }
 
@@ -337,6 +364,8 @@ export interface FixedCost {
 
 export interface HubState {
   receipts: Receipt[];
+  banker: Bank[];
+  konton: Konto[];
   holdings: Holding[];
   cashflows: CashFlow[];
   omvarldsbild: Omvarldsbild | null;
@@ -350,10 +379,12 @@ export interface HubState {
   version: number;
 }
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const EMPTY_STATE: HubState = {
   receipts: [],
+  banker: [],
+  konton: [],
   holdings: [],
   cashflows: [],
   omvarldsbild: null,
