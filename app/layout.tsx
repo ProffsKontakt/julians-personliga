@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { connection } from 'next/server';
+import Flikrad from '@/components/Flikrad';
+import Tryckljus from '@/components/Tryckljus';
 import { StoreProvider } from '@/lib/store';
 import './globals.css';
 
@@ -47,6 +49,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             den måste ligga inuti det data-tron-satta trädet för att kunna
             ärva skärmens accentfärg. */}
         <StoreProvider>{children}</StoreProvider>
+        {/* Utanför sidorna: raden ska leva kvar mellan dem, annars har linsen
+            ingenstans att glida ifrån. */}
+        <Flikrad />
+        <Tryckljus />
       </body>
     </html>
   );
