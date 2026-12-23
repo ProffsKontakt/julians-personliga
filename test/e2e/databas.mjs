@@ -4,6 +4,7 @@
  * Fel simuleras i testerna med page.route. Undantaget är läsfel: den första
  * läsningen görs av servern och syns inte i webbläsaren, så den slås av med
  * POST /nere/<adress> och på igen med POST /uppe/<adress>.
+ * POST /fyll/<adress> lägger in 300 vunna affärer den här månaden.
  * POST /gammal/<adress> gör hämtningen från hubben gammal.
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -106,6 +107,16 @@ http
         for (const c of databas(idFor(decodeURIComponent(gammal[1]))).companies) {
           if (c.hubb_synkad_at) c.hubb_synkad_at = new Date(Date.now() - 2 * 3600_000).toISOString();
         }
+        return svara({});
+      }
+
+      const fyll = url.pathname.match(/^\/fyll\/(.+)$/);
+      if (fyll) {
+        const db = databas(idFor(decodeURIComponent(fyll[1])));
+        db.deals = Array.from({ length: 300 }, (_, i) => ({
+          id: randomUUID(), company_id: db.companies[0].id, ursprung: 'manuell', kund: `Kund ${i}`, titel: 'Jobb',
+          status: i % 2 ? 'vunnen' : 'fakturerad', varde: 1000, rorlig_kostnad: 400, oppnad: iDag, stangd: iDag,
+        }));
         return svara({});
       }
 
