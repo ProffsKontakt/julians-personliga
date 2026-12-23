@@ -1,0 +1,130 @@
+import type { Exposure } from './analytics';
+import type { Fondinnehav } from './fonder/tolka';
+import type { Holding } from './types';
+
+/** Svaret från /api/fonder/innehav. */
+export interface Innehavssvar {
+  fonder: Record<string, Fondinnehav | null>;
+  aktier: Record<string, { land: string | null; sektor: string | null } | null>;
+  /** ISIN vars källa inte svarade. */
+  fel: string[];
+}
+
+export interface Genomlysning {
+  sektorer: Exposure[];
+  lander: Exposure[];
+  /** Per bolag, över alla fonder och direktägda aktier. En undre gräns. */
+  bolag: Exposure[];
+  /** Innehav som helt eller delvis saknas i bilden, med skälet. */
+  luckor: { namn: string; skal: string }[];
+  kallor: { namn: string; kalla: Fondinnehav['kalla']; datum: string }[];
+}
+
+export const OKANT = 'Okänt';
+const SIST = ['Övriga länder', 'Kassa och övrigt', OKANT];
+
+/** Så att fonderna går att skilja åt på en telefonrad. */
+export const kortnamn = (namn: string) =>
+  namn
+    .replace(/^Danske Invest (Allocation |SICAV )?/, 'Danske ')
+    .replace(/^Swedbank Robur /, 'Robur ')
+    .replace(/,? (Class|klass) /, ' ');
+
+export const arFond = (h: Holding) => h.kind === 'fond' || h.kind === 'etf';
+
+/**
+ * Portföljen genom fonderna: varje innehav vägs med sitt marknadsvärde. Det
+ * källorna inte täcker hamnar i "Okänt", så att summan alltid är hela
+ * portföljen och inget ser säkrare ut än det är.
+ */
+export function genomlysPortfolj(
+  varden: { holding: Holding; marketValue: number }[],
+  svar: Innehavssvar,
+): Genomlysning {
+  const total = varden.reduce((a, v) => a + v.marketValue, 0);
+  const sektorer = new Map<string, number>();
+  const lander = new Map<string, number>();
+  const bolag = new Map<string, { namn: string; varde: number }>();
+  const luckor: Genomlysning['luckor'] = [];
+  const kallor = new Map<string, Genomlysning['kallor'][number]>();
+
+  const plus = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) ?? 0) + v);
+  const fordela = (m: Map<string, number>, delar: Record<string, number>, varde: number) => {
+    let kvar = 1;
+    for (const [k, a] of Object.entries(delar)) {
+      plus(m, k, a * varde);
+      kvar -= a;
+    }
+    // Avrundning i källan kan ge någon tiondels promille för mycket.
+    if (kvar > 0.0005) plus(m, OKANT, kvar * varde);
+  };
+  const plusBolag = (nyckel: string, namn: string, varde: number) => {
+    const b = bolag.get(nyckel);
+    if (b) b.varde += varde;
+    else bolag.set(nyckel, { namn, varde });
+  };
+
+  for (const { holding: h, marketValue: v } of varden) {
+    if (h.kind === 'krypto' || h.kind === 'ranta') {
+      plus(sektorer, h.kind === 'krypto' ? 'Krypto' : 'Räntepapper', v);
+      plus(lander, h.kind === 'krypto' ? 'Krypto' : OKANT, v);
+      continue;
+    }
+    const fel = h.isin && svar.fel.includes(h.isin) ? 'källan svarade inte' : null;
+    if (arFond(h)) {
+      const f = h.isin ? svar.fonder[h.isin] : null;
+      if (!f) {
+        luckor.push({
+          namn: h.name,
+          skal: fel ?? (h.isin ? 'innehaven publiceras inte i en öppen källa' : 'inte kopplad till en fond'),
+        });
+      } else {
+        kallor.set(h.isin!, { namn: h.name, kalla: f.kalla, datum: f.datum });
+        for (const b of f.bolag) plusBolag(b.isin ?? b.namn, b.namn, b.andel * v);
+      }
+      fordela(sektorer, f?.sektorer ?? {}, v);
+      fordela(lander, f?.lander ?? {}, v);
+      continue;
+    }
+    plusBolag(h.isin ?? h.name, h.name, v);
+    const a = h.isin ? svar.aktier[h.isin] : null;
+    if (!a?.land || !a.sektor) {
+      luckor.push({
+        namn: h.name,
+        skal: fel ?? (h.isin ? 'land eller sektor saknas i källan' : 'inte kopplad till ett bolag'),
+      });
+    }
+    plus(sektorer, a?.sektor ?? OKANT, v);
+    plus(lander, a?.land ?? OKANT, v);
+  }
+
+  const lista = (m: Iterable<[string, number]>): Exposure[] =>
+    [...m]
+      .map(([label, value]) => ({ label, value, share: total > 0 ? value / total : 0 }))
+      .sort((a, b) => SIST.indexOf(a.label) - SIST.indexOf(b.label) || b.value - a.value);
+
+  return {
+    sektorer: lista(sektorer),
+    lander: lista(lander),
+    bolag: lista([...bolag.values()].map((b) => [b.namn, b.varde])),
+    luckor,
+    kallor: [...kallor.values()],
+  };
+}
+
+/**
+ * Vilka innehav en ny fondkurs ska skrivas till. En kurs som är skriven för
+ * hand senare än NAV-dagen får stå kvar, och en annan valuta rörs aldrig.
+ */
+export function nyaKurser(
+  holdings: Holding[],
+  kurser: { isin: string; kurs: number; valuta: string; datum: string }[],
+): { id: string; kurs: number; datum: string }[] {
+  return holdings.flatMap((h) => {
+    const k = kurser.find((x) => x.isin === h.isin);
+    if (!k || !arFond(h) || k.valuta !== h.currency) return [];
+    const senast = h.lastPrice ? (h.lastPriceAt?.slice(0, 10) ?? '') : '';
+    if (senast > k.datum || (senast === k.datum && h.lastPrice === k.kurs)) return [];
+    return [{ id: h.id, kurs: k.kurs, datum: k.datum }];
+  });
+}

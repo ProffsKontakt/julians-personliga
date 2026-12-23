@@ -384,10 +384,11 @@ export function concentrationWarnings(holdings: Holding[], fx = FX_FALLBACK): st
   if (total <= 0) return [];
 
   const warnings: string[] = [];
-  const top = vals[0];
+  // En fond är spridd i sig. Vad den faktiskt äger syns under Exponering.
+  const top = vals.find((v) => v.holding.kind === 'aktie');
   if (top && top.marketValue / total > 0.25) {
     warnings.push(
-      `${top.holding.name} är ${((top.marketValue / total) * 100).toFixed(0)} % av portföljen. Ett enskilt innehav över 25 % gör resultatet till en satsning på ett bolag, inte en portfölj.`,
+      `${top.holding.name} är ${((top.marketValue / total) * 100).toFixed(0)} % av portföljen. En enskild aktie över 25 % gör resultatet till en satsning på ett bolag, inte en portfölj.`,
     );
   }
 

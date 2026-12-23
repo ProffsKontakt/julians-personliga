@@ -18,6 +18,7 @@ import {
   workoutVolume,
 } from '@/lib/analytics';
 import { kostnaderPerManad } from '@/lib/fastakostnader';
+import { useFondkurser } from '@/lib/fondkurser';
 import { useStore } from '@/lib/store';
 import { daysAgo, kr, monthLabel, monthLongLabel, num, pct, today } from '@/lib/utils';
 
@@ -33,6 +34,7 @@ import { daysAgo, kr, monthLabel, monthLongLabel, num, pct, today } from '@/lib/
  */
 export default function HomePage() {
   const { state, ready, activeCompany } = useStore();
+  useFondkurser();
   const manad = today().slice(0, 7);
 
   /* --- Företag: det aktiva bolaget ---------------------------------- */

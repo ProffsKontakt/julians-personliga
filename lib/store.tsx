@@ -60,6 +60,8 @@ interface StoreValue {
   addReceipt: (receipt: Omit<Receipt, 'id' | 'createdAt'>) => Promise<boolean>;
   removeReceipt: (receipt: Receipt) => Promise<boolean>;
   saveHolding: (holding: Holding) => Promise<boolean>;
+  /** Skriver bara kurs och kursdag. */
+  savePrices: (kurser: { id: string; kurs: number; datum: string }[]) => Promise<boolean>;
   removeHolding: (id: string) => Promise<boolean>;
   addExercise: (exercise: Omit<Exercise, 'id'>) => Promise<Exercise | null>;
   addWorkout: (workout: Omit<Workout, 'id' | 'createdAt'>) => Promise<boolean>;
@@ -220,6 +222,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       saveHolding: async (holding) => {
         return (await write((db, uid) => repo.upsertHolding(db, uid, holding))).ok;
+      },
+
+      savePrices: async (kurser) => {
+        return (
+          await write((db) =>
+            Promise.all(kurser.map((k) => repo.updatePrice(db, k.id, k.kurs, k.datum))),
+          )
+        ).ok;
       },
 
       removeHolding: async (id) => {
