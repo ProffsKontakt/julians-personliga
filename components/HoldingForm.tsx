@@ -4,6 +4,8 @@ import { Button, List, ListInput, Sheet } from 'konsta/react';
 import { useEffect, useRef, useState } from 'react';
 import { IconCheck, IconSparkle, IconWarning } from '@/components/icons';
 import { Hinder, SparFel } from '@/components/sparning';
+import { arFond, kortnamn } from '@/lib/exponering';
+import type { Soktraff } from '@/lib/fonder/kallor';
 import { talTillText, tolkaTal } from '@/lib/tal';
 import {
   ACCOUNT_TYPES,
@@ -29,15 +31,25 @@ const EMPTY = {
   tags: '',
   borsapiId: '' as string,
   borsapiNamn: '' as string,
+  isin: '',
+  /** Dagen en uppslagen fondkurs gäller. Tom när kursen är skriven för hand. */
+  kursdag: '',
 };
 
-interface Traff {
+interface Bolagstraff {
   id: string;
   name: string;
   ticker: string | null;
   isin: string | null;
   sector: string | null;
   is_active: boolean;
+}
+
+async function hamta(url: string, signal: AbortSignal) {
+  const res = await fetch(url, { signal });
+  const svar = await res.json();
+  if (!res.ok) throw new Error(svar.message ?? 'Sökningen misslyckades.');
+  return svar;
 }
 
 export default function HoldingForm({
@@ -66,21 +78,26 @@ export default function HoldingForm({
           tags: initial.tags.join(', '),
           borsapiId: initial.borsapiId ?? '',
           borsapiNamn: initial.borsapiNamn ?? '',
+          isin: initial.isin ?? '',
+          kursdag: '',
         }
       : EMPTY,
   );
 
-  const [fraga, setFraga] = useState('');
-  const [traffar, setTraffar] = useState<Traff[] | null>(null);
+  // En fond som inte är kopplad söks upp direkt på det namn den redan har.
+  const [fraga, setFraga] = useState(() =>
+    initial && arFond(initial) && !initial.isin ? initial.name : '',
+  );
+  const [traffar, setTraffar] = useState<{ bolag: Bolagstraff[]; ovriga: Soktraff[] } | null>(null);
   const [soker, setSoker] = useState(false);
   const [sokFel, setSokFel] = useState<string | null>(null);
   const avbryt = useRef<AbortController | null>(null);
 
-  // Sökningen kostar API-kvot, så den går inte per tangenttryck.
+  // Bolagssökningen kostar API-kvot, så den går inte per tangenttryck.
   // 500 ms tystnad och minst två tecken innan något skickas.
   useEffect(() => {
     const q = fraga.trim();
-    if (q.length < 2) {
+    if (!opened || q.length < 2) {
       setTraffar(null);
       setSokFel(null);
       return;
@@ -91,40 +108,76 @@ export default function HoldingForm({
       avbryt.current = controller;
       setSoker(true);
       setSokFel(null);
-      try {
-        const res = await fetch(`/api/borsdata/bolag?q=${encodeURIComponent(q)}`, {
-          signal: controller.signal,
-        });
-        const payload = await res.json();
-        if (!res.ok) {
-          setSokFel(payload.message ?? 'Sökningen misslyckades.');
-          setTraffar([]);
-          return;
-        }
-        setTraffar(payload.bolag as Traff[]);
-      } catch (e) {
-        if (e instanceof Error && e.name === 'AbortError') return;
-        setSokFel('Kunde inte nå BörsAPI.');
-        setTraffar([]);
-      } finally {
-        setSoker(false);
-      }
+      // En fond finns aldrig hos BörsAPI. Den kvoten sparas till aktierna.
+      const [ovriga, bolag] = await Promise.allSettled([
+        hamta(`/api/fonder/sok?q=${encodeURIComponent(q)}`, controller.signal),
+        form.kind === 'fond'
+          ? { bolag: [] }
+          : hamta(`/api/borsdata/bolag?q=${encodeURIComponent(q)}`, controller.signal),
+      ]);
+      if (controller.signal.aborted) return;
+      const hittade: Bolagstraff[] = bolag.status === 'fulfilled' ? bolag.value.bolag : [];
+      const kanda = new Set(hittade.map((b) => b.isin));
+      const andra: Soktraff[] =
+        ovriga.status === 'fulfilled'
+          ? ovriga.value.traffar.filter((t: Soktraff) => !kanda.has(t.isin))
+          : [];
+      const fel = [
+        ...(ovriga.status === 'rejected' ? [ovriga.reason.message] : []),
+        ...(ovriga.status === 'fulfilled' && ovriga.value.fel.length > 0
+          ? [`${ovriga.value.fel.join(' och ')} svarade inte, så träffar kan saknas.`]
+          : []),
+        ...(bolag.status === 'rejected' && andra.length === 0 ? [bolag.reason.message] : []),
+      ];
+      setTraffar({ bolag: hittade, ovriga: andra });
+      setSokFel(fel.length > 0 ? fel.join(' ') : null);
+      setSoker(false);
     }, 500);
-    return () => clearTimeout(timer);
-  }, [fraga]);
+    return () => {
+      clearTimeout(timer);
+      avbryt.current?.abort();
+      setSoker(false);
+    };
+  }, [fraga, opened, form.kind]);
 
-  function valjBolag(t: Traff) {
+  function stangSok() {
+    setFraga('');
+    setTraffar(null);
+  }
+
+  function valjBolag(t: Bolagstraff) {
     setForm((f) => ({
       ...f,
       name: t.name,
       ticker: t.ticker ?? f.ticker,
+      kind: 'aktie',
+      isin: t.isin ?? '',
       borsapiId: t.id,
       borsapiNamn: t.name,
-      tags: [...new Set([...f.tags.split(',').map((x) => x.trim()).filter(Boolean),
-        ...(t.sector ? [t.sector] : [])])].join(', '),
+      tags: [
+        ...new Set([
+          ...f.tags.split(',').map((x) => x.trim()).filter(Boolean),
+          ...(t.sector ? [t.sector] : []),
+        ]),
+      ].join(', '),
     }));
-    setFraga('');
-    setTraffar(null);
+    stangSok();
+  }
+
+  function valjTraff(t: Soktraff) {
+    const valuta = CURRENCIES.find((c) => c === t.kurs?.valuta);
+    setForm((f) => ({
+      ...f,
+      name: kortnamn(t.namn),
+      kind: t.typ === 'aktie' ? 'aktie' : f.kind === 'etf' ? 'etf' : 'fond',
+      isin: t.isin,
+      borsapiId: '',
+      borsapiNamn: '',
+      ...(t.kurs && valuta
+        ? { currency: valuta, lastPrice: talTillText(t.kurs.kurs), kursdag: t.kurs.datum }
+        : {}),
+    }));
+    stangSok();
   }
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
@@ -165,15 +218,17 @@ export default function HoldingForm({
       ticker: form.ticker.trim() || undefined,
       quantity,
       avgCost,
-      isin: initial?.isin,
+      isin: form.isin || undefined,
       lastPrice,
       // Tidsstämpeln följer kursen: ändras bara taggarna är kursen lika gammal.
       lastPriceAt:
         lastPrice === undefined
           ? undefined
-          : lastPrice === initial?.lastPrice
-            ? initial.lastPriceAt
-            : new Date().toISOString(),
+          : form.kursdag
+            ? `${form.kursdag}T12:00:00Z`
+            : lastPrice === initial?.lastPrice
+              ? initial.lastPriceAt
+              : new Date().toISOString(),
       currency: form.currency,
       account: form.account,
       tags: form.tags
@@ -197,20 +252,31 @@ export default function HoldingForm({
         </h2>
 
         <div className="mt-3 rounded-2xl border border-white/10 bg-white/[0.05] p-3">
-          <label className="mb-2 block text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-3)]">
-            Slå upp bolag
+          <label
+            htmlFor="sok-innehav"
+            className="mb-2 block text-[12px] font-semibold uppercase tracking-[0.06em] text-[var(--ink-3)]"
+          >
+            Sök fond eller aktie
           </label>
           <input
+            id="sok-innehav"
             value={fraga}
             onChange={(e) => setFraga(e.target.value)}
-            placeholder="Investor, VOLV-B, SE0015811963…"
+            placeholder="Global Trends, Investor, SE0000537680…"
             className="w-full rounded-xl border border-white/10 bg-white/[0.06] px-3 py-2.5 text-[16px] text-white outline-none placeholder:text-[var(--ink-3)] focus:border-[var(--accent)]/60"
           />
 
-          {form.borsapiId && (
+          {(form.isin || form.borsapiId) && (
             <p className="mt-2 flex items-center gap-1.5 text-[12px] text-[var(--accent)]">
               <IconCheck className="w-4 h-4" />
-              Kopplat till {form.borsapiNamn}
+              Kopplat till {[form.borsapiNamn, form.isin].filter(Boolean).join(' · ')}
+              <button
+                type="button"
+                className="ml-auto px-2 py-1 text-[var(--ink-2)]"
+                onClick={() => setForm((f) => ({ ...f, isin: '', borsapiId: '', borsapiNamn: '' }))}
+              >
+                Koppla loss
+              </button>
             </p>
           )}
           {soker && (
@@ -224,31 +290,32 @@ export default function HoldingForm({
               {sokFel}
             </p>
           )}
-          {traffar !== null && traffar.length === 0 && !soker && !sokFel && (
+          {traffar && traffar.bolag.length + traffar.ovriga.length === 0 && !soker && !sokFel && (
             <p className="mt-2 text-[12px] text-[var(--ink-3)]">
-              Ingen träff. Fonder och utländska aktier finns inte hos BörsAPI — fyll i namnet
-              för hand så fungerar allt utom bolagsbevakningen.
+              Ingen träff. Prova fondens hela namn eller ISIN. Fyller du i för hand fungerar allt
+              utom automatisk kurs och exponering.
             </p>
           )}
-          {traffar && traffar.length > 0 && (
-            <ul className="mt-2 divide-y divide-[var(--hair)] overflow-hidden rounded-xl bg-white/[0.04]">
-              {traffar.map((t) => (
-                <li key={t.id}>
-                  <button
-                    type="button"
-                    onClick={() => valjBolag(t)}
-                    className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left active:bg-white/[0.06]"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-[14px] text-white">{t.name}</span>
-                      <span className="block truncate text-[11px] text-[var(--ink-3)]">
-                        {[t.ticker, t.sector, t.is_active ? null : 'avnoterad']
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </span>
-                    </span>
-                  </button>
-                </li>
+          {traffar && traffar.bolag.length + traffar.ovriga.length > 0 && (
+            <ul className="mt-2 max-h-72 divide-y divide-[var(--hair)] overflow-y-auto rounded-xl bg-white/[0.04]">
+              {traffar.bolag.map((t) => (
+                <Traffrad
+                  key={t.id}
+                  namn={t.name}
+                  sub={['Aktie', t.ticker, t.sector, t.is_active ? null : 'avnoterad']
+                    .filter(Boolean)
+                    .join(' · ')}
+                  onClick={() => valjBolag(t)}
+                />
+              ))}
+              {traffar.ovriga.map((t) => (
+                <Traffrad
+                  key={t.isin}
+                  namn={t.namn}
+                  sub={t.sub}
+                  varde={t.kurs && `${talTillText(t.kurs.kurs)} ${t.kurs.valuta}`}
+                  onClick={() => valjTraff(t)}
+                />
               ))}
             </ul>
           )}
@@ -308,7 +375,9 @@ export default function HoldingForm({
             placeholder="271,00"
             value={form.lastPrice}
             info="Lämnas den tom värderas innehavet till anskaffningsvärde — och appen säger det."
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => set('lastPrice', e.target.value)}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setForm((f) => ({ ...f, lastPrice: e.target.value, kursdag: '' }))
+            }
           />
           <ListInput
             label="Valuta"
@@ -365,5 +434,33 @@ export default function HoldingForm({
         </div>
       </div>
     </Sheet>
+  );
+}
+
+function Traffrad({
+  namn,
+  sub,
+  varde,
+  onClick,
+}: {
+  namn: string;
+  sub: string;
+  varde?: string;
+  onClick: () => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left active:bg-white/[0.06]"
+      >
+        <span className="min-w-0">
+          <span className="block text-[14px] text-white">{namn}</span>
+          <span className="block truncate text-[11px] text-[var(--ink-3)]">{sub}</span>
+        </span>
+        {varde && <span className="tnum shrink-0 text-[13px] text-[var(--ink-2)]">{varde}</span>}
+      </button>
+    </li>
   );
 }

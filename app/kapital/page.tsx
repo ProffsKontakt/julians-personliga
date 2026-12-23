@@ -1,7 +1,7 @@
 'use client';
 
 import { Block, Button } from 'konsta/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BarList } from '@/components/charts';
 import HoldingForm from '@/components/HoldingForm';
 import { IconPlus, IconSparkle, IconWarning } from '@/components/icons';
@@ -9,6 +9,8 @@ import Shell from '@/components/Shell';
 import { RaderaKnapp } from '@/components/sparning';
 import { Chip, EmptyState, GlassCard, Row, SectionTitle, StatTile, Tabs } from '@/components/ui';
 import { concentrationWarnings, exposureBy, summarize, valuate } from '@/lib/analytics';
+import { arFond, genomlysPortfolj, type Innehavssvar } from '@/lib/exponering';
+import { useFondkurser } from '@/lib/fondkurser';
 import { useStore } from '@/lib/store';
 import { talTillText } from '@/lib/tal';
 import type { Holding } from '@/lib/types';
@@ -18,6 +20,7 @@ type View = 'portfolj' | 'exponering' | 'bevakning' | 'briefing';
 
 export default function KapitalPage() {
   const { state, ready, saveHolding, removeHolding } = useStore();
+  const kursfel = useFondkurser();
   const [view, setView] = useState<View>('portfolj');
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Holding | undefined>();
@@ -88,6 +91,7 @@ export default function KapitalPage() {
           summary={summary}
           valuations={valuations}
           warnings={warnings}
+          kursfel={kursfel}
           onEdit={(h) => {
             setEditing(h);
             setFormOpen(true);
@@ -122,15 +126,19 @@ function Portfolio({
   summary,
   valuations,
   warnings,
+  kursfel,
   onEdit,
   onRemove,
 }: {
   summary: ReturnType<typeof summarize>;
   valuations: ReturnType<typeof valuate>;
   warnings: string[];
+  kursfel: string | null;
   onEdit: (h: Holding) => void;
   onRemove: (id: string) => Promise<boolean>;
 }) {
+  const okopplade = valuations.map((v) => v.holding).filter((h) => arFond(h) && !h.isin);
+
   return (
     <Block className="!mt-0 space-y-0">
       <SectionTitle>Ställning</SectionTitle>
@@ -159,6 +167,20 @@ function Portfolio({
         </GlassCard>
       )}
 
+      {kursfel && <p className="px-1 pt-3 text-[12px] text-[var(--ink-2)]">{kursfel}</p>}
+
+      {okopplade.length > 0 && (
+        <GlassCard className="mt-3 space-y-3">
+          <p className="text-[14px] leading-relaxed text-white/70">
+            {okopplade.length === 1 ? 'En fond är' : `${okopplade.length} fonder är`} inte kopplade
+            till en riktig fond. Då uppdateras inte kursen, och sektor och land blir okända.
+          </p>
+          <Button rounded outline onClick={() => onEdit(okopplade[0])}>
+            Koppla {okopplade[0].name}
+          </Button>
+        </GlassCard>
+      )}
+
       <SectionTitle>Innehav</SectionTitle>
       <GlassCard className="!p-0 overflow-hidden">
         <ul className="divide-y divide-[var(--hair)]">
@@ -172,7 +194,9 @@ function Portfolio({
                     v.holding.ticker,
                     `${talTillText(v.holding.quantity)} × ${talTillText(v.holding.avgCost)} ${v.holding.currency}`,
                     v.holding.account,
-                    v.hasPrice ? null : 'ingen kurs',
+                    v.hasPrice
+                      ? v.holding.lastPriceAt && `kurs ${new Date(v.holding.lastPriceAt).toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' })}`
+                      : 'ingen kurs',
                   ]
                     .filter(Boolean)
                     .join(' · ')}
@@ -227,40 +251,120 @@ function Portfolio({
   );
 }
 
-function Exposure({ holdings }: { holdings: Holding[] }) {
-  const [dimension, setDimension] = useState<'tags' | 'kind' | 'account' | 'currency'>('tags');
-  const data = useMemo(() => exposureBy(holdings, dimension), [holdings, dimension]);
+const DIMENSIONER = {
+  sektorer: 'Sektor',
+  lander: 'Land',
+  bolag: 'Bolag',
+  kind: 'Tillgångsslag',
+  account: 'Konto',
+  currency: 'Valuta',
+  tags: 'Teman',
+} as const;
 
-  const labels: Record<typeof dimension, string> = {
-    tags: 'Teman',
-    kind: 'Tillgångsslag',
-    account: 'Konto',
-    currency: 'Valuta',
-  };
+const KALLA = { fi: 'Finansinspektionen', danske: 'Danske Invest' } as const;
+
+function Exposure({ holdings }: { holdings: Holding[] }) {
+  const [dimension, setDimension] = useState<keyof typeof DIMENSIONER>('sektorer');
+  const [svar, setSvar] = useState<Innehavssvar | null>(null);
+  const [fel, setFel] = useState<string | null>(null);
+  const [forsok, setForsok] = useState(0);
+
+  const lista = (fond: boolean) =>
+    holdings.flatMap((h) => (h.isin && arFond(h) === fond ? [h.isin] : [])).sort();
+  const fraga = JSON.stringify({ fonder: lista(true), aktier: lista(false) });
+
+  useEffect(() => {
+    let aktuell = true;
+    setSvar(null);
+    setFel(null);
+    void (async () => {
+      try {
+        const res = await fetch('/api/fonder/innehav', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: fraga,
+        });
+        const payload = await res.json();
+        if (!res.ok) throw new Error(payload.message);
+        if (aktuell) setSvar(payload);
+      } catch {
+        if (aktuell) setFel('Det gick inte att hämta vad fonderna äger. Försök igen om en stund.');
+      }
+    })();
+    return () => {
+      aktuell = false;
+    };
+  }, [fraga, forsok]);
+
+  const genom = useMemo(
+    () => (svar ? genomlysPortfolj(valuate(holdings), svar) : null),
+    [holdings, svar],
+  );
+  const genomlyst = dimension === 'sektorer' || dimension === 'lander' || dimension === 'bolag';
+  const data = genomlyst ? (genom?.[dimension] ?? []) : exposureBy(holdings, dimension);
+  const visade = dimension === 'bolag' ? data.slice(0, 20) : data;
 
   return (
     <Block className="!mt-0 space-y-0">
       <SectionTitle>Dela upp på</SectionTitle>
       <div className="flex flex-wrap gap-2">
-        {(['tags', 'kind', 'account', 'currency'] as const).map((d) => (
-          <button key={d} onClick={() => setDimension(d)}>
-            <Chip color={dimension === d ? 'var(--accent)' : 'rgba(255,255,255,0.45)'}>{labels[d]}</Chip>
+        {(Object.keys(DIMENSIONER) as (keyof typeof DIMENSIONER)[]).map((d) => (
+          <button key={d} onClick={() => setDimension(d)} aria-pressed={dimension === d}>
+            <Chip color={dimension === d ? 'var(--accent)' : 'rgba(255,255,255,0.45)'}>
+              {DIMENSIONER[d]}
+            </Chip>
           </button>
         ))}
       </div>
 
-      <SectionTitle>{labels[dimension]}</SectionTitle>
+      <SectionTitle>{DIMENSIONER[dimension]}</SectionTitle>
       <GlassCard>
-        <BarList
-          data={data.map((e) => ({
-            label: e.label,
-            value: e.value,
-            formatted: kr(e.value),
-            meta: `${(e.share * 100).toFixed(0)} %`,
-          }))}
-        />
+        {genomlyst && fel ? (
+          <div className="space-y-3">
+            <p className="text-[14px] leading-relaxed text-white/75">{fel}</p>
+            <Button rounded outline onClick={() => setForsok((n) => n + 1)}>
+              Försök igen
+            </Button>
+          </div>
+        ) : genomlyst && !genom ? (
+          <p className="text-[14px] text-[var(--ink-3)]">Läser vad fonderna äger…</p>
+        ) : (
+          <BarList
+            data={visade.map((e) => ({
+              label: e.label,
+              value: e.value,
+              formatted: kr(e.value),
+              meta: `${(e.share * 100).toFixed(1).replace('.', ',')} %`,
+            }))}
+          />
+        )}
       </GlassCard>
 
+      {genomlyst && genom && (
+        <div className="space-y-2 px-1 pt-3 text-[12px] leading-relaxed text-[var(--ink-3)]">
+          {dimension === 'bolag' && (
+            <p>
+              De {visade.length} största, över alla fonder och egna aktier. Siffrorna är en undre
+              gräns: Danske Invest visar bara de tio största innehaven per fond.
+            </p>
+          )}
+          {genom.luckor.map((l) => (
+            <p key={l.namn} className="text-[var(--ink-2)]">
+              {l.namn} räknas som okänt: {l.skal}.
+            </p>
+          ))}
+          {genom.kallor.map((k) => (
+            <p key={k.namn}>
+              {k.namn}: {KALLA[k.kalla]}, innehav per {k.datum}
+            </p>
+          ))}
+        </div>
+      )}
+      {dimension === 'currency' && (
+        <p className="px-1 pt-3 text-[12px] leading-relaxed text-[var(--ink-3)]">
+          Valutan innehavet handlas i. En fond i kronor kan ändå äga dollartillgångar, se Land.
+        </p>
+      )}
       {dimension === 'tags' && (
         <p className="px-1 pt-3 text-[12px] leading-relaxed text-[var(--ink-3)]">
           Ett innehav räknas fullt i varje tema det bär. Summan kan därför överstiga 100 % — det är

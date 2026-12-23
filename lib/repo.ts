@@ -328,6 +328,15 @@ export async function upsertHolding(db: Db, userId: string, h: Holding): Promise
   check(error, 'Kunde inte spara innehavet');
 }
 
+/** Bara kursen, så att en samtidig ändring av innehavet inte skrivs över. */
+export async function updatePrice(db: Db, id: string, kurs: number, datum: string): Promise<void> {
+  const { error } = await db
+    .from('holdings')
+    .update({ last_price: kurs, last_price_at: `${datum}T12:00:00Z` })
+    .eq('id', id);
+  check(error, 'Kunde inte spara kursen');
+}
+
 export async function deleteHolding(db: Db, id: string): Promise<void> {
   const { error } = await db.from('holdings').delete().eq('id', id);
   check(error, 'Kunde inte ta bort innehavet');
