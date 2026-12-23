@@ -25,10 +25,10 @@ interface Underlag {
 export function lagesrapport(u: Underlag): Punkt[] {
   const ut: Punkt[] = [];
   if (u.harForetag && u.totalt.ejFakturerat > 0) {
-    ut.push({ text: `${u.kr(u.totalt.ejFakturerat)} är vunnet men inte fakturerat`, href: '/foretag' });
+    ut.push({ text: `${u.kr(u.totalt.ejFakturerat)} är vunnet men inte fakturerat`, href: '/foretag/affarer' });
   }
   if (u.harForetag && u.manaden.fastaKostnader === 0) {
-    ut.push({ text: 'Fasta kostnader saknas, så nollpunkten är okänd', href: '/foretag' });
+    ut.push({ text: 'Fasta kostnader saknas, så nollpunkten är okänd', href: '/foretag/kostnader' });
   }
   if (u.utanKurs > 0) {
     ut.push({ text: `${u.utanKurs} av ${u.innehav} innehav saknar kurs`, href: '/kapital' });

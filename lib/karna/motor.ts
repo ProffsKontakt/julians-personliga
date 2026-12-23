@@ -221,7 +221,7 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, stilla: boolean):
       if (el.offsetWidth > 0) ankare = el;
     }
     sida = document.querySelector('.k-page');
-    dolt = document.querySelector('.k-sheet.-translate-y-full') !== null;
+    dolt = document.querySelector('.k-sheet.-translate-y-full, .sidopanel[open]') !== null;
   }
 
   function rita(nuTid: number, dt: number) {

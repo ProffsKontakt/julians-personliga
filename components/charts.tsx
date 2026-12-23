@@ -87,7 +87,7 @@ export function BarList({
                 <div
                   className="h-full rounded-full transition-[width] duration-500 ease-out"
                   style={{
-                    width: `${Math.max(share * 100, 1.5)}%`,
+                    width: share > 0 ? `${Math.max(share * 100, 1.5)}%` : 0,
                     backgroundColor: d.color ?? ACCENT,
                   }}
                 />
@@ -180,11 +180,16 @@ export function ColumnChart({
   format,
   height = 132,
   color = ACCENT,
+  vald = data.length - 1,
+  onValj,
 }: {
   data: { label: string; value: number }[];
   format: (n: number) => string;
   height?: number;
   color?: string;
+  /** Stapeln som visas när ingen pekas på. Den senaste om inget annat sägs. */
+  vald?: number;
+  onValj?: (i: number) => void;
 }) {
   const [active, setActive] = useState<number | null>(null);
 
@@ -199,7 +204,10 @@ export function ColumnChart({
   const negH = height - posH;
   const harNegativa = min < 0;
 
-  const shown = active !== null ? data[active] : data[data.length - 1];
+  const shown = data[active ?? vald];
+  // Två år av månader ska få plats på en telefon.
+  const glapp = data.length > 14 ? 2 : 8;
+  const bredd = data.length * 80;
 
   return (
     <div className="flex flex-col gap-2">
@@ -225,9 +233,12 @@ export function ColumnChart({
           />
         )}
 
-        <div className="flex h-full items-stretch justify-center gap-2">
+        <div
+          className="mx-auto flex h-full items-stretch"
+          style={{ gap: glapp, maxWidth: bredd }}
+        >
           {data.map((d, i) => {
-            const isActive = active === null ? i === data.length - 1 : active === i;
+            const isActive = i === (active ?? vald);
             const neg = d.value < 0;
             const andel = Math.abs(d.value) / span;
             return (
@@ -235,11 +246,11 @@ export function ColumnChart({
                 key={d.label}
                 type="button"
                 className="group relative flex h-full flex-1 flex-col"
-                style={{ maxWidth: 72 }}
                 onPointerEnter={() => setActive(i)}
                 onPointerLeave={() => setActive(null)}
                 onFocus={() => setActive(i)}
                 onBlur={() => setActive(null)}
+                onClick={onValj && (() => onValj(i))}
                 aria-label={`${d.label}: ${format(d.value)}`}
               >
                 {/* Positiv halva: stapeln växer uppåt från nollinjen. */}
@@ -274,7 +285,7 @@ export function ColumnChart({
         </div>
       </div>
 
-      <div className="flex justify-between">
+      <div className="mx-auto flex w-full justify-between" style={{ maxWidth: bredd }}>
         <span className="text-[11px]" style={{ color: INK_DIM }}>
           {data[0].label}
         </span>

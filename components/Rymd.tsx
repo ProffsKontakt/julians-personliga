@@ -32,6 +32,8 @@ export default function Rymd() {
     const fran = vagRef.current;
     if (fran === vag) return;
     vagRef.current = vag;
+    // Undersidor delar skal och form med sin flik: då är det inget byte.
+    if (flikNr(vag) === flikNr(fran)) return;
     document.documentElement.dataset.byte = flikNr(vag) >= flikNr(fran) ? 'fram' : 'bak';
     motor.current?.byt(lageFor(vag));
   }, [vag]);

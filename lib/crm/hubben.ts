@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PRODUKTER } from '../types.ts';
 
 /**
  * Hubben: bolagets eget system. Den äger sina affärer och månadssummor, och
@@ -16,6 +17,15 @@ const DAG = z.iso.date();
 const BELOPP = z.number().min(0).max(1e11);
 const OPPNA = ['lead', 'offert', 'forhandling'];
 
+const TEXT = z.string().min(1).max(300);
+
+const innehall = z.object({
+  produkter: z.array(z.enum(PRODUKTER)).min(1).max(PRODUKTER.length),
+  batteri: z.object({ marke: TEXT, modell: TEXT.nullable(), kwh: z.number().positive().max(1e4).nullable() }).nullable(),
+  paneler: z.number().positive().max(1e5).nullable(),
+  rader: z.array(z.object({ kategori: TEXT, namn: TEXT, antal: z.number().positive().max(1e6) })).max(100),
+});
+
 const affar = z
   .object({
     id: z.string().min(1).max(100),
@@ -27,6 +37,10 @@ const affar = z
     oppnad: DAG,
     stangd: DAG.nullable(),
     ungefar: z.boolean(),
+    // Saknas i svar från en äldre hubb. Då är de okända, inte fel.
+    saljare: TEXT.nullish(),
+    kalla: TEXT.nullish(),
+    innehall: innehall.nullish(),
   })
   .refine((a) => OPPNA.includes(a.status) === (a.stangd === null))
   .refine((a) => a.stangd === null || a.stangd >= a.oppnad)
@@ -76,6 +90,9 @@ export function tolkaHubben(kropp: unknown) {
       rorlig_kostnad: a.rorlig_kostnad ?? 0,
       oppnad: a.oppnad,
       stangd: a.stangd,
+      saljare: a.saljare ?? null,
+      kalla: a.kalla ?? null,
+      innehall: a.innehall ?? null,
       note: a.ungefar ? 'Stängningsdatumet är uppskattat.' : null,
     })),
     kostnader: manader.flatMap((m) =>

@@ -25,6 +25,19 @@ test('affärer och månader blir rader', () => {
   ]);
 });
 
+const innehall = {
+  produkter: ['sol', 'batteri'], batteri: { marke: 'Märke', modell: null, kwh: 10 }, paneler: 12,
+  rader: [{ kategori: 'Batteri', namn: 'B', antal: 1 }],
+};
+
+test('säljare och innehåll följer med, och ett äldre svar utan dem godtas', () => {
+  const [ny, gammal] = tolkaHubben(
+    svar([{ ...vunnen, saljare: 'S', kalla: 'Mässa', innehall }, oppen]),
+  ).affarer;
+  assert.deepEqual([ny.saljare, ny.kalla, ny.innehall], ['S', 'Mässa', innehall]);
+  assert.deepEqual([gammal.saljare, gammal.kalla, gammal.innehall], [null, null, null]);
+});
+
 test('ett svar som inte stämmer avvisas helt', () => {
   const fel = [
     null,
@@ -42,6 +55,8 @@ test('ett svar som inte stämmer avvisas helt', () => {
     svar([{ ...vunnen, belopp: -1 }]),
     svar([{ ...vunnen, oppnad: '2026-13-01' }]),
     svar([{ ...vunnen, status: 'annat' }]),
+    svar([{ ...vunnen, innehall: { ...innehall, produkter: ['annat'] } }]),
+    svar([{ ...vunnen, innehall: { ...innehall, rader: null } }]),
   ];
   for (const f of fel) assert.throws(() => tolkaHubben(f), JSON.stringify(f));
 });

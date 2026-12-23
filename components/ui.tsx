@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 /**
@@ -212,10 +213,13 @@ export function Tabs<T extends string>({
   value,
   onChange,
   options,
+  lankar,
 }: {
   value: T;
-  onChange: (next: T) => void;
+  onChange?: (next: T) => void;
   options: readonly (readonly [T, string])[];
+  /** Fliken är en egen sida: varje fält blir en länk dit. */
+  lankar?: Record<T, string>;
 }) {
   const rad = useRef<HTMLDivElement>(null);
   const [lage, setLage] = useState<{ x: number; w: number } | null>(null);
@@ -254,24 +258,29 @@ export function Tabs<T extends string>({
       )}
       {options.map(([key, label]) => {
         const active = key === value;
-        return (
-          <button
-            key={key}
-            role="tab"
-            aria-selected={active}
-            onClick={() => {
-              if (!active) setByten((n) => n + 1);
-              onChange(key);
-            }}
-            className={`relative rounded-full py-2 font-medium transition-colors duration-200 ${
-              // Fyra flikar eller fler får inte plats i lika breda fält på en telefon.
-              options.length > 4
-                ? 'flex-auto px-1 text-[12px] sm:px-3 sm:text-[14px]'
-                : options.length > 3
-                  ? 'flex-auto px-1.5 text-[13px] sm:px-3 sm:text-[14px]' : 'flex-1 px-3 text-[14px]'
-            }`}
-            style={{ color: active ? 'var(--accent)' : 'var(--ink-2)' }}
-          >
+        const falt = {
+          role: 'tab',
+          'aria-selected': active,
+          onClick: () => {
+            if (!active) setByten((n) => n + 1);
+            onChange?.(key);
+          },
+          // Fyra flikar eller fler får inte plats i lika breda fält på en telefon.
+          className: `relative rounded-full py-2 text-center font-medium transition-colors duration-200 ${
+            options.length > 4
+              ? 'flex-auto px-1 text-[12px] sm:px-3 sm:text-[14px]'
+              : options.length > 3
+                ? 'flex-auto px-1.5 text-[13px] sm:px-3 sm:text-[14px]'
+                : 'flex-1 px-3 text-[14px]'
+          }`,
+          style: { color: active ? 'var(--accent)' : 'var(--ink-2)' },
+        };
+        return lankar ? (
+          <Link key={key} href={lankar[key]} prefetch {...falt}>
+            {label}
+          </Link>
+        ) : (
+          <button key={key} {...falt}>
             {label}
           </button>
         );
