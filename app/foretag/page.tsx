@@ -2,6 +2,7 @@
 
 import { Block, Button, Sheet } from 'konsta/react';
 import { useMemo, useState } from 'react';
+import Affarsimport from '@/components/Affarsimport';
 import { BarList, ColumnChart } from '@/components/charts';
 import { CompanyForm, CompanySwitcher } from '@/components/CompanySwitcher';
 import { IconPlus } from '@/components/icons';
@@ -25,9 +26,12 @@ import {
   tb,
   tg,
 } from '@/lib/analytics';
+import { affarstabell } from '@/lib/affarsimport';
 import { arManad, bytFran, galler, kostnaderPerManad } from '@/lib/fastakostnader';
 import { COST_META, STATUS_META } from '@/lib/foretag';
+import { laddaNer } from '@/lib/laddaner';
 import { useStore } from '@/lib/store';
+import { tillCsv } from '@/lib/tabell';
 import { talTillText, tolkaTal } from '@/lib/tal';
 import {
   COST_CATEGORIES,
@@ -57,6 +61,7 @@ export default function ForetagPage() {
   const [costOpen, setCostOpen] = useState(false);
   const [editingCost, setEditingCost] = useState<FixedCost | undefined>();
   const [bolagOpen, setBolagOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   // Byts efter varje sparad rad, så nästa formulär börjar tomt. Avbryter man
   // ligger det påbörjade kvar.
   const [omgang, setOmgang] = useState(0);
@@ -124,9 +129,14 @@ export default function ForetagPage() {
             title={activeCompany ? `Inga affärer i ${activeCompany.namn} än` : 'Inga affärer än'}
             body="Lägg in en affär med värde och rörlig kostnad — material, underentreprenör, installationstid. Täckningsbidraget räknas ut därifrån. Fasta kostnader läggs in under Kostnader och dras av först på resultatraden, för det är den skillnaden som gör TB meningsfullt."
             action={
-              <Button rounded className="btn-tron mt-2" onClick={() => setDealOpen(true)}>
-                Lägg in första affären
-              </Button>
+              <div className="mt-2 flex flex-col gap-2">
+                <Button rounded className="btn-tron" onClick={() => setDealOpen(true)}>
+                  Lägg in första affären
+                </Button>
+                <Button rounded outline onClick={() => setImportOpen(true)}>
+                  Importera från CRM eller Excel
+                </Button>
+              </div>
             }
           />
         </Block>
@@ -149,6 +159,14 @@ export default function ForetagPage() {
                 setDealOpen(true);
               }}
               onRemove={removeDeal}
+              onImport={() => setImportOpen(true)}
+              onExport={() =>
+                void laddaNer(
+                  new File([tillCsv(affarstabell(deals))], `affarer-${today()}.csv`, {
+                    type: 'text/csv',
+                  }),
+                )
+              }
             />
           )}
           {view === 'kostnader' && (
@@ -200,6 +218,7 @@ export default function ForetagPage() {
         }}
       />
 
+      <Affarsimport opened={importOpen} onClose={() => setImportOpen(false)} />
       <CompanyForm opened={bolagOpen} onClose={() => setBolagOpen(false)} />
     </Shell>
   );
@@ -332,10 +351,14 @@ function Affarer({
   deals,
   onEdit,
   onRemove,
+  onImport,
+  onExport,
 }: {
   deals: Deal[];
   onEdit: (d: Deal) => void;
   onRemove: (id: string) => Promise<boolean>;
+  onImport: () => void;
+  onExport: () => void;
 }) {
   const [filter, setFilter] = useState<'alla' | 'oppna' | 'vunna'>('alla');
 
@@ -395,6 +418,14 @@ function Affarer({
           })}
         </ul>
       </GlassCard>
+      <div className="mt-3 flex gap-2">
+        <Button rounded outline onClick={onImport}>
+          Importera
+        </Button>
+        <Button rounded outline onClick={onExport} disabled={deals.length === 0}>
+          Till Excel
+        </Button>
+      </div>
     </>
   );
 }

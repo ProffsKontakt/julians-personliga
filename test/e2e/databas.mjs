@@ -138,7 +138,9 @@ http
             })),
           );
         }
-        return svara(rader);
+        // Som databasen: högst 1 000 rader, utan att säga till.
+        const fran = Number(url.searchParams.get('offset') ?? 0);
+        return svara(rader.slice(fran, fran + 1000));
       }
       if (req.method === 'POST') {
         const nya = [kropp].flat().map((r) => ({ id: randomUUID(), created_at: new Date().toISOString(), ...r }));
@@ -157,10 +159,11 @@ http
       if (req.method === 'DELETE') {
         // receipt_items rensas per kvitto: receipt_id=eq.X&id=not.in.(a,b)
         const kvitto = url.searchParams.get('receipt_id')?.replace(/^eq\./, '');
+        const ids = id?.match(/^in\.\((.*)\)$/)?.[1].split(',') ?? [];
         const behall = id?.match(/^not\.in\.\((.*)\)$/)?.[1].split(',') ?? [];
         db[tabell] = kvitto
           ? rader.filter((r) => r.receipt_id !== kvitto || behall.includes(r.id))
-          : rader.filter((r) => r.id !== id);
+          : rader.filter((r) => r.id !== id && !ids.includes(r.id));
         return svara([]);
       }
       return svara({}, 405);

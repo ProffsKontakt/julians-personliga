@@ -46,6 +46,8 @@ export function Valj({
     <label className="flex min-w-0 flex-col gap-1.5">
       <span className="micro">{label}</span>
       <select
+        // Annars räknas alternativen in i fältets namn för skärmläsare.
+        aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         className="field px-3 py-2.5 text-[16px]"

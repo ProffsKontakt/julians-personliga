@@ -3,6 +3,7 @@ import type { Database } from './supabase/types';
 import { SEED_EXERCISES } from './seed';
 import {
   EMPTY_STATE,
+  SCHEMA_VERSION,
   type CashFlow,
   type Kalla,
   type Company,
@@ -32,17 +33,75 @@ const maybe = (v: unknown): number | undefined =>
 /* Läsning                                                             */
 /* ------------------------------------------------------------------ */
 
+const SIDA = 1000;
+
+/**
+ * Databasen svarar med högst 1 000 rader och säger inte till när det finns
+ * fler. Läs sida för sida, annars försvinner resten tyst. Sorteringen måste
+ * vara entydig (id sist), annars kan en rad hamna mellan två sidor.
+ */
+async function alla<T>(
+  sida: (fran: number, till: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+): Promise<{ data: T[]; error: { message: string } | null }> {
+  const data: T[] = [];
+  for (;;) {
+    const svar = await sida(data.length, data.length + SIDA - 1);
+    if (svar.error) return { data, error: svar.error };
+    data.push(...(svar.data ?? []));
+    if ((svar.data?.length ?? 0) < SIDA) return { data, error: null };
+  }
+}
+
+const TABELLER = [
+  'companies',
+  'deals',
+  'fixed_costs',
+  'holdings',
+  'cashflows',
+  'receipts',
+  'receipt_items',
+  'exercises',
+  'programs',
+  'workouts',
+  'workout_sets',
+] as const;
+
+export interface Sakerhetskopia {
+  skapad: string;
+  version: number;
+  tabeller: Record<string, unknown[]>;
+}
+
+/** Raderna precis som de ligger i databasen, med id, så att de går att lägga tillbaka. */
+export async function exportera(db: Db): Promise<Sakerhetskopia> {
+  const tabeller: Record<string, unknown[]> = {};
+  await Promise.all(
+    TABELLER.map(async (t) => {
+      const { data, error } = await alla<unknown>((a, b) =>
+        db.from(t).select('*').order('id').range(a, b),
+      );
+      check(error, `Kunde inte läsa ${t}`);
+      tabeller[t] = data;
+    }),
+  );
+  return { skapad: new Date().toISOString(), version: SCHEMA_VERSION, tabeller };
+}
+
 export async function loadAll(db: Db, userId: string): Promise<HubState> {
   const [receipts, holdings, cashflows, bild, exercises, workouts, companies, deals, fixedCosts] =
     await Promise.all([
       loadReceipts(db),
       db.from('holdings').select('*').order('created_at', { ascending: false }),
-      db.from('cashflows').select('*').order('date', { ascending: false }),
+      alla((a, b) =>
+        db.from('cashflows').select('*').order('date', { ascending: false }).order('id').range(a, b),
+      ),
       db.from('omvarldsbilder').select('*').limit(1),
       db.from('exercises').select('*').order('name'),
       loadWorkouts(db),
       db.from('companies').select('*').order('created_at'),
-      db.from('deals').select('*').order('oppnad', { ascending: false }),
+      alla((a, b) =>
+        db.from('deals').select('*').order('oppnad', { ascending: false }).order('id').range(a, b),
+      ),
       db.from('fixed_costs').select('*').order('manad', { ascending: false }),
     ]);
 
@@ -172,10 +231,14 @@ export async function loadAll(db: Db, userId: string): Promise<HubState> {
 }
 
 async function loadReceipts(db: Db): Promise<Receipt[]> {
-  const { data, error } = await db
-    .from('receipts')
-    .select('*, receipt_items(*)')
-    .order('purchased_at', { ascending: false });
+  const { data, error } = await alla((a, b) =>
+    db
+      .from('receipts')
+      .select('*, receipt_items(*)')
+      .order('purchased_at', { ascending: false })
+      .order('id')
+      .range(a, b),
+  );
   check(error, 'Kunde inte läsa kvittona');
 
   return (data ?? []).map((r) => ({
@@ -208,10 +271,14 @@ async function loadReceipts(db: Db): Promise<Receipt[]> {
 }
 
 async function loadWorkouts(db: Db): Promise<Workout[]> {
-  const { data, error } = await db
-    .from('workouts')
-    .select('*, workout_sets(*)')
-    .order('date', { ascending: false });
+  const { data, error } = await alla((a, b) =>
+    db
+      .from('workouts')
+      .select('*, workout_sets(*)')
+      .order('date', { ascending: false })
+      .order('id')
+      .range(a, b),
+  );
   check(error, 'Kunde inte läsa passen');
 
   return (data ?? []).map((w) => {
@@ -515,8 +582,8 @@ export async function deleteCompany(db: Db, id: string): Promise<void> {
   check(error, 'Kunde inte ta bort bolaget');
 }
 
-export async function upsertDeal(db: Db, userId: string, d: Deal): Promise<void> {
-  const row = {
+function dealRad(userId: string, d: Omit<Deal, 'id' | 'createdAt'>) {
+  return {
     user_id: userId,
     company_id: d.companyId,
     kund: d.kund,
@@ -538,12 +605,35 @@ export async function upsertDeal(db: Db, userId: string, d: Deal): Promise<void>
     extern_id: d.ursprung === 'crm' ? (d.externId ?? null) : null,
     synkad_at: d.synkadAt ?? null,
   };
+}
 
+export async function upsertDeal(db: Db, userId: string, d: Deal): Promise<void> {
+  const row = dealRad(userId, d);
   const { error } = isUuid(d.id)
     ? await db.from('deals').update(row).eq('id', d.id)
     : await db.from('deals').insert(row);
 
   check(error, 'Kunde inte spara affären');
+}
+
+/** Alla i ETT anrop, alltså alla eller ingen. Svarar med de nya id:na. */
+export async function insertDeals(
+  db: Db,
+  userId: string,
+  deals: Omit<Deal, 'id' | 'createdAt'>[],
+): Promise<string[]> {
+  const rader = deals.map((d) => ({ id: crypto.randomUUID(), ...dealRad(userId, d) }));
+  const { error } = await db.from('deals').insert(rader);
+  check(error, 'Kunde inte lägga in affärerna');
+  return rader.map((r) => r.id);
+}
+
+export async function deleteDeals(db: Db, ids: string[]): Promise<void> {
+  // Id:na står i adressen, som har en längsta längd.
+  for (let i = 0; i < ids.length; i += 100) {
+    const { error } = await db.from('deals').delete().in('id', ids.slice(i, i + 100));
+    check(error, 'Kunde inte ta bort alla affärer');
+  }
 }
 
 export async function deleteDeal(db: Db, id: string): Promise<void> {

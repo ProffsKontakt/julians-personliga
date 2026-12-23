@@ -275,6 +275,18 @@ Resultat             = Σ TB (vunna) − Σ fasta kostnader för månaden
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
   webbläsaren, och där ligger bara Supabase-URL och den publika nyckeln.
 
+## Import, export och kontroll
+
+- **Databasen svarar med högst 1 000 rader och säger inte till.** Tabeller som kan
+  bli stora läses med `alla()` i `lib/repo.ts`, med id sist i sorteringen.
+- **Affärsimporten** (`lib/affarsimport.ts`, `lib/tabell.ts`) gissar aldrig tyst: en
+  rad med oläsligt belopp, tvetydigt datum eller okänd status hoppas över med
+  radnummer och skäl. Alla rader skrivs i ett anrop. Importerade affärer är
+  `manuell`, inte `crm`, så de går att ändra i appen.
+- **Säkerhetskopian** på Konto innehåller tabellernas rader oförändrade. En ny
+  tabell med egen data ska in i `TABELLER` i `lib/repo.ts`.
+- **`/api/status`** provar de externa tjänsterna på riktigt och visas på Konto.
+
 ## Inmatning och sparande
 
 - Tal som en människa skrivit läses med `tolkaTal()` i `lib/tal.ts`, aldrig
