@@ -4,6 +4,7 @@ import { Block, Button } from 'konsta/react';
 import { useState } from 'react';
 import { IconCheck, IconWarning } from '@/components/icons';
 import Anslutningar from '@/components/Anslutningar';
+import Rorelse from '@/components/Rorelse';
 import Sakerhetskopia from '@/components/Sakerhetskopia';
 import Shell from '@/components/Shell';
 import Tvafaktor from '@/components/Tvafaktor';
@@ -97,6 +98,9 @@ export default function KontoPage() {
             </div>
           )}
         </GlassCard>
+
+        <SectionTitle>Rörelse</SectionTitle>
+        <Rorelse />
 
         <SectionTitle>Säkerhetskopia</SectionTitle>
         <Sakerhetskopia />

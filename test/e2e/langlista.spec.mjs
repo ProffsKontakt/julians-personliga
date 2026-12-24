@@ -19,19 +19,25 @@ for (const [namn, viewport] of [['telefon', { width: 393, height: 852 }], ['dato
     const matt = await page.evaluate(async () => {
       const kort = document.querySelector('.pane:has(li:nth-child(6))');
       const rubrik = kort.previousElementSibling;
-      // Tryck ned kortet så att bara överkanten syns, mitt i infällningen.
-      rubrik.style.paddingTop = `${innerHeight - rubrik.getBoundingClientRect().bottom - 40}px`;
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      // Res kortet på nytt och frys det strax efter starten.
+      delete kort.dataset.in;
+      void kort.offsetHeight;
+      kort.dataset.in = '';
+      const [resning] = kort.getAnimations();
+      resning.pause();
+      resning.currentTime = resning.effect.getTiming().delay + 30;
       const k = kort.getBoundingClientRect();
       return {
+        namn: resning.animationName,
         opacitet: Number(getComputedStyle(kort).opacity),
         avstand: k.top - rubrik.getBoundingClientRect().bottom,
         bredd: k.width - kort.offsetWidth,
       };
     });
+    expect(matt.namn).toBe('res-upp-lang');
     expect(matt.opacitet).toBeLessThan(1);
     expect(matt.avstand).toBeGreaterThanOrEqual(0);
-    expect(matt.avstand).toBeLessThan(30);
+    expect(matt.avstand).toBeLessThan(40);
     expect(Math.abs(matt.bredd)).toBeLessThan(1);
     if (process.env.BILD) {
       await page.reload();

@@ -180,3 +180,14 @@ export function form(namn: Form): Float32Array {
   if (!f) klara.set(namn, (f = BYGGARE[namn]()));
   return f;
 }
+
+/** Punkterna utspridda långt utanför formen. Där börjar kärnan innan den samlar sig. */
+export function utspritt(slump: Float32Array): Float32Array {
+  const ut = new Float32Array(PUNKTER * 3);
+  for (let i = 0; i < PUNKTER; i++) {
+    const v = slump[i] * TAU;
+    const r = 1.7 + slump[(i * 13 + 5) % PUNKTER] * 1.9;
+    ut.set([Math.cos(v) * r, (slump[(i * 29 + 11) % PUNKTER] - 0.5) * 3.4, Math.sin(v) * r * 0.55], i * 3);
+  }
+  return ut;
+}

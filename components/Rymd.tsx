@@ -3,10 +3,14 @@
 import { usePathname } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Lage, Motor } from '@/lib/karna/motor';
+import { fragaOmLutning, lasLutning, lasRorelse, vidAndrad } from '@/lib/rorelse';
 import { arAktiv, FLIKAR } from './flikar';
 
 const FARG = { bla: [110 / 255, 226 / 255, 1], rod: [1, 90 / 255, 45 / 255] } as const;
 const FORM = { '/': 'klot', '/foretag': 'torn', '/kapital': 'mynt', '/kvitton': 'kvitto', '/kraft': 'hantel' } as const;
+
+/** Undersidorna i den ordning deras flikar ligger. */
+const UNDERSIDOR = ['/foretag', '/foretag/mal', '/foretag/affarer', '/foretag/analys', '/foretag/kostnader'];
 
 const flikNr = (vag: string) => FLIKAR.findIndex((f) => arAktiv(f.href, vag));
 
@@ -34,15 +38,20 @@ export default function Rymd() {
     const fran = vagRef.current;
     if (fran === vag) return;
     vagRef.current = vag;
-    // Undersidor delar skal och form med sin flik: då är det inget byte.
-    if (flikNr(vag) === flikNr(fran)) return;
-    document.documentElement.dataset.byte = flikNr(vag) >= flikNr(fran) ? 'fram' : 'bak';
+    const samma = flikNr(vag) === flikNr(fran);
+    const steg = samma ? UNDERSIDOR.indexOf(vag) - UNDERSIDOR.indexOf(fran) : flikNr(vag) - flikNr(fran);
+    document.documentElement.dataset.hall = steg >= 0 ? 'fram' : 'bak';
+    // Undersidor delar skal och form med sin flik. Då rör sig bara korten.
+    if (samma) return;
+    document.documentElement.dataset.byte = '';
     motor.current?.byt(lageFor(vag));
   }, [vag]);
 
   useEffect(() => {
     const el = canvas.current!;
     const rorelse = matchMedia('(prefers-reduced-motion: reduce)');
+    // Minska rörelse gäller bara den som valt att följa enheten, se lib/rorelse.ts.
+    const lugn = () => lasRorelse() === 'enhet' && rorelse.matches;
     let borta = false;
 
     const starta = async () => {
@@ -51,10 +60,14 @@ export default function Rymd() {
       motor.current?.stang();
       motor.current = null;
       try {
-        motor.current = starta(el, lageFor(vagRef.current), rorelse.matches, () => {
-          document.documentElement.dataset.rymd = 'sparsam';
+        motor.current = starta(el, lageFor(vagRef.current), {
+          stilla: lugn(),
+          lutning: lasLutning(),
+          vidSparsam: () => {
+            document.documentElement.dataset.rymd = 'sparsam';
+          },
         });
-        document.documentElement.dataset.rymd = rorelse.matches ? 'stilla' : '';
+        document.documentElement.dataset.rymd = lugn() ? 'stilla' : '';
       } catch {
         // Utan WebGL2 står den stilla bakgrunden i .ambient kvar.
         delete document.documentElement.dataset.rymd;
@@ -86,6 +99,10 @@ export default function Rymd() {
     el.addEventListener('webglcontextlost', tappad);
     el.addEventListener('webglcontextrestored', igen);
     rorelse.addEventListener('change', igen);
+    const sluta = vidAndrad(igen);
+    // iPhone glömmer lovet när appen stängs, och ger det bara på ett tryck.
+    const fraga = () => lasLutning() && void fragaOmLutning();
+    document.addEventListener('click', fraga, { once: true });
     document.addEventListener('visibilitychange', nyDuk);
     // Safari saknar requestIdleCallback.
     const id = setTimeout(igen, 120);
@@ -97,6 +114,8 @@ export default function Rymd() {
       el.removeEventListener('webglcontextlost', tappad);
       el.removeEventListener('webglcontextrestored', igen);
       rorelse.removeEventListener('change', igen);
+      sluta();
+      document.removeEventListener('click', fraga);
       motor.current?.stang();
       motor.current = null;
     };

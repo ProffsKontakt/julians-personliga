@@ -6,7 +6,7 @@ import { useMemo } from 'react';
 import { ColumnChart, Reactor, StackedShare, TIER_COLORS } from '@/components/charts';
 import { IconArrowRight } from '@/components/icons';
 import Shell from '@/components/Shell';
-import { GlassCard, Grid, RuleHeading, StatTile } from '@/components/ui';
+import { GlassCard, Grid, RuleHeading, Siffra, StatTile } from '@/components/ui';
 import {
   businessByMonth,
   buildInsights,
@@ -124,7 +124,7 @@ export default function HomePage() {
                   textShadow: '0 0 28px rgb(var(--accent-rgb) / 0.75), 0 1px 10px rgb(0 0 0 / 0.9)',
                 }}
               >
-                {harForetag ? kr(foretag.resultat) : '–'}
+                <Siffra>{harForetag ? kr(foretag.resultat) : '–'}</Siffra>
               </span>
               <span className="mt-2 text-[12px] text-[var(--ink-2)]">
                 {harForetag ? monthLongLabel(manad) : 'Inga affärer inlagda'}
@@ -420,7 +420,7 @@ function Kpi({ label, value, sub }: { label: string; value: string; sub: string 
     <div className="flex flex-col gap-1">
       <span className="micro !text-[10px]">{label}</span>
       <span className="tnum text-[20px] leading-tight font-semibold text-white sm:text-[24px]">
-        {value}
+        <Siffra>{value}</Siffra>
       </span>
       <span className="text-[11px] leading-snug text-[var(--ink-3)]">{sub}</span>
     </div>
@@ -431,7 +431,9 @@ function Mini({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col gap-1">
       <span className="micro !text-[10px]">{label}</span>
-      <span className="tnum text-[17px] font-semibold text-white">{value}</span>
+      <span className="tnum text-[17px] font-semibold text-white">
+        <Siffra>{value}</Siffra>
+      </span>
     </div>
   );
 }

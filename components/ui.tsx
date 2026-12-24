@@ -106,7 +106,9 @@ export function StatTile({
     >
       <div className="flex flex-col gap-1">
         <span className="micro">{label}</span>
-        <span className={`tnum font-semibold break-words text-white ${size}`}>{value}</span>
+        <span className={`tnum font-semibold break-words text-white ${size}`}>
+          <Siffra>{value}</Siffra>
+        </span>
         {delta && (
           <span className="tnum text-[13px] font-medium" style={{ color: toneColor }}>
             {delta}
@@ -115,6 +117,17 @@ export function StatTile({
       </div>
       {hint && <span className="mt-2 text-[11px] leading-snug text-[var(--ink-3)]">{hint}</span>}
     </GlassCard>
+  );
+}
+
+/** En siffra som fälls om när den ändras. Första gången står den bara där. */
+export function Siffra({ children }: { children: string }) {
+  const [nu, setNu] = useState({ text: children, byten: 0 });
+  if (nu.text !== children) setNu({ text: children, byten: nu.byten + 1 });
+  return (
+    <span key={nu.byten} className={nu.byten > 0 ? 'siffra' : undefined}>
+      {children}
+    </span>
   );
 }
 
