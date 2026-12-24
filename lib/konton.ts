@@ -6,6 +6,7 @@ export const KONTOTYP: Record<AccountType, string> = {
   KF: 'Kapitalförsäkring',
   AF: 'Aktie- och fondkonto',
   PENSION: 'Pension',
+  SPAR: 'Spar- eller bankkonto',
   ANNAT: 'Annat konto',
 };
 
@@ -41,9 +42,26 @@ export interface Kontolage {
   harFloden: boolean;
 }
 
+export interface Cash {
+  summa: number;
+  /** Konton med inskrivet belopp, även noll kronor. */
+  kanda: number;
+  okanda: number;
+}
+
+/** All inskriven cash. Ett konto utan belopp är okänt, inte tomt. */
+export function cashPaKonton(konton: Konto[]): Cash {
+  const kanda = konton.filter((k) => k.saldo !== undefined);
+  return {
+    summa: kanda.reduce((a, k) => a + k.saldo!, 0),
+    kanda: kanda.length,
+    okanda: konton.length - kanda.length,
+  };
+}
+
 /**
- * Värde och egna pengar per konto. Ett saldo går inte att räkna ut: appen vet
- * inte vad som ligger oinvesterat.
+ * Innehavens värde och egna pengar per konto. Cash räknas aldrig fram ur
+ * insättningarna: köpen finns inte med där. Den skrivs in för hand.
  */
 export function perKonto(
   konton: Konto[],

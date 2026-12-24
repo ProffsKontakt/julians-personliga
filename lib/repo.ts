@@ -117,7 +117,15 @@ const LASARE: Lasare = {
   konton: async (db) => {
     const { data, error } = await db.from('konton').select('*').order('namn');
     check(error, 'Kunde inte läsa kontona');
-    return (data ?? []).map((k) => ({ id: k.id, bankId: k.bank_id, namn: k.namn, typ: k.typ }));
+    return (data ?? []).map((k) => ({
+      id: k.id,
+      bankId: k.bank_id,
+      namn: k.namn,
+      typ: k.typ,
+      // maybe(), inte n(): en okänd cash är inte noll kronor.
+      saldo: maybe(k.saldo),
+      saldoPer: k.saldo_per ?? undefined,
+    }));
   },
 
   holdings: async (db) => {
@@ -508,7 +516,15 @@ export async function deleteBank(db: Db, id: string): Promise<void> {
 export async function saveKonto(db: Db, userId: string, k: Konto): Promise<void> {
   const { error } = await db
     .from('konton')
-    .upsert({ id: k.id, user_id: userId, bank_id: k.bankId, namn: k.namn, typ: k.typ });
+    .upsert({
+      id: k.id,
+      user_id: userId,
+      bank_id: k.bankId,
+      namn: k.namn,
+      typ: k.typ,
+      saldo: k.saldo ?? null,
+      saldo_per: k.saldoPer ?? null,
+    });
   check(error, 'Kunde inte spara kontot');
 }
 

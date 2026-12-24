@@ -112,6 +112,15 @@ do $$ begin
       values (auth.uid(), '00000000-0000-0000-0000-0000000000d1', 'Ett', 'AF');
     raise exception 'två konton med samma namn i en bank' using errcode = 'P0001';
   exception when unique_violation then null; end;
+  begin
+    update konton set saldo = 5;
+    raise exception 'cash utan datum godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+  begin
+    update konton set saldo = -1, saldo_per = '2026-01-01';
+    raise exception 'negativ cash godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+  update konton set saldo = 0, saldo_per = '2026-01-01', typ = 'SPAR';
   delete from banker;
   assert (select count(*) from konton) = 0, 'kontona blev kvar utan bank';
   assert (select count(*) from cashflows where konto_id is null and till_konto_id is null) = 2, 'insättningar försvann med banken';

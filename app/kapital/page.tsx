@@ -15,7 +15,7 @@ import { Chip, EmptyState, GlassCard, Row, SectionTitle, StatTile, Tabs } from '
 import { concentrationWarnings, exposureBy, summarize, valuate } from '@/lib/analytics';
 import { arFond, genomlysPortfolj } from '@/lib/exponering';
 import { useFondinnehav } from '@/lib/fondsvar';
-import { bankFor, kontotext } from '@/lib/konton';
+import { bankFor, cashPaKonton, kontonamn, kontotext, type Cash } from '@/lib/konton';
 import { useKurser } from '@/lib/kurser';
 import { useStore } from '@/lib/store';
 import { talTillText } from '@/lib/tal';
@@ -46,6 +46,7 @@ export default function KapitalPage() {
     () => valuate(holdings, fx).sort((a, b) => b.marketValue - a.marketValue),
     [holdings, fx],
   );
+  const cash = useMemo(() => cashPaKonton(state.konton), [state.konton]);
   const warnings = useMemo(() => concentrationWarnings(holdings, fx), [holdings, fx]);
 
   async function handleSave(holding: Holding) {
@@ -59,7 +60,7 @@ export default function KapitalPage() {
   return (
     <Shell
       title="Kapital"
-      subtitle={ready ? `${holdings.length} innehav · ${kr(summary.marketValue)}` : 'Läser…'}
+      subtitle={ready ? `${holdings.length} innehav · ${kr(summary.marketValue + cash.summa)}` : 'Läser…'}
       right={
         <button
           onClick={() => {
@@ -92,7 +93,8 @@ export default function KapitalPage() {
       {view === 'konton' ? (
         <Kontovy valuations={valuations} summary={summary} onOppna={setKontoark} onFlode={setFlode} />
       ) : holdings.length === 0 ? (
-        <Block className="!mt-6">
+        <Block className="!mt-6 space-y-3">
+          {cash.kanda > 0 && <StatTile label="Cash" value={kr(cash.summa)} hint="Inskrivet under Konton" />}
           <EmptyState
             title="Tom portfölj"
             body="Lägg in aktier, fonder och ETF:er med antal och GAV. Kurs är valfri — utan den värderas innehavet till anskaffningsvärde, och appen säger det rakt ut i stället för att visa en påhittad siffra."
@@ -106,6 +108,8 @@ export default function KapitalPage() {
       ) : view === 'portfolj' ? (
         <Portfolio
           summary={summary}
+          cash={cash}
+          onKonton={() => setView('konton')}
           valuations={valuations}
           warnings={warnings}
           kursfel={kursfel}
@@ -143,6 +147,8 @@ export default function KapitalPage() {
 
 function Portfolio({
   summary,
+  cash,
+  onKonton,
   valuations,
   warnings,
   kursfel,
@@ -150,6 +156,8 @@ function Portfolio({
   onRemove,
 }: {
   summary: ReturnType<typeof summarize>;
+  cash: Cash;
+  onKonton: () => void;
   valuations: ReturnType<typeof valuate>;
   warnings: string[];
   kursfel: string | null;
@@ -164,6 +172,14 @@ function Portfolio({
     <Block className="!mt-0 space-y-0">
       <SectionTitle>Ställning</SectionTitle>
       <div className="grid grid-cols-2 gap-3">
+        {cash.kanda > 0 && (
+          <StatTile
+            label="Totalt"
+            value={kr(summary.marketValue + cash.summa)}
+            hint={`Varav cash ${kr(cash.summa)}${cash.okanda > 0 ? `. ${cash.okanda} ${cash.okanda === 1 ? 'konto' : 'konton'} har okänd cash` : ''}`}
+            className="col-span-2"
+          />
+        )}
         <StatTile
           label="Marknadsvärde"
           value={kr(summary.marketValue)}
@@ -177,12 +193,22 @@ function Portfolio({
         />
       </div>
 
+      {cash.kanda === 0 && (
+        <button
+          type="button"
+          onClick={onKonton}
+          className="w-full px-1 pt-3 text-left text-[13px] font-medium text-[var(--accent)]"
+        >
+          Har du cash på ett konto? Lägg in den under Konton
+        </button>
+      )}
+
       {summary.unpricedCount > 0 && (
         <GlassCard className="mt-3 flex items-start gap-3">
           <IconWarning className="w-5 h-5 shrink-0 text-[#ff6b4a]" />
           <p className="text-[14px] leading-relaxed text-white/70">
             {summary.unpricedCount} innehav saknar kurs och räknas till anskaffningsvärde. Det gör
-            att {(summary.staleShare * 100).toFixed(0)} % av portföljvärdet ovan är en placeholder,
+            att {(summary.staleShare * 100).toFixed(0)} % av marknadsvärdet ovan är en placeholder,
             inte en marknadsvärdering.
           </p>
         </GlassCard>
@@ -298,6 +324,19 @@ function Exposure({
     () => (svar ? genomlysPortfolj(valuate(holdings, fx), svar) : null),
     [holdings, svar, fx],
   );
+  // Cash har ingen sektor, inget land och inget tema.
+  const cash = konton.filter((k) => (k.saldo ?? 0) > 0);
+  const cashrader = cash.map((k) => ({
+    value: k.saldo!,
+    label:
+      dimension === 'bank'
+        ? bankFor({ kontoId: k.id, account: k.typ }, banker, konton)!.namn
+        : dimension === 'konto'
+          ? kontonamn(k.id, banker, konton)!
+          : dimension === 'currency'
+            ? 'SEK'
+            : 'cash',
+  }));
   const genomlyst = dimension === 'sektorer' || dimension === 'lander' || dimension === 'bolag';
   const data = genomlyst
     ? (genom?.[dimension] ?? [])
@@ -309,6 +348,7 @@ function Exposure({
             ? (h) => kontotext(h, banker, konton)
             : dimension,
         fx,
+        dimension === 'tags' ? [] : cashrader,
       );
   const visade = dimension === 'bolag' ? data.slice(0, 20) : data;
 
@@ -367,6 +407,11 @@ function Exposure({
             </p>
           ))}
         </div>
+      )}
+      {cash.length > 0 && (genomlyst || dimension === 'tags') && (
+        <p className="px-1 pt-3 text-[12px] leading-relaxed text-[var(--ink-3)]">
+          Gäller innehaven. Din cash ingår inte här.
+        </p>
       )}
       {dimension === 'currency' && (
         <p className="px-1 pt-3 text-[12px] leading-relaxed text-[var(--ink-3)]">

@@ -6,7 +6,8 @@ import type { HoldingValuation, PortfolioSummary } from '@/lib/analytics';
 import { KONTOTYP, kontotext, perKonto } from '@/lib/konton';
 import { useStore } from '@/lib/store';
 import { ACCOUNT_TYPES, type AccountType, type Bank, type CashFlow, type Konto } from '@/lib/types';
-import { kr } from '@/lib/utils';
+import { talTillText, tolkaTal } from '@/lib/tal';
+import { kr, today } from '@/lib/utils';
 import { Falt, Valj } from './falt';
 import { Kassaflodeslista } from './Kassafloden';
 import { Hinder, RaderaKnapp, SparFel } from './sparning';
@@ -77,6 +78,9 @@ function Kontoformular({
   const [bankNamn, setBankNamn] = useState('');
   const [namn, setNamn] = useState(konto?.namn ?? '');
   const [typ, setTyp] = useState<AccountType>(konto?.typ ?? 'ISK');
+  const [cash, setCash] = useState(konto?.saldo !== undefined ? talTillText(konto.saldo) : '');
+  const [per, setPer] = useState(konto?.saldoPer ?? today());
+  const saldo = cash.trim() === '' ? null : tolkaTal(cash);
   const [sparar, setSparar] = useState(false);
   const [misslyckades, setMisslyckades] = useState(false);
 
@@ -89,7 +93,13 @@ function Kontoformular({
           ? 'Fyll i kontots namn.'
           : state.konton.some((k) => k.id !== ids.konto && k.bankId === bank && lika(k.namn, namn))
             ? 'Banken har redan ett konto med det namnet.'
-            : null;
+            : saldo === undefined
+              ? 'Cashbeloppet går inte att läsa. Skriv det som 1 250 eller 1 250,50.'
+              : saldo !== null && saldo < 0
+                ? 'Cashbeloppet kan inte vara under noll.'
+                : saldo !== null && (per === '' || per > today())
+                  ? 'Välj vilken dag beloppet gällde, senast i dag.'
+                  : null;
 
   async function spara() {
     setSparar(true);
@@ -97,7 +107,13 @@ function Kontoformular({
     const nyBank = bank === NY_BANK;
     const ok =
       (!nyBank || (await saveBank({ id: ids.bank, namn: bankNamn.trim() }))) &&
-      (await saveKonto({ id: ids.konto, bankId: nyBank ? ids.bank : bank, namn: namn.trim(), typ }));
+      (await saveKonto({
+        id: ids.konto,
+        bankId: nyBank ? ids.bank : bank,
+        namn: namn.trim(),
+        typ,
+        ...(typeof saldo === 'number' && { saldo, saldoPer: per }),
+      }));
     setSparar(false);
     if (ok) onKlar(ids.konto);
     else setMisslyckades(true);
@@ -126,6 +142,20 @@ function Kontoformular({
         <div className="col-span-2">
           <Falt label="Kontots namn" value={namn} onChange={setNamn} placeholder="Långsiktigt sparande" />
         </div>
+        <div className={cash.trim() === '' ? 'col-span-2' : ''}>
+          <Falt
+            label="Cash, kr"
+            value={cash}
+            onChange={(v) => {
+              setCash(v);
+              // Ett nytt belopp gäller i dag tills något annat sägs.
+              setPer(today());
+            }}
+            placeholder="Tomt om du inte vet"
+            numerisk
+          />
+        </div>
+        {cash.trim() !== '' && <Falt label="Gäller per" value={per} onChange={setPer} typ="date" />}
       </div>
       <Knappar
         hinder={hinder}
@@ -255,6 +285,7 @@ export function Kontovy({
   const { state, removeBank, removeKonto, setHoldingKonto } = useStore();
   const { banker, konton } = state;
   const lage = perKonto(konton, valuations, state.cashflows);
+  const medCash = (k: Konto) => lage.get(k.id)!.varde + (k.saldo ?? 0);
   const utan = valuations.filter((v) => !lage.has(v.holding.kontoId ?? ''));
 
   return (
@@ -286,7 +317,7 @@ export function Kontovy({
       <div className="space-y-3">
         {banker.map((b) => {
           const egna = konton.filter((k) => k.bankId === b.id);
-          const varde = egna.reduce((a, k) => a + lage.get(k.id)!.varde, 0);
+          const varde = egna.reduce((a, k) => a + medCash(k), 0);
           return (
             <GlassCard key={b.id} className="!p-0 overflow-hidden">
               <div className="flex items-center border-b-[0.5px] border-[var(--hair)]">
@@ -302,7 +333,7 @@ export function Kontovy({
                   fraga={
                     egna.length === 0
                       ? `${b.namn} försvinner.`
-                      : `${b.namn} och ${egna.length === 1 ? 'dess konto' : `dess ${egna.length} konton`} försvinner. Innehav och insättningar ligger kvar, men utan konto.`
+                      : `${b.namn} och ${egna.length === 1 ? 'dess konto' : `dess ${egna.length} konton`} försvinner, med den cash som är inskriven. Innehav och insättningar ligger kvar, men utan konto.`
                   }
                   onRadera={() => removeBank(b.id)}
                 />
@@ -319,17 +350,18 @@ export function Kontovy({
                             label={k.namn}
                             sub={[
                               KONTOTYP[k.typ],
-                              `${l.innehav} innehav`,
+                              l.innehav > 0 && `${l.innehav} innehav`,
+                              k.saldo !== undefined ? `cash ${kr(k.saldo)} per ${k.saldoPer}` : 'cash okänd',
                               l.harFloden && `insatt netto ${kr(l.netto)}`,
                             ]
                               .filter(Boolean)
                               .join(' · ')}
-                            value={l.innehav > 0 ? kr(l.varde) : '–'}
+                            value={l.innehav > 0 || k.saldo !== undefined ? kr(medCash(k)) : '–'}
                           />
                         </div>
                         <RaderaKnapp
                           etikett={`Ta bort kontot ${k.namn}`}
-                          fraga={`Kontot ${k.namn} försvinner. Innehav och insättningar ligger kvar, men utan konto.`}
+                          fraga={`Kontot ${k.namn} försvinner${k.saldo ? `, med ${kr(k.saldo)} i cash` : ''}. Innehav och insättningar ligger kvar, men utan konto.`}
                           onRadera={() => removeKonto(k.id)}
                         />
                       </li>
@@ -350,7 +382,8 @@ export function Kontovy({
       </div>
       {konton.length > 0 && (
         <p className="px-1 pt-3 text-[12px] leading-relaxed text-[var(--ink-3)]">
-          Beloppet är värdet på innehaven. Pengar som ligger oinvesterade på kontot syns inte här.
+          Beloppet är innehaven plus den cash du skrivit in. Tryck på ett konto för att ändra den. Den
+          följer inte med av sig själv när du köper, säljer eller sätter in pengar.
         </p>
       )}
 
