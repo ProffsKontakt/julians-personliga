@@ -26,6 +26,13 @@ const innehall = z.object({
   rader: z.array(z.object({ kategori: TEXT, namn: TEXT, antal: z.number().positive().max(1e6) })).max(100),
 });
 
+const kostnad = z.object({
+  material: BELOPP,
+  arbete: BELOPP,
+  material_faktura: z.boolean(),
+  arbete_faktura: z.boolean(),
+});
+
 const affar = z
   .object({
     id: z.string().min(1).max(100),
@@ -41,11 +48,10 @@ const affar = z
     saljare: TEXT.nullish(),
     kalla: TEXT.nullish(),
     innehall: innehall.nullish(),
+    kostnad: kostnad.nullish(),
   })
   .refine((a) => OPPNA.includes(a.status) === (a.stangd === null))
-  .refine((a) => a.stangd === null || a.stangd >= a.oppnad)
-  // En vunnen affär utan känd kostnad hade räknats som ren vinst.
-  .refine((a) => !['vunnen', 'fakturerad'].includes(a.status) || a.rorlig_kostnad !== null);
+  .refine((a) => a.stangd === null || a.stangd >= a.oppnad);
 
 const svar = z.object({
   version: z.literal(1),
@@ -88,6 +94,8 @@ export function tolkaHubben(kropp: unknown) {
       varde: a.belopp,
       // Kolumnen kräver ett tal. Vyerna frågar `kostnadOkand()` innan de visar TB.
       rorlig_kostnad: a.rorlig_kostnad ?? 0,
+      kostnad_okand: a.rorlig_kostnad === null,
+      kostnad: a.kostnad ?? null,
       oppnad: a.oppnad,
       stangd: a.stangd,
       saljare: a.saljare ?? null,

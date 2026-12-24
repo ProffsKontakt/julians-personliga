@@ -73,8 +73,13 @@ const INNEHALL = {
 const HUBB = {
   version: 1,
   affarer: [
-    { ...affar('A', 'vunnen', 100_000, 60_000, iDag), ...INNEHALL },
+    {
+      ...affar('A', 'vunnen', 100_000, 60_000, iDag), ...INNEHALL,
+      kostnad: { material: 45_000, arbete: 15_000, material_faktura: true, arbete_faktura: false },
+    },
     affar('B', 'offert', 50_000, null, null),
+    // Vunnen men med okänd kostnad: omsättning, inget täckningsbidrag.
+    affar('D', 'vunnen', 20_000, null, iDag),
     { ...affar('C', 'forlorad', 30_000, null, iDag), saljare: 'Säljare Ett', kalla: 'Mässa' },
   ],
   manader: [{ manad: iDag.slice(0, 7), fasta: 5_000, loner: 20_000, leads: 3_000, pagaende: true }],

@@ -6,7 +6,7 @@
  * per tabell. Regeneras schemat ska den här filen följa med.
  */
 
-import type { Innehall } from '../types';
+import type { Innehall, Kostnad } from '../types';
 
 export type AccountType = 'ISK' | 'KF' | 'AF' | 'PENSION' | 'ANNAT';
 export type CashflowType = 
@@ -195,6 +195,8 @@ export type DealRow = {
   kalla: string | null;
   saljare: string | null;
   innehall: Innehall | null;
+  kostnad: Kostnad | null;
+  kostnad_okand: boolean;
   note: string | null;
   created_at: string;
   /** Genererad i databasen (varde - rorlig_kostnad) — skrivs aldrig av klienten. */

@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react';
 import Sidopanel from '@/components/Sidopanel';
 import { Chip, Inset, RuleHeading } from '@/components/ui';
 import { isWon, tb, tg } from '@/lib/analytics';
-import { STATUS_META } from '@/lib/foretag';
+import { kostnadOkand, STATUS_META } from '@/lib/foretag';
 import { PRODUKT_META } from '@/lib/saljanalys';
 import type { Deal } from '@/lib/types';
 import { kr, num } from '@/lib/utils';
@@ -35,9 +35,12 @@ export default function Kundkort({
   );
 }
 
+const kalla = (faktura: boolean) => (faktura ? 'Ur leverantörsfakturor' : 'Ur kalkylen, ingen faktura än');
+
 function Innehallet({ d, onAndra }: { d: Deal; onAndra: () => void }) {
   const grad = tg(d);
   const i = d.innehall;
+  const okand = kostnadOkand(d);
   return (
     <>
       <h2 className="text-[26px] leading-tight font-semibold tracking-tight text-white">{d.kund}</h2>
@@ -51,12 +54,27 @@ function Innehallet({ d, onAndra }: { d: Deal; onAndra: () => void }) {
         <span className="micro">Värde ex moms</span>
         <p className="tnum mt-1 text-[32px] leading-tight font-semibold text-white">{kr(d.varde)}</p>
         <dl className="mt-3 grid grid-cols-3 gap-3">
-          <Tal etikett="Kostnad">{kr(d.rorligKostnad)}</Tal>
-          <Tal etikett="TB">{kr(tb(d))}</Tal>
+          <Tal etikett="Kostnad">{okand ? 'Okänd' : kr(d.rorligKostnad)}</Tal>
+          <Tal etikett="TB">{okand ? '–' : kr(tb(d))}</Tal>
           <Tal etikett="TG">{grad !== undefined ? `${grad.toFixed(0)} %` : '–'}</Tal>
         </dl>
       </Inset>
 
+      {d.kostnad && (
+        <>
+          <RuleHeading>Kostnaden</RuleHeading>
+          <Lista>
+            <Post etikett="Material" under={kalla(d.kostnad.material_faktura)}>{kr(d.kostnad.material)}</Post>
+            <Post etikett="Arbete" under={kalla(d.kostnad.arbete_faktura)}>{kr(d.kostnad.arbete)}</Post>
+          </Lista>
+        </>
+      )}
+      {okand && isWon(d) && (
+        <p className="mt-4 text-[14px] leading-relaxed text-[var(--ink-2)]">
+          Affären räknas i omsättningen men inte i täckningsbidraget. Kostnaden blir känd när både
+          material och arbete är fakturerade och kopplade till affären i hubben.
+        </p>
+      )}
       {d.ursprung === 'crm' && !i && (
         <p className="mt-4 text-[14px] leading-relaxed text-[var(--ink-2)]">
           Vad affären innehåller är okänt. Hubben har ingen signerad offert för den, eller så är den

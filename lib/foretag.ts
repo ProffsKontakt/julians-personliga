@@ -61,7 +61,10 @@ export const COST_META: Record<CostCategory, string> = {
   ovrigt: 'Övrigt',
 };
 
-/** Hubben räknar fram kostnaden först när affären är vunnen. Innan dess är TB okänt, inte lika med värdet. */
-export function kostnadOkand(d: Pick<Deal, 'ursprung' | 'status'>): boolean {
-  return d.ursprung === 'crm' && !STATUS_META[d.status].vunnen;
+/**
+ * Hubben räknar fram kostnaden först när affären är vunnen, och ibland inte ens
+ * då. Så länge den är okänd är TB också okänt, inte lika med värdet.
+ */
+export function kostnadOkand(d: Pick<Deal, 'ursprung' | 'status' | 'kostnadOkand'>): boolean {
+  return d.ursprung === 'crm' && (!!d.kostnadOkand || !STATUS_META[d.status].vunnen);
 }

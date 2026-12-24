@@ -44,6 +44,13 @@ test('täckningsgraden på resten leder till marginalmålet', () => {
   nara((1_000 + (l.tgResten / 100) * l.kvar - 10 * 100) / 10_000, 0.1);
 });
 
+test('en affär utan känd kostnad räknas som vunnen men drar inte upp täckningsgraden', () => {
+  const okand = { ...affar('2026-01-20', 500), ursprung: 'crm', kostnadOkand: true };
+  const l = mallage(mal, [affar('2026-01-10', 1_000), okand], [kostnad('2026-01', 50)], '2026-02-10');
+  assert.deepEqual([l.vunnet, l.utanKostnad, l.resultat], [1_500, 1, 150]);
+  nara(l.tg, 20);
+});
+
 test('en månad där kostnader ser ut att saknas pekas ut och drar inte ner antagandet', () => {
   const deals = ['01', '02', '03', '04'].map((m) => affar(`2026-${m}-10`, 1_000));
   const l = mallage(mal, deals, [kostnad('2026-02', 100), kostnad('2026-03', 110), kostnad('2026-04', 20), kostnad('2026-05', 5)], '2026-05-15');

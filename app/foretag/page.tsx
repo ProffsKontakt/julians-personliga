@@ -39,6 +39,8 @@ export default function OversiktPage() {
             Täckningsbidrag {kr(period.tb)} minus {kr(period.fastaKostnader)} fasta kostnader.
             {period.ejFakturerat > 0 &&
               ` ${kr(period.ejFakturerat)} är vunnet men ännu inte fakturerat.`}
+            {period.antalUtanKostnad > 0 &&
+              ` ${kr(period.omsattningUtanKostnad)} i ${period.antalUtanKostnad} ${period.antalUtanKostnad === 1 ? 'affär' : 'affärer'} har okänd kostnad och ingår inte i täckningsbidraget.`}
           </p>
         </GlassCard>
 

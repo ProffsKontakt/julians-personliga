@@ -25,16 +25,29 @@ test('koppla, se siffrorna, och koppla från', async ({ page }) => {
   await expect(page.getByText('Kopplad till hubben')).toBeVisible();
   // 100 000 − 60 000 − 5 000 − 20 000 − 3 000
   await expect(page.getByText(/^12\s000\skr$/).first()).toBeVisible();
-  await expect(page.getByText('50 %').first()).toBeVisible();
+  // Vinstfrekvensen: två vunna av tre avgjorda.
+  await expect(page.getByText('67 %').first()).toBeVisible();
+  await expect(page.getByText(/20\s000\skr i 1 affär har okänd kostnad/)).toBeVisible();
+  await expect(page.getByText('40 %', { exact: true })).toBeVisible();
 
   await page.getByRole('tab', { name: 'Affärer' }).click();
   await expect(page.locator('li').filter({ hasText: 'Hubbkund A' })).toContainText(/TB 40\s000/);
   await expect(page.getByRole('button', { name: /^Ta bort/ })).toHaveCount(0);
   // Bara det som är vunnet listas. Offerten och förlusten räknas i Översikt.
-  await expect(page.getByText('1 vunna', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 vunna', { exact: true })).toBeVisible();
   await expect(page.getByText(/Hubbkund [BC]/)).toHaveCount(0);
-  await page.locator('li').filter({ hasText: 'Hubbkund A' }).getByRole('button').click();
+  const okand = page.locator('li').filter({ hasText: 'Hubbkund D' });
+  await expect(okand).toContainText('Kostnad okänd · TG saknas');
+  await okand.getByRole('button').click();
   const kort = page.getByRole('dialog', { name: 'Kundkort' });
+  await expect(kort.getByText('Okänd', { exact: true }).first()).toBeVisible();
+  await expect(kort.getByText(/inte i täckningsbidraget/)).toBeVisible();
+  await kort.getByRole('button', { name: 'Stäng' }).click();
+  await expect(kort).toBeHidden();
+  await page.locator('li').filter({ hasText: 'Hubbkund A' }).getByRole('button').click();
+  await expect(kort.getByText('Ur leverantörsfakturor')).toBeVisible();
+  await expect(kort.getByText(/^45\s000\skr$/)).toBeVisible();
+  await expect(kort.getByText('Ur kalkylen, ingen faktura än')).toBeVisible();
   await expect(kort.getByText('Modell X')).toBeVisible();
   await expect(kort.getByText('15,36 kWh', { exact: true })).toBeVisible();
   await expect(kort.getByText('Säljare Ett')).toBeVisible();
@@ -93,7 +106,7 @@ test('handskrivet blir kvar och dubbelräkningen sägs ut', async ({ page }) => 
   await expect(page.getByText(/Inlagt för hand: 1 affär\. Det räknas även efter/)).toBeVisible();
   await page.getByRole('button', { name: 'Koppla', exact: true }).click();
   await expect(page.getByText(/Inlagt för hand: 1 affär\. Det räknas också/)).toBeVisible();
-  await expect(page.getByText(/^2 affärer/).first()).toBeAttached();
+  await expect(page.getByText(/^3 affärer/).first()).toBeAttached();
 });
 
 test('ett fel syns vid kopplingen, och rutten kräver inloggning', async ({ page, playwright, baseURL }) => {

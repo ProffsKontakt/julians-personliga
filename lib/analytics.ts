@@ -1,3 +1,4 @@
+import { kostnadOkand } from './foretag.ts';
 import { CATEGORY_META, type Tier } from './food.ts';
 import {
   DEAL_OPEN_STATUSES,
@@ -510,12 +511,18 @@ export function isoWeek(isoDate: string): string {
  * av — och de hör till en månad, inte till en affär.
  */
 export function tb(deal: Deal): number {
-  return deal.varde - deal.rorligKostnad;
+  // Okänd kostnad bidrar inte till någon summa. Vyer som visar en enskild affär frågar `kostnadOkand()`.
+  return kostnadOkand(deal) ? 0 : deal.varde - deal.rorligKostnad;
 }
 
-/** Täckningsgrad i procent. Odefinierad vid nollintäkt — då returneras undefined. */
+/** Vunnet värde som TB går att räkna på: nämnaren i varje täckningsgrad. */
+export function vardeMedKostnad(deals: Deal[]): number {
+  return deals.reduce((a, d) => a + (kostnadOkand(d) ? 0 : d.varde), 0);
+}
+
+/** Täckningsgrad i procent. Odefinierad vid nollintäkt och okänd kostnad — då returneras undefined. */
 export function tg(deal: Deal): number | undefined {
-  if (deal.varde <= 0) return undefined;
+  if (deal.varde <= 0 || kostnadOkand(deal)) return undefined;
   return (tb(deal) / deal.varde) * 100;
 }
 
@@ -532,8 +539,11 @@ export interface BusinessSummary {
   omsattning: number;
   /** Summa täckningsbidrag på vunna affärer. */
   tb: number;
-  /** TB som andel av omsättningen, i procent. Undefined utan omsättning. */
+  /** TB som andel av omsättningen med känd kostnad, i procent. Undefined utan sådan. */
   tg?: number;
+  /** Vunna affärer utan känd kostnad. De ingår i omsättningen men inte i TB. */
+  antalUtanKostnad: number;
+  omsattningUtanKostnad: number;
   fastaKostnader: number;
   /** TB minus fasta kostnader. Det enda talet som är "vinst". */
   resultat: number;
@@ -585,6 +595,7 @@ export function summarizeBusiness(
 
   const omsattning = won.reduce((a, d) => a + d.varde, 0);
   const tbSum = won.reduce((a, d) => a + tb(d), 0);
+  const medKostnad = vardeMedKostnad(won);
 
   const fasta = fixedCosts
     .filter((c) => !manad || c.manad === manad)
@@ -606,7 +617,9 @@ export function summarizeBusiness(
   return {
     omsattning,
     tb: tbSum,
-    tg: omsattning > 0 ? (tbSum / omsattning) * 100 : undefined,
+    tg: medKostnad > 0 ? (tbSum / medKostnad) * 100 : undefined,
+    antalUtanKostnad: won.filter(kostnadOkand).length,
+    omsattningUtanKostnad: omsattning - medKostnad,
     fastaKostnader: fasta,
     resultat,
     resultatmarginal: omsattning > 0 ? (resultat / omsattning) * 100 : undefined,
