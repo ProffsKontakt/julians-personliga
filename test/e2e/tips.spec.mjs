@@ -54,10 +54,15 @@ test('köptips: bara andelar skickas, ett påhittat papper stoppas, och köpet g
   await laggInAktie(page);
   await page.goto('/kapital/tips');
   await expect(page.getByText(/Listorna inlästa/).first()).toBeVisible();
+  await expect(page.getByText('5 år eller mer')).toBeVisible();
+  await page.getByLabel('Senast').fill('8');
+  await page.getByLabel('Tidigast').fill('2');
+  await expect(page.getByText('2–8 år')).toBeVisible();
   const fraga = page.waitForRequest('**/api/kapital/tips');
   await page.getByRole('button', { name: 'Hitta köp' }).click();
   const skickat = (await fraga).postDataJSON();
   expect(skickat.innehav).toEqual([{ namn: 'Testbolaget B', andel: 1, sort: 'aktie', valuta: 'SEK' }]);
+  expect(skickat.val).toEqual({ slag: 'bada', horisont: [2, 8], risk: 'medel' });
   expect(JSON.stringify(skickat)).not.toMatch(/123|1234/);
 
   await expect(page.getByText('Portföljen lutar tungt mot ett bolag.')).toBeVisible();
@@ -73,6 +78,47 @@ test('köptips: bara andelar skickas, ett påhittat papper stoppas, och köpet g
   await panel.getByRole('link', { name: 'Lägg in köpet i portföljen' }).click();
   await expect(page.getByRole('heading', { name: 'Nytt innehav' })).toBeVisible();
   await expect(page.getByLabel('Sök fond eller aktie')).not.toHaveValue('');
+});
+
+test('tidsramen dras med fingret: närmaste handtaget följer med, och de går aldrig om varandra', async ({ page }) => {
+  await loggaIn(page);
+  await page.goto('/kapital/tips');
+  const bana = page.locator('.reglage-bana');
+  await bana.scrollIntoViewIfNeeded();
+  const r = await bana.boundingBox();
+  const x = (ar) => r.x + ((ar - 1) / 19) * r.width;
+  const y = r.y + r.height / 2;
+  const dra = async (fran, till) => {
+    await page.mouse.move(x(fran), y);
+    await page.mouse.down();
+    await page.mouse.move(x((fran + till) / 2), y);
+    await page.mouse.move(x(till), y);
+    await page.mouse.up();
+  };
+  const text = page.locator('.pane output');
+  await dra(20, 9);
+  await expect(text).toHaveText('5–9 år');
+  await dra(5, 2);
+  await expect(text).toHaveText('2–9 år');
+  await dra(2, 15);
+  await expect(text).toHaveText('9 år');
+  // Handtagen ligger på varandra: riktningen avgör vilket som följer med.
+  await dra(9, 12);
+  await expect(text).toHaveText('9–12 år');
+  await page.mouse.click(x(3), y);
+  await expect(text).toHaveText('3–12 år');
+  await page.getByLabel('Tidigast').press('ArrowRight');
+  await expect(text).toHaveText('4–12 år');
+  await bild(page, 'reglage');
+});
+
+test('nekar Riksbanken kommer växelkursen från ECB', async ({ page }) => {
+  await loggaIn(page);
+  const svar = await page.evaluate(async () =>
+    (await fetch('/api/kurser', { method: 'POST', body: JSON.stringify({ papper: [], valutor: true }) })).json(),
+  );
+  expect(svar.fel).toEqual([]);
+  expect(svar.valutor).toMatchObject({ kalla: 'ECB', datum: '2026-12-23', kurser: { SEK: 1, USD: 10, EUR: 11 } });
 });
 
 test('facit: ett tips från i somras mäts mot indexfonden', async ({ page, request }) => {

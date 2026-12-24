@@ -15,18 +15,20 @@ import {
 } from './fakta';
 import {
   tolkaAvslut,
+  tolkaEcb,
   tolkaNav,
   tolkaNoteringar,
   tolkaRiksbank,
   valjNotering,
   type Kurs,
+  type Valutor,
   type Vardepapper,
 } from './kurstolk';
 import { today } from './utils';
 
 /**
  * Kurser för aktier, ETF:er och fonder från Avanzas öppna webbsidor, och
- * valutakurser från Riksbanken. Ingen nyckel.
+ * valutakurser från Riksbanken med ECB i reserv. Ingen nyckel.
  *
  * Avanzas adresser är inte ett utlovat API. De kan ändras utan förvarning, och
  * därför kastar tolkarna hellre än gissar. Då ligger den senast sparade kursen
@@ -36,11 +38,18 @@ const AVANZA = 'https://www.avanza.se/_api';
 const MINUT = 60;
 const TIMME = 60 * MINUT;
 
-async function json(url: string, init?: RequestInit): Promise<unknown> {
-  const res = await fetch(url, { ...init, cache: 'no-store', signal: AbortSignal.timeout(10_000) });
-  if (!res.ok) throw new Error(`${new URL(url).hostname} svarade ${res.status}.`);
-  return res.json();
+/** Källan nekade eller svarade inte. Något annat än ett svar som inte gick att tolka. */
+class Svarsfel extends Error {}
+
+async function hamta(url: string, init?: RequestInit): Promise<Response> {
+  const vard = new URL(url).hostname;
+  const res = await fetch(url, { ...init, cache: 'no-store', signal: AbortSignal.timeout(10_000) }).catch((cause) => {
+    throw new Svarsfel(`${vard} svarade inte.`, { cause });
+  });
+  if (!res.ok) throw new Svarsfel(`${vard} svarade ${res.status}.`);
+  return res;
 }
+const json = async (url: string, init?: RequestInit): Promise<unknown> => (await hamta(url, init)).json();
 
 export const noteringar = unstable_cache(
   async (query: string) =>
@@ -89,25 +98,42 @@ export async function avanzakurser(papper: Vardepapper[]) {
   return { kurser, saknas, fel };
 }
 
+// Testerna pekar om de här två. Adressen är med i nyckeln, så att svaren aldrig blandas.
+const RIKSBANK = process.env.RIKSBANK_URL ?? 'https://api.riksbank.se';
+const ECB = process.env.ECB_URL ?? 'https://www.ecb.europa.eu';
+
 export const riksbanken = unstable_cache(
-  async () => tolkaRiksbank(await json('https://api.riksbank.se/swea/v1/Observations/Latest/ByGroup/130')),
-  ['riksbanken-1'],
+  async () => tolkaRiksbank(await json(`${RIKSBANK}/swea/v1/Observations/Latest/ByGroup/130`)),
+  ['riksbanken-1', RIKSBANK],
+  { revalidate: 3 * TIMME },
+);
+const ecb = unstable_cache(
+  async () => tolkaEcb(await (await hamta(`${ECB}/stats/eurofxref/eurofxref-hist-90d.xml`)).text()),
+  ['ecb-1', ECB],
   { revalidate: 3 * TIMME },
 );
 
-/* Fakta till omvärldsbilden ------------------------------------------- */
+/**
+ * Riksbanken nekar den som frågar för ofta, och appens server delar adress med
+ * andra. ECB:s kurser är desamma samma dag, så de får svara i stället.
+ */
+export const valutakurser = (): Promise<Valutor> =>
+  riksbanken().catch(async (e) => {
+    console.error('riksbanken', e);
+    return (await ecb()).at(-1)!;
+  });
 
-const RIKSBANK = 'https://api.riksbank.se';
+/* Fakta till omvärldsbilden ------------------------------------------- */
 
 const serie = unstable_cache(
   async (id: string, fran: string): Promise<Observation[]> =>
     tolkaSerie(await json(`${RIKSBANK}/swea/v1/Observations/${id}/${fran}`)),
-  ['riksbanken-serie-1'],
+  ['riksbanken-serie-1', RIKSBANK],
   { revalidate: 3 * TIMME },
 );
 const rantebana = unstable_cache(
   async () => tolkaRantebana(await json(`${RIKSBANK}/monetary_policy_data/v1/forecasts?series=SEQRATENAYNA`)),
-  ['riksbanken-rantebana-1'],
+  ['riksbanken-rantebana-1', RIKSBANK],
   { revalidate: 12 * TIMME },
 );
 const fondfakta = unstable_cache(
@@ -158,7 +184,13 @@ const fred = unstable_cache(
   ['fred-2'],
   { revalidate: 6 * TIMME },
 );
+const STATSRANTOR = [
+  ['SEGVB2YC', 'Svensk statsränta 2 år'],
+  ['SEGVB10YC', 'Svensk statsränta 10 år'],
+  ['DEGVB10Y', 'Tysk statsränta 10 år'],
+] as const;
 const FRED = [
+  ['DGS10', 'Amerikansk statsränta 10 år', ' %'],
   ['DFEDTARU', 'USA:s styrränta, övre gräns', ' %'],
   ['ECBDFR', 'ECB:s inlåningsränta', ' %'],
   ['VIXCLS', 'VIX, börsens oro i USA', ''],
@@ -177,6 +209,9 @@ const INDEX = [
 /**
  * Kronan, räntorna, inflationen, börserna och varje fonds egna siffror, som text.
  * En källa som inte svarar utelämnas: då får modellen söka upp det i stället.
+ *
+ * Riksbanken frågas en serie i taget, viktigast först, och lämnas i fred så fort
+ * den nekat. Utan nyckel tål den bara några få frågor i minuten.
  */
 export async function marknadsfakta(isin: string[]): Promise<string> {
   const idag = today();
@@ -186,19 +221,42 @@ export async function marknadsfakta(isin: string[]): Promise<string> {
       console.error('marknadsfakta', e);
       return null;
     });
+  let nekad = false;
+  let ko: Promise<unknown> = Promise.resolve();
+  const iKo = <T,>(jobb: () => Promise<T>): Promise<T | null> => {
+    const svar = ko.then(() =>
+      nekad
+        ? null
+        : jobb().catch((e) => {
+            nekad ||= e instanceof Svarsfel;
+            console.error('marknadsfakta', e);
+            return null;
+          }),
+    );
+    ko = svar;
+    return svar;
+  };
+  const styrranta = iKo(() => serie('SECBREPOEFF', fran));
+  const prognos = iKo(rantebana);
+  const valuta = (['USD', 'EUR'] as const).map((v) => [v, iKo(() => serie(`SEK${v}PMI`, fran))] as const);
+  const statsrantor = STATSRANTOR.map(([id, namn]) => [namn, iKo(() => serie(id, fran))] as const);
+
   const rader = await Promise.all([
-    forsok(async () => valutarad('En amerikansk dollar', await serie('SEKUSDPMI', fran))),
-    forsok(async () => valutarad('En euro', await serie('SEKEURPMI', fran))),
+    ...valuta.map(([v, svar]) =>
+      forsok(async () =>
+        valutarad(v === 'USD' ? 'En amerikansk dollar' : 'En euro', (await svar) ?? (await ecb()).map((d) => ({ datum: d.datum, varde: d.kurser[v] }))),
+      ),
+    ),
     forsok(async () => {
-      const [nu, bana] = await Promise.all([serie('SECBREPOEFF', fran), rantebana().catch(() => null)]);
-      return ranterad(nu[nu.length - 1], bana, idag);
+      const nu = (await styrranta)?.at(-1);
+      return nu ? ranterad(nu, await prognos, idag) : null;
     }),
+    ...statsrantor.map(([namn, svar]) => forsok(async () => {
+      const s = await svar;
+      return s && nivarad(namn, s);
+    })),
     ...FRED.map(([id, namn, enhet]) => forsok(async () => nivarad(namn, await fred(id, fran), enhet))),
     forsok(kpif),
-    forsok(async () => nivarad('Svensk statsränta 2 år', await serie('SEGVB2YC', fran))),
-    forsok(async () => nivarad('Svensk statsränta 10 år', await serie('SEGVB10YC', fran))),
-    forsok(async () => nivarad('Amerikansk statsränta 10 år', await serie('USGVB10Y', fran))),
-    forsok(async () => nivarad('Tysk statsränta 10 år', await serie('DEGVB10Y', fran))),
     ...INDEX.map(([id, namn]) => forsok(() => borsindex(id, namn))),
     ...isin.slice(0, 12).map((i) => forsok(async () => {
       const f = await fondfakta(i);

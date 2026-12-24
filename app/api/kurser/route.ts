@@ -1,4 +1,4 @@
-import { avanzakurser, riksbanken } from '@/lib/avanza';
+import { avanzakurser, valutakurser } from '@/lib/avanza';
 import { kurserFor } from '@/lib/fonder/kallor';
 import { isinLista, medInloggning } from '@/lib/fonder/svar';
 import { VALUTOR, type Kurs, type Kurssvar, type Vardepapper } from '@/lib/kurstolk';
@@ -17,8 +17,8 @@ export async function POST(request: Request) {
     const [egna, valutor] = await Promise.all([
       isin.length ? kurserFor(isin) : { kurser: [], fel: [] },
       kropp?.valutor
-        ? riksbanken().catch((e) => {
-            console.error('riksbanken', e);
+        ? valutakurser().catch((e) => {
+            console.error('valutakurser', e);
             return null;
           })
         : null,

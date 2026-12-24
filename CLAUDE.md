@@ -425,7 +425,9 @@ tre lägen. Sidan har ingen flik; man når den från Hem och från sidoraden på
   Avanzas öppna webbsidor. Det är **inget utlovat API** och kan sluta fungera:
   tolkarna kastar, och den senast sparade kursen ligger kvar med sitt datum.
   Samma ISIN handlas på flera börser, så **valutan måste stämma** med innehavets.
-- **Valutakurser** — Riksbanken, `useStore().valutor`. `analytics.ts` tar dem som
+- **Valutakurser** — `valutakurser()`: Riksbanken, och ECB när den nekar (429), som
+  hänt i skarpt läge. Fråga den en serie i taget (`iKo` i `lib/avanza.ts`), och låt aldrig ett nej därifrån
+  fälla ett jobb. `useStore().valutor` bär källan. `analytics.ts` tar dem som
   argument utan förval, så att ingen vy kan räkna med en gammal konstant.
 - **Omvärldsbilden** (`/api/kapital/brief`) tar minuter. Rutten skickar mellanslag
   medan modellen arbetar, så att Safari inte ger upp, och **fel ligger därför i
@@ -450,6 +452,8 @@ tre lägen. Sidan har ingen flik; man når den från Hem och från sidoraden på
   - **Facit** mäter varje tips i kronor mot en global indexfond, även de som valts bort,
     och poängens femtedelar mot varandra. Ändra aldrig ett tips startkurs i efterhand.
   - Hämtningen från FRED behöver en egen `User-Agent`; Nodes förval får 503.
+  - Tidsramen är ett spann i år (`Reglage` i `components/falt.tsx`). Den styr modellens val, inte kortlistan.
+  - `RIKSBANK_URL` och `ECB_URL` pekar testerna mot låtsasdatabasen, där Riksbanken alltid nekar.
   - `AVANZA_URL` pekar testerna mot `test/e2e/avanza.mjs`, och `test/e2e/modell.mjs` svarar
     i modellens ställe. Riktiga anrop görs aldrig i ett test.
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når

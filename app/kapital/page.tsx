@@ -274,7 +274,7 @@ function Portfolio({
       {kursfel && <p className="px-1 pt-3 text-[12px] text-[var(--ink-2)]">{kursfel}</p>}
       {utland && (
         <p className="px-1 pt-3 text-[12px] leading-relaxed text-[var(--ink-3)]">
-          Omräknat med Riksbankens kurser {valutor.datum}. Vinsten på utländska innehav är utan
+          Omräknat med {valutor.kalla === 'ECB' ? 'ECB:s' : 'Riksbankens'} kurser {valutor.datum}. Vinsten på utländska innehav är utan
           valutans egen upp- eller nedgång.
         </p>
       )}

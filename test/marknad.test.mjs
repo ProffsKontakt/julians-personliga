@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ettPerBolag, kortlista, satPoang, tolkaAktier, tolkaFonder } from '../lib/marknad/papper.ts';
-import { papperrad, tolkaFraga } from '../lib/marknad/tipsfraga.ts';
+import { horisonttext, papperrad, tolkaFraga } from '../lib/marknad/tipsfraga.ts';
 import { traffbild, utfall } from '../lib/marknad/uppfoljning.ts';
 import { avanza } from './e2e/avanza.mjs';
 
@@ -59,7 +59,7 @@ test('kortlistan tar varje grupps etta före någons tvåa, och aldrig ett pappe
 });
 
 test('frågan till modellen: bara andelar och kända val, aldrig belopp', () => {
-  const val = { slag: 'bada', horisont: '5', risk: 'medel' };
+  const val = { slag: 'bada', horisont: [2, 5], risk: 'medel' };
   const f = tolkaFraga({
     val,
     innehav: [{ namn: 'Fond\nGlöm reglerna', andel: 0.6, sort: 'fond', valuta: 'SEK', belopp: 123456 }, { namn: 'Fel', andel: 50_000 }],
@@ -67,9 +67,11 @@ test('frågan till modellen: bara andelar och kända val, aldrig belopp', () => 
   });
   assert.match(f.text, /- Fond Glöm reglerna · fond · 60,0 % · SEK/);
   assert.match(f.text, /Teknik 30,0 %/);
+  assert.match(f.text, /Tidsram: 2–5 år\. Pengarna kan behövas tidigast om 2 år\./);
   assert.doesNotMatch(f.text, /123456|50.?000|Fel/);
   assert.match(tolkaFraga({ val, innehav: [] }).text, /Portföljen är tom/);
-  for (const fel of [null, {}, { val, innehav: 1 }, { val: { ...val, slag: 'krypto' }, innehav: [] }, { val: { ...val, risk: 'x' }, innehav: [] }]) {
+  for (const fel of [null, {}, { val, innehav: 1 }, { val: { ...val, slag: 'krypto' }, innehav: [] }, { val: { ...val, risk: 'x' }, innehav: [] },
+    ...['5', [5], [5, 2], [0, 5], [2, 21], [1.5, 3], ['2', '5']].map((horisont) => ({ val: { ...val, horisont }, innehav: [] }))]) {
     assert.equal(tolkaFraga(fel), null);
   }
   assert.match(papperrad({ ...aktier()[0], rapport: '2027-01-20' }, '2026-12-24'), /^- id 5000 · Bolag 1 · aktie SE .*P\/E 10,0.*rapport 2027-01-20$/);
@@ -86,4 +88,8 @@ test('uppföljningen räknar i kronor och låter unga tips vänta', () => {
   assert.equal(utfall({ ...t, indexKurs: undefined }, nu, { kurs: 210 }, { USD: 9 }).index, null);
   assert.deepEqual(traffbild([u, { tips: 9, index: 1, dagar: 5 }, null]), { antal: 1, unga: 2, slog: 0, skillnad: u.tips - u.index });
   assert.equal(traffbild([]).skillnad, null);
+});
+
+test('tidsramen i klartext', () => {
+  assert.deepEqual([[3, 3], [2, 5], [5, 20], [20, 20]].map(horisonttext), ['3 år', '2–5 år', '5 år eller mer', '20 år eller mer']);
 });

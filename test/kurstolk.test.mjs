@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { tolkaAvslut, tolkaNav, tolkaNoteringar, tolkaRiksbank, valjNotering } from '../lib/kurstolk.ts';
+import { tolkaAvslut, tolkaEcb, tolkaNav, tolkaNoteringar, tolkaRiksbank, valjNotering } from '../lib/kurstolk.ts';
 
 const hit = (type, title, orderBookId, currency) => ({ type, title, orderBookId, price: { last: '1', currency } });
 const azn = tolkaNoteringar({
@@ -53,4 +53,18 @@ test('valutakurserna bär den äldsta dagen', () => {
     ['USD', 'EUR', 'NOK', 'DKK'].map((c, i) => ({ seriesId: `SEK${c}PMI`, date: `2026-12-2${2 - (i === 2)}`, value: i + 1 })),
   );
   assert.deepEqual(v, { datum: '2026-12-21', kurser: { SEK: 1, USD: 1, EUR: 2, NOK: 3, DKK: 4 } });
+});
+
+test('ECB i reserv: från euro till kronor, äldst först, och en halv dag räknas inte', () => {
+  const dag = (d, q, extra = '') =>
+    `<Cube time=${q}${d}${q}><Cube currency=${q}USD${q} rate=${q}1.0678${q}/><Cube currency=${q}SEK${q} rate=${q}11.2235${q}/>` +
+    `<Cube currency=${q}DKK${q} rate=${q}7.4756${q}/>${extra}</Cube>`;
+  const nok = (q) => `<Cube currency=${q}NOK${q} rate=${q}10.625${q}/>`;
+  const d = tolkaEcb(`<Cube>${dag('2026-12-23', '"', nok('"'))}${dag('2026-12-22', "'", nok("'"))}${dag('2026-12-21', '"')}</Cube>`);
+  assert.deepEqual(d.map((x) => x.datum), ['2026-12-22', '2026-12-23']);
+  // Samma tal som Riksbanken hade den dagen.
+  const k = d[1].kurser;
+  assert.deepEqual([k.SEK, k.USD, k.EUR, k.NOK, k.DKK].map((v) => v.toFixed(5)), ['1.00000', '10.51086', '11.22350', '1.05633', '1.50135']);
+  assert.equal(d[1].kalla, 'ECB');
+  assert.throws(() => tolkaEcb('<html>Fel</html>'));
 });
