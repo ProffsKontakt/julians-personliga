@@ -202,6 +202,16 @@ http
 
       if (url.pathname.startsWith('/anthropic')) return modell(kropp, res);
 
+      // Riksbanken nekar alltid i testerna, så reserven är det som provas.
+      if (url.pathname.startsWith('/riksbank')) return svara({ message: 'Rate limit is exceeded.' }, 429);
+      if (url.pathname.startsWith('/ecb')) {
+        res.setHeader('content-type', 'text/xml');
+        return res.end(
+          '<Cube><Cube time="2026-12-23"><Cube currency="USD" rate="1.1"/><Cube currency="SEK" rate="11"/>' +
+            '<Cube currency="NOK" rate="10"/><Cube currency="DKK" rate="7.5"/></Cube></Cube>',
+        );
+      }
+
       if (url.pathname.startsWith('/avanza')) {
         const svar = avanza(url.pathname.slice(7), kropp);
         return svara(svar ?? {}, svar ? 200 : 404);

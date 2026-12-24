@@ -3,7 +3,7 @@
 import { Block, Button } from 'konsta/react';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { Valj } from '@/components/falt';
+import { Reglage, Valj } from '@/components/falt';
 import { IconSparkle, IconWarning } from '@/components/icons';
 import Sidopanel from '@/components/Sidopanel';
 import { Chip, GlassCard, Row, SectionTitle } from '@/components/ui';
@@ -11,7 +11,7 @@ import { valuate } from '@/lib/analytics';
 import { arFond, genomlysPortfolj } from '@/lib/exponering';
 import { useFondinnehav } from '@/lib/fondsvar';
 import { cashPaKonton } from '@/lib/konton';
-import type { Tipsval } from '@/lib/marknad/tipsfraga';
+import { HORISONT_MAX, HORISONT_MIN, horisonttext, type Tipsval } from '@/lib/marknad/tipsfraga';
 import { utfall } from '@/lib/marknad/uppfoljning';
 import { useStore } from '@/lib/store';
 import type { Tips, Tipsstatus } from '@/lib/types';
@@ -35,7 +35,7 @@ export const STATUS: Record<Tipsstatus, string> = {
 
 export default function Tipsvy({ lage }: { lage: Tipslage }) {
   const { state, ready, valutor, marknad } = useStore();
-  const [val, setVal] = useState<Tipsval>({ slag: 'bada', horisont: '5', risk: 'medel' });
+  const [val, setVal] = useState<Tipsval>({ slag: 'bada', horisont: [5, HORISONT_MAX], risk: 'medel' });
   const [laddar, setLaddar] = useState(false);
   const [fel, setFel] = useState<{ text: string; brots: boolean } | null>(null);
   /** När inget höll måttet sparas inget, och då finns svaret bara här. */
@@ -119,20 +119,22 @@ export default function Tipsvy({ lage }: { lage: Tipslage }) {
           onChange={(v) => setVal({ ...val, slag: v as Tipsval['slag'] })}
           options={[['bada', 'Fonder och aktier'], ['fond', 'Bara fonder'], ['aktie', 'Bara aktier']]}
         />
-        <div className="grid grid-cols-2 gap-3">
-          <Valj
-            label="Pengarna ligger"
-            value={val.horisont}
-            onChange={(v) => setVal({ ...val, horisont: v as Tipsval['horisont'] })}
-            options={[['2', 'Minst två år'], ['5', 'Minst fem år'], ['10', 'Tio år eller mer']]}
-          />
-          <Valj
-            label="Risk"
-            value={val.risk}
-            onChange={(v) => setVal({ ...val, risk: v as Tipsval['risk'] })}
-            options={[['lag', 'Låg'], ['medel', 'Medel'], ['hog', 'Hög']]}
-          />
-        </div>
+        <Reglage
+          label="Pengarna ligger"
+          min={HORISONT_MIN}
+          max={HORISONT_MAX}
+          value={val.horisont}
+          onChange={(horisont) => setVal({ ...val, horisont })}
+          text={horisonttext(val.horisont)}
+          enhet="år"
+          streck={[1, 5, 10, 15, 20]}
+        />
+        <Valj
+          label="Risk"
+          value={val.risk}
+          onChange={(v) => setVal({ ...val, risk: v as Tipsval['risk'] })}
+          options={[['lag', 'Låg'], ['medel', 'Medel'], ['hog', 'Hög']]}
+        />
         <Button rounded className="btn-tron" disabled={laddar || marknad.pagar} onClick={() => void hamta()}>
           <span className="flex items-center gap-2">
             <IconSparkle className={`h-5 w-5 ${laddar ? 'animate-pulse' : ''}`} />

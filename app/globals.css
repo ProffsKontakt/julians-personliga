@@ -1057,6 +1057,67 @@ body:has(.k-sheet.-translate-y-full) .glas {
 }
 
 /*
+ * Reglage med två handtag. Träffytan är 44 px hög, banan bara 4. `pan-y` låter
+ * sidan rulla när fingret går uppåt och reglaget dras när det går åt sidan.
+ */
+.reglage {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding-inline: 14px;
+  touch-action: pan-y;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.reglage-bana {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.12);
+}
+.reglage-fyll {
+  position: absolute;
+  inset-block: 0;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 10px rgb(var(--accent-rgb) / 0.45);
+}
+.reglage-plats {
+  position: absolute;
+  top: 50%;
+  width: 0;
+  height: 0;
+}
+.reglage-plats input {
+  position: absolute;
+  inset: -14px;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.reglage-knopp {
+  position: absolute;
+  inset: -14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgb(var(--accent-rgb) / 0.75);
+  background: linear-gradient(180deg, #2b3a45, #141c23);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.28),
+    0 2px 8px rgb(0 0 0 / 0.5),
+    0 0 12px rgb(var(--accent-rgb) / 0.25);
+}
+input:focus-visible + .reglage-knopp {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/*
  * Primärknapp. Tonad accent, aldrig opak: en full accentfyllning blir en
  * lysande platta som drar mer uppmärksamhet än innehållet den ska leda till.
  * Mörk kropp med ljuset samlat i underkanten, som en upplyst tangent.

@@ -36,6 +36,8 @@ export default defineConfig({
         HUBB_URL: `http://localhost:${DB}/hubb`,
         HUBB_NYCKEL: 'hubbnyckel',
         AVANZA_URL: `http://localhost:${DB}/avanza`,
+        RIKSBANK_URL: `http://localhost:${DB}/riksbank`,
+        ECB_URL: `http://localhost:${DB}/ecb`,
         ANTHROPIC_BASE_URL: `http://localhost:${DB}/anthropic`,
         ANTHROPIC_API_KEY: 'stub',
       },

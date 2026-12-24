@@ -18,10 +18,11 @@ export interface Kurs {
   datum: string;
 }
 
-/** Riksbankens kurser: kronor för en enhet. */
+/** Kronor för en enhet, från Riksbanken eller från ECB när Riksbanken nekat. */
 export interface Valutor {
   kurser: Record<Currency, number>;
   datum: string;
+  kalla?: 'ECB';
 }
 
 export interface Kurssvar {
@@ -96,6 +97,20 @@ export function tolkaNav(svar: unknown): { kurs: number; datum: string } {
     throw new Error('Okänt format på fondkursen från Avanza.');
   }
   return { kurs: s.nav, datum };
+}
+
+/** ECB:s dagskurser, äldst först och omräknade från euro till kronor. */
+export function tolkaEcb(xml: string): Valutor[] {
+  const dagar = xml.split(/<Cube time=/).slice(1).flatMap((del): Valutor[] => {
+    const datum = del.slice(1, 11);
+    const perEuro = (v: string) =>
+      v === 'EUR' ? 1 : Number(del.match(new RegExp(`currency=["']${v}["'] rate=["']([\\d.]+)`))?.[1]);
+    const kurser = Object.fromEntries(VALUTOR.map((v) => [v, perEuro('SEK') / perEuro(v)])) as Record<Currency, number>;
+    const hel = /^\d{4}-\d\d-\d\d$/.test(datum) && Object.values(kurser).every((k) => k > 0 && Number.isFinite(k));
+    return hel ? [{ kurser, datum, kalla: 'ECB' }] : [];
+  });
+  if (dagar.length === 0) throw new Error('Okänt format från ECB.');
+  return dagar.sort((a, b) => a.datum.localeCompare(b.datum));
 }
 
 export function tolkaRiksbank(svar: unknown): Valutor {

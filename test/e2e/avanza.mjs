@@ -21,7 +21,7 @@ export function avanza(vag, kropp) {
     if (kropp.filter.countryCodes[0] !== 'SE') return { stocks: [] };
     return {
       stocks: Array.from({ length: 30 }, (_, i) => ({
-        orderbookId: String(5000 + i), companyId: String(i), name: `Bolag ${i + 1}`, countryCode: 'SE', currency: 'SEK',
+        orderbookId: String(5000 + i), companyId: String(i), name: `Bolag ${i + 1}`, countryCode: 'SE', currency: i === 1 ? 'USD' : 'SEK',
         lastPrice: 50 + i, lastPriceUpdated: Date.now(), priceEarningsRatio: i === 29 ? -5 : 10 + i, evEbitRatio: 8 + i,
         returnOnCapitalEmployed: 0.4 - i / 100, oneYearChangePercent: 0.5 - i / 50, oneMonthChangePercent: 0.01,
         volatility: 0.2 + i / 100, marketCapitalization: 50_000 - i, numberOfOwners: 500,

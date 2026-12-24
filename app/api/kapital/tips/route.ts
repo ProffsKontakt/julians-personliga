@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Anthropic from '@anthropic-ai/sdk';
 import { client, errorResponse } from '@/lib/anthropic';
-import { marknadsfakta, riksbanken } from '@/lib/avanza';
+import { marknadsfakta, valutakurser } from '@/lib/avanza';
 import { ForLangTid, sammanstall, sokAlla, type Uppdrag } from '@/lib/forskning';
 import { bolagsfakta, iTur } from '@/lib/marknad/hamta';
 import { kortlista, type Papper, type Slag } from '@/lib/marknad/papper';
@@ -37,6 +37,9 @@ SÅ VÄLJER DU
   betyder ofta att vinsten är på topp, inte att aktien är billig. Stark uppgång kan vara priset
   för något redan känt. Fondens historia säger lite om framtiden, avgiften desto mer.
 - Pröva tesen. Vad vet säljaren som köparen missar? Hittar du inget bra svar, välj bort pappret.
+- Tidsramen styr risken. Aktier och aktiefonder kan ligga under köpkursen i flera år. Behövs
+  pengarna inom tre år ska tyngdpunkten ligga på räntor eller blandat, även när risken får
+  vara hög. Går det inte bland kandidaterna säger du det i stället för att fylla på med aktier.
 - Sprid tipsen: aldrig två som vilar på samma antagande.
 - Är inget tillräckligt bra ger du färre tips, eller inget. Säg då varför.
 
@@ -89,10 +92,22 @@ export async function POST(request: Request) {
     }
 
     // Samma sort får ta större plats när bara den är vald.
-    const urval = [...kortlista(fonder, fraga.slag === 'fond' ? 3 : 2, 45), ...kortlista(aktier, fraga.slag === 'aktie' ? 5 : 3, 36)];
+    const alla = [...kortlista(fonder, fraga.slag === 'fond' ? 3 : 2, 45), ...kortlista(aktier, fraga.slag === 'aktie' ? 5 : 3, 36)];
     const forra = bild.data?.[0];
 
-    const jobb = valj(anthropic, fraga, urval, forra ? forrabild(forra) : 'Ingen omvärldsbild finns.', async (rader) => {
+    // Kursen behövs bara för utländska papper. Finns ingen alls faller de bort, inte hela omgången.
+    const vaxel = alla.some((p) => p.valuta !== 'SEK')
+      ? await valutakurser().then(
+          (v) => v.kurser as Partial<Record<string, number>>,
+          (e) => {
+            console.error('valutakurser', e);
+            return { SEK: 1 };
+          },
+        )
+      : { SEK: 1 };
+    const urval = alla.filter((p) => vaxel[p.valuta as keyof typeof vaxel]);
+
+    const jobb = valj(anthropic, fraga, urval, vaxel, forra ? forrabild(forra) : 'Ingen omvärldsbild finns.', async (rader) => {
       const { error } = await db
         .from('tips')
         .insert(rader.map((r) => ({ ...r, user_id: auth.userId, index_kurs: index.data?.[0]?.kurs ?? null })));
@@ -117,6 +132,7 @@ async function valj(
   anthropic: Anthropic,
   fraga: Tipsfraga,
   urval: Papper[],
+  vaxel: Partial<Record<string, number>>,
   omvarld: string,
   spara: (rader: Record<string, unknown>[]) => Promise<boolean>,
 ): Promise<{ antal: number; sparad: boolean; sammanfattning: string; avstod: { namn: string; varfor: string }[] }> {
@@ -126,9 +142,8 @@ async function valj(
   const fran = today(new Date(start - 90 * 86_400_000));
   const aktier = urval.filter((p) => p.slag === 'aktie');
 
-  const [fakta, valutor, bolag] = await Promise.all([
+  const [fakta, bolag] = await Promise.all([
     marknadsfakta([]),
-    riksbanken(),
     iTur(aktier.slice(0, GRANSKAS), async (p) => [p.id, await bolagsfakta(p.id, fran)] as const),
   ]);
   const egna = new Map(bolag);
@@ -226,7 +241,7 @@ ${kallor.map((k, i) => `[${i + 1}] ${k.titel}`).join('\n')}`,
         poang: p.poang,
         kurs: p.kurs,
         kursdag: p.kursdag,
-        vaxelkurs: valutor.kurser[valuta],
+        vaxelkurs: vaxel[valuta],
         innehall,
       },
     ];

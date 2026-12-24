@@ -3,7 +3,8 @@ import type { Papper, Slag } from './papper';
 /** Det appen frågar med: portföljen i andelar och tre val. Aldrig kronor. */
 export interface Tipsval {
   slag: Slag | 'bada';
-  horisont: '2' | '5' | '10';
+  /** År tills pengarna tidigast och senast behövs. HORISONT_MAX betyder så länge eller mer. */
+  horisont: [number, number];
   risk: 'lag' | 'medel' | 'hog';
 }
 
@@ -13,7 +14,20 @@ export interface Tipsfraga {
   text: string;
 }
 
-const HORISONT = { '2': 'minst två år', '5': 'minst fem år', '10': 'tio år eller längre' } as const;
+export const HORISONT_MIN = 1;
+export const HORISONT_MAX = 20;
+
+/** "3 år", "2–5 år" eller "5 år eller mer". */
+export function horisonttext([fran, till]: [number, number]): string {
+  if (till >= HORISONT_MAX) return `${fran} år eller mer`;
+  return fran === till ? `${fran} år` : `${fran}–${till} år`;
+}
+
+function tolkaHorisont(v: unknown): [number, number] | null {
+  if (!Array.isArray(v) || v.length !== 2 || !v.every(Number.isInteger)) return null;
+  const [fran, till] = v as [number, number];
+  return fran >= HORISONT_MIN && fran <= till && till <= HORISONT_MAX ? [fran, till] : null;
+}
 const RISK = {
   lag: 'låg: hellre små svängningar än högsta möjliga avkastning',
   medel: 'medel: tål att portföljen faller en femtedel',
@@ -30,7 +44,8 @@ export function tolkaFraga(kropp: unknown): Tipsfraga | null {
   const k = kropp as { innehav?: unknown; sektorer?: unknown; lander?: unknown; val?: Partial<Tipsval> } | null;
   const val = k?.val;
   if (!val || !['fond', 'aktie', 'bada'].includes(val.slag ?? '')) return null;
-  if (!(val.horisont! in HORISONT) || !(val.risk! in RISK) || !Array.isArray(k.innehav)) return null;
+  const horisont = tolkaHorisont(val.horisont);
+  if (!horisont || !(val.risk! in RISK) || !Array.isArray(k.innehav)) return null;
 
   const innehav = k.innehav.slice(0, 40).flatMap((h) => {
     const namn = rad(h?.namn);
@@ -52,7 +67,7 @@ export function tolkaFraga(kropp: unknown): Tipsfraga | null {
   return {
     slag: val.slag!,
     text: [
-      `Tidsram: ${HORISONT[val.horisont!]}. Risk: ${RISK[val.risk!]}.`,
+      `Tidsram: ${horisonttext(horisont)}. Pengarna kan behövas tidigast om ${horisont[0]} år. Risk: ${RISK[val.risk!]}.`,
       innehav.length ? `Portföljen, i andelar:\n${innehav.join('\n')}` : 'Portföljen är tom. Tipsen är de första köpen.',
       ...(sektorer ? [`Sektorer genom fonderna: ${sektorer}`] : []),
       ...(lander ? [`Länder genom fonderna: ${lander}`] : []),
