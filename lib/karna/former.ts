@@ -8,7 +8,7 @@
  */
 export const PUNKTER = 3600;
 
-export type Form = 'klot' | 'torn' | 'mynt' | 'kvitto' | 'hantel';
+export type Form = 'klot' | 'torn' | 'mynt' | 'kvitto' | 'hantel' | 'lampa';
 type P = [number, number, number];
 
 const TAU = Math.PI * 2;
@@ -172,7 +172,46 @@ function hantel(): Float32Array {
   return bygg(delar);
 }
 
-const BYGGARE: Record<Form, () => Float32Array> = { klot, torn, mynt, kvitto, hantel };
+/** En glödlampa: glaset som ett varv i taget, glödtråden inuti och sockelns gängor. */
+function lampa(): Float32Array {
+  const delar = [];
+  const mitt = 0.28;
+  const r = 0.66;
+  // Glaset är ett klot som smalnar av mot sockeln. v = 0 är toppen.
+  const profil = (v: number): [number, number] => {
+    const y = mitt + Math.cos(v) * r;
+    const x = Math.sin(v) * r;
+    if (v < 2.1) return [x, y];
+    const u = (v - 2.1) / (Math.PI - 2.1);
+    const [x0, y0] = [Math.sin(2.1) * r, mitt + Math.cos(2.1) * r];
+    return [x0 + (0.24 - x0) * (u * u * (3 - 2 * u)), y0 + (-0.55 - y0) * u];
+  };
+  for (let i = 0; i < 9; i++) {
+    const v = (i / 9) * TAU;
+    delar.push({
+      vikt: 1.7,
+      punkt: (u: number): P => {
+        const [x, y] = profil(u * Math.PI);
+        return [x * Math.cos(v), y, x * Math.sin(v)];
+      },
+    });
+  }
+  for (let i = 1; i < 10; i++) {
+    const [x, y] = profil((i / 9) * Math.PI);
+    delar.push({ vikt: 0.4 + x * 1.5, punkt: varv('y', x, y) });
+  }
+  // Glödtråden: en spiral mellan två stöd.
+  for (const s of [-1, 1]) delar.push({ vikt: 0.7, punkt: linje([0.08 * s, -0.55, 0], [0.22 * s, 0.22, 0]) });
+  delar.push({
+    vikt: 2.6,
+    punkt: (u: number): P => [-0.22 + u * 0.44, 0.22 + Math.sin(u * TAU * 7) * 0.07, Math.cos(u * TAU * 7) * 0.07],
+  });
+  for (let i = 0; i < 5; i++) delar.push({ vikt: 1, punkt: varv('y', 0.25, -0.62 - i * 0.075) });
+  delar.push({ vikt: 0.6, punkt: varv('y', 0.13, -1) });
+  return bygg(delar);
+}
+
+const BYGGARE: Record<Form, () => Float32Array> = { klot, torn, mynt, kvitto, hantel, lampa };
 const klara = new Map<Form, Float32Array>();
 
 export function form(namn: Form): Float32Array {

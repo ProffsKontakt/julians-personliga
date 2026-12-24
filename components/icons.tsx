@@ -64,6 +64,13 @@ export const IconSparkle = ({ className, style }: P) => (
   </svg>
 );
 
+export const IconBulb = ({ className, style }: P) => (
+  <svg {...base(className, style)}>
+    <path d="M9 17.25h6M10 20.5h4" />
+    <path d="M9 17.25c0-1.9-.9-2.8-1.9-3.9a6.5 6.5 0 1 1 9.8 0c-1 1.1-1.9 2-1.9 3.9" />
+  </svg>
+);
+
 export const IconTrash = ({ className, style }: P) => (
   <svg {...base(className, style)}>
     <path d="M4 6.5h16M9.5 6.5V4.75A1.25 1.25 0 0 1 10.75 3.5h2.5a1.25 1.25 0 0 1 1.25 1.25V6.5" />

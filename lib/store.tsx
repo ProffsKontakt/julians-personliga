@@ -34,6 +34,7 @@ import {
   type HubState,
   type Konto,
   type Mal,
+  type Tanke,
   type Receipt,
   type Tipsstatus,
   type Workout,
@@ -118,6 +119,9 @@ interface StoreValue {
   /** Id måste vara ett uuid. */
   saveMal: (mal: Mal) => Promise<boolean>;
   removeMal: (id: string) => Promise<boolean>;
+  /** Id måste vara ett uuid. */
+  saveTanke: (tanke: Tanke) => Promise<boolean>;
+  removeTanke: (id: string) => Promise<boolean>;
   /** Fonderna, aktierna och köptipsen. Läses av sidan som visar dem, inte vid start. */
   marknad: Marknad;
   uploadImage: (blob: Blob) => Promise<string | undefined>;
@@ -156,8 +160,12 @@ export function StoreProvider({
   forstaBolag?: string | null;
 }) {
   const [last, setState] = useState<HubState>(forsta ?? EMPTY_STATE);
+  const [valutor, setValutorState] = useState<Valutor>(FORSTA_VALUTOR);
   // Dagens cash räknas ut här, en gång, så att varje vy visar samma belopp.
-  const state = useMemo(() => ({ ...last, konton: medCash(last.konton, last.cashflows) }), [last]);
+  const state = useMemo(
+    () => ({ ...last, konton: medCash(last.konton, last.cashflows, last.holdings, valutor.kurser) }),
+    [last, valutor],
+  );
   const [ready, setReady] = useState(forsta !== null);
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -166,7 +174,6 @@ export function StoreProvider({
   const [activeCompanyId, setActiveCompanyId] = useState<string | null>(
     () => (forsta?.companies.find((c) => c.id === forstaBolag) ?? forsta?.companies[0])?.id ?? null,
   );
-  const [valutor, setValutorState] = useState<Valutor>(FORSTA_VALUTOR);
   const [senasteKopia, setSenasteKopiaState] = useState<string | null>(null);
   useEffect(() => {
     setSenasteKopiaState(safeGet(SENASTE_KOPIA));
@@ -613,6 +620,14 @@ export function StoreProvider({
 
       removeMal: async (id) => {
         return (await write(['mal'], (db) => repo.deleteMal(db, id))).ok;
+      },
+
+      saveTanke: async (tanke) => {
+        return (await write(['tankar'], (db, uid) => repo.saveTanke(db, uid, tanke))).ok;
+      },
+
+      removeTanke: async (id) => {
+        return (await write(['tankar'], (db) => repo.deleteTanke(db, id))).ok;
       },
 
       // Bilduppladdning hämtar inte om — kvittot är inte sparat ännu.

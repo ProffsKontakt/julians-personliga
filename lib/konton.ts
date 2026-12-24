@@ -1,5 +1,5 @@
-import type { HoldingValuation } from './analytics';
-import type { AccountType, Bank, CashFlow, Konto } from './types';
+import type { HoldingValuation, Vaxelkurser } from './analytics';
+import type { AccountType, Bank, CashFlow, Holding, Konto } from './types';
 
 export const KONTOTYP: Record<AccountType, string> = {
   ISK: 'ISK',
@@ -59,28 +59,73 @@ function paverkar(c: CashFlow, kontoId: string): number {
 }
 
 /**
- * Hände raden efter att beloppet skrevs in? Det som hänt före är redan med i det.
- * Från samma dag räknas bara det som lagts in efteråt.
+ * Räknas raden, eller är den redan med i ett inskrivet belopp? Utan inskrivet
+ * belopp räknas allt. Från samma dag räknas bara det som lagts in efteråt.
  */
 export function efterSaldot(c: Pick<CashFlow, 'date' | 'skapad'>, k: Konto): boolean {
-  if (k.saldoPer === undefined) return false;
+  if (k.saldoPer === undefined) return true;
   return c.date > k.saldoPer || (c.date === k.saldoPer && Date.parse(c.skapad) > Date.parse(k.saldoSatt ?? ''));
 }
 
-/** Kontona med dagens cash: det inskrivna plus allt som hänt efteråt. Okänd förblir okänd. */
-export function medCash(konton: Konto[], floden: CashFlow[]): Konto[] {
-  return konton.map((k) =>
-    k.saldo === undefined
-      ? k
-      : {
-          ...k,
-          cash:
-            Math.round(floden.reduce((a, c) => a + (efterSaldot(c, k) ? paverkar(c, k.id) : 0), k.saldo) * 100) / 100,
-        },
-  );
+const summa = (rader: CashFlow[], tal: (c: CashFlow) => number) => rader.reduce((a, c) => a + tal(c), 0);
+/** Det bokförda köpen kostat minus det som sålts av, i papperets valuta. */
+const bokfort = (rader: CashFlow[]) =>
+  summa(rader, (c) => (c.type === 'kop' ? 1 : -1) * (c.anskaffning ?? 0));
+
+/**
+ * Vad kontots innehav kostat utöver de köp som är bokförda, i kronor. Ett innehav
+ * som bara är inlagt med antal och GAV har också betalats med pengar på kontot.
+ */
+function obokfort(kontoId: string, floden: CashFlow[], innehav: Holding[], fx: Vaxelkurser) {
+  let kronor = 0;
+  let ungefar = false;
+  for (const h of innehav) {
+    if (h.kontoId !== kontoId) continue;
+    const kostat = h.quantity * h.avgCost;
+    const rest = kostat - bokfort(floden.filter((c) => c.holdingId === h.id));
+    // GAV är avrundat i databasen, och det ska inte se ut som ett köp.
+    if (Math.abs(rest) <= 0.01 + kostat * 0.0001) continue;
+    kronor += rest * fx[h.currency];
+    ungefar ||= h.currency !== 'SEK';
+  }
+  // Det som sålts helt finns inte kvar som innehav. Köptes det aldrig bokfört
+  // säger försäljningen vad det kostade, annars hade pengarna räknats två gånger.
+  const borta = floden.filter((c) => c.papper !== undefined && c.holdingId === undefined);
+  for (const papper of new Set(borta.map((c) => c.papper))) {
+    const rader = borta.filter((c) => c.papper === papper);
+    const salda = rader.filter((c) => c.type === 'salj');
+    const salt = summa(salda, (c) => c.anskaffning ?? 0);
+    const fattas = -bokfort(rader);
+    if (salda.at(-1)?.kontoId !== kontoId || fattas <= 0.01 + salt * 0.0001) continue;
+    kronor += (fattas / salt) * summa(salda, (c) => c.amount - (c.vinst ?? 0));
+  }
+  return { kronor, ungefar };
 }
 
-/** All cash. Ett konto utan inskrivet belopp är okänt, inte tomt. */
+/** Kontot med ett nytt cashbelopp. Utan inskrivet belopp betyder minus att insättningar saknas. */
+export function medBelopp(k: Konto, belopp: number, ungefar = k.ungefar): Konto {
+  const cash = Math.round(belopp * 100) / 100;
+  const ut = { ...k, cash, saknas: undefined, ungefar: ungefar || undefined };
+  if (k.saldo !== undefined || cash >= 0) return ut;
+  // Ett par kronor är avrundningen på ett GAV, inte en glömd insättning.
+  return cash > -10 ? { ...ut, cash: 0 } : { ...ut, cash: undefined, saknas: -cash };
+}
+
+/**
+ * Kontona med dagens cash: insatt och sålt minus uttaget och det som köpen kostat.
+ * Har någon rättat beloppet mot banken utgår räkningen från det, och bara det som
+ * hänt efteråt läggs till.
+ */
+export function medCash(konton: Konto[], floden: CashFlow[], innehav: Holding[], fx: Vaxelkurser): Konto[] {
+  return konton.map((k) => {
+    const hant = summa(floden, (c) => (efterSaldot(c, k) ? paverkar(c, k.id) : 0));
+    if (k.saldo !== undefined) return medBelopp(k, k.saldo + hant, false);
+    const kop = obokfort(k.id, floden, innehav, fx);
+    return medBelopp(k, hant - kop.kronor, kop.ungefar);
+  });
+}
+
+/** All cash. Ett konto där insättningar saknas är okänt, inte tomt. */
 export function cashPaKonton(konton: Konto[]): Cash {
   const kanda = konton.filter((k) => k.cash !== undefined);
   return {

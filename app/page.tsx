@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 import { ColumnChart, Reactor, StackedShare, TIER_COLORS } from '@/components/charts';
 import { IconArrowRight } from '@/components/icons';
 import Shell from '@/components/Shell';
+import { Snabbtanke } from '@/components/Tankar';
 import { GlassCard, Grid, RuleHeading, Siffra, StatTile } from '@/components/ui';
 import {
   businessByMonth,
@@ -114,6 +115,7 @@ export default function HomePage() {
     dagarSedanPass: senaste ? Math.round((Date.parse(today()) - Date.parse(senaste)) / 86_400_000) : null,
     kr,
   });
+  const oppnaTankar = state.tankar.filter((t) => t.lage !== 'klar').length;
   const tomt = ready && moduler.every((m) => m.rader === 0);
 
   return (
@@ -181,6 +183,16 @@ export default function HomePage() {
                 )}
               </GlassCard>
             )}
+
+            <GlassCard>
+              <div className="flex items-center justify-between gap-3">
+                <span className="micro">Tankeboard</span>
+                <Link href="/tankar" prefetch className="-my-2 py-2 text-[13px] font-medium text-[var(--accent)]">
+                  {oppnaTankar > 0 ? `Visa ${oppnaTankar}` : 'Öppna'}
+                </Link>
+              </div>
+              <Snabbtanke />
+            </GlassCard>
           </section>
 
           <GlassCard accent className="col-span-2 flex flex-col gap-4 sm:col-span-4 lg:col-span-7">

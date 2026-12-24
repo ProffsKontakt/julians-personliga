@@ -81,8 +81,10 @@ function Kontoformular({
   const [typ, setTyp] = useState<AccountType>(konto?.typ ?? 'ISK');
   const [cash, setCash] = useState(konto?.cash !== undefined ? talTillText(konto.cash) : '');
   const [per, setPer] = useState(today());
-  // Orört står det inskrivna beloppet kvar, så att raderna efter det fortsätter räknas.
+  // Orört räknas cashen vidare som förut.
   const [andrad, setAndrad] = useState(false);
+  /** Fältet visas först när någon vill rätta. Cashen räknas annars ut av sig själv. */
+  const [rattar, setRattar] = useState(false);
   const saldo = cash.trim() === '' ? null : tolkaTal(cash);
   const [sparar, setSparar] = useState(false);
   const [misslyckades, setMisslyckades] = useState(false);
@@ -149,21 +151,44 @@ function Kontoformular({
         <div className="col-span-2">
           <Falt label="Kontots namn" value={namn} onChange={setNamn} placeholder="Långsiktigt sparande" />
         </div>
-        <div className={!andrad || cash.trim() === '' ? 'col-span-2' : ''}>
-          <Falt
-            label="Cash, kr"
-            value={cash}
-            onChange={(v) => {
-              setCash(v);
-              setAndrad(true);
-              // Ett nytt belopp gäller i dag tills något annat sägs.
-              setPer(today());
-            }}
-            placeholder="Tomt om du inte vet"
-            numerisk
-          />
-        </div>
-        {andrad && cash.trim() !== '' && <Falt label="Gäller per" value={per} onChange={setPer} typ="date" />}
+        {rattar ? (
+          <div className={!andrad || cash.trim() === '' ? 'col-span-2' : ''}>
+            <Falt
+              label="Cash enligt banken, kr"
+              value={cash}
+              onChange={(v) => {
+                setCash(v);
+                setAndrad(true);
+                // Ett nytt belopp gäller i dag tills något annat sägs.
+                setPer(today());
+              }}
+              placeholder="Tomt: räknas ut"
+              numerisk
+            />
+          </div>
+        ) : (
+          <div className="col-span-2">
+            <p className="text-[13px] leading-relaxed text-[var(--ink-2)]">{cashforklaring(konto, andrad)}</p>
+            <div className="flex flex-wrap gap-x-5 text-[13px] font-medium text-[var(--accent)]">
+              <button type="button" className="min-h-11" onClick={() => setRattar(true)}>
+                {konto ? 'Rätta mot banken' : 'Det finns redan pengar där'}
+              </button>
+              {konto?.saldo !== undefined && !andrad && (
+                <button
+                  type="button"
+                  className="min-h-11"
+                  onClick={() => {
+                    setCash('');
+                    setAndrad(true);
+                  }}
+                >
+                  Räkna ut den i stället
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {rattar && andrad && cash.trim() !== '' && <Falt label="Gäller per" value={per} onChange={setPer} typ="date" />}
       </div>
       <Knappar
         hinder={hinder}
@@ -279,11 +304,26 @@ export function Kontoark({ val, onClose }: { val: Kontoarksval | undefined; onCl
   );
 }
 
-/** Skriver ut om beloppet är inskrivet eller har räknats vidare sedan dess. */
+/** Var cashen kommer ifrån, i klartext i formuläret. */
+function cashforklaring(k: Konto | undefined, nollas: boolean): string {
+  if (!k) return 'Cashen räknas ut av det du satt in, tagit ut, köpt och sålt.';
+  if (nollas) return 'När du sparar tas det inskrivna beloppet bort, och cashen räknas ut av det du satt in, tagit ut, köpt och sålt.';
+  if (k.cash === undefined) {
+    return `Innehaven har kostat ${kr(k.saknas!)} mer än det som är insatt på kontot. Lägg in insättningarna, så räknas cashen ut.`;
+  }
+  const belopp = `Cash ${k.ungefar ? 'ungefär ' : ''}${kr(k.cash)}`;
+  if (k.saldo !== undefined) return `${belopp}, räknat från ${kr(k.saldo)} som skrevs in ${k.saldoPer}.`;
+  return `${belopp}, uträknat av det du satt in, tagit ut, köpt och sålt.${
+    k.ungefar ? ' Köp i utländsk valuta är räknade på dagens växelkurs.' : ''
+  }`;
+}
+
+/** Skriver ut om beloppet är uträknat eller utgår från en rättning. */
 function cashrad(k: Konto): string {
-  if (k.cash === undefined) return 'cash okänd';
+  if (k.cash === undefined) return `insättningar på ${kr(k.saknas!)} saknas`;
+  if (k.saldo === undefined) return `cash ${k.ungefar ? 'ca ' : ''}${kr(k.cash)}`;
   if (k.cash === k.saldo) return `cash ${kr(k.cash)} per ${k.saldoPer}`;
-  return `cash ${kr(k.cash)}, räknat från ${kr(k.saldo!)} ${k.saldoPer}`;
+  return `cash ${kr(k.cash)}, räknat från ${kr(k.saldo)} ${k.saldoPer}`;
 }
 
 export function Kontovy({
@@ -348,7 +388,7 @@ export function Kontovy({
                   fraga={
                     egna.length === 0
                       ? `${b.namn} försvinner.`
-                      : `${b.namn} och ${egna.length === 1 ? 'dess konto' : `dess ${egna.length} konton`} försvinner, med den cash som är inskriven. Innehav och insättningar ligger kvar, men utan konto.`
+                      : `${b.namn} och ${egna.length === 1 ? 'dess konto' : `dess ${egna.length} konton`} försvinner, med sin cash. Innehav och insättningar ligger kvar, men utan konto.`
                   }
                   onRadera={() => removeBank(b.id)}
                 />
@@ -397,9 +437,8 @@ export function Kontovy({
       </div>
       {konton.length > 0 && (
         <p className="px-1 pt-3 text-[12px] leading-relaxed text-[var(--ink-3)]">
-          Beloppet är innehaven plus cashen. Cashen utgår från det du skrivit in på kontot och följer
-          sedan med när du lägger in insättningar, köp och försäljningar. Stämmer den inte med banken
-          trycker du på kontot och rättar den.
+          Beloppet är innehaven plus cashen. Cashen räknas ut: insatt och sålt, minus uttaget och det
+          innehaven kostat. Stämmer den inte med banken trycker du på kontot och rättar den.
         </p>
       )}
 

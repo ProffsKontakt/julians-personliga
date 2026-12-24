@@ -18,6 +18,7 @@ import {
   type Kapitaldag,
   type Konto,
   type Mal,
+  type Tanke,
   type Receipt,
   type Workout,
 } from './types';
@@ -63,6 +64,7 @@ const TABELLER = [
   'deals',
   'fixed_costs',
   'mal',
+  'tankar',
   'banker',
   'konton',
   'holdings',
@@ -179,6 +181,7 @@ const LASARE: Lasare = {
       holdingId: c.holding_id ?? undefined,
       papper: c.papper ?? undefined,
       antal: maybe(c.antal),
+      anskaffning: maybe(c.anskaffning),
       vinst: maybe(c.vinst),
     }));
   },
@@ -316,6 +319,20 @@ const LASARE: Lasare = {
       slut: m.slut,
       ordervarde: n(m.ordervarde),
       marginal: maybe(m.marginal),
+    }));
+  },
+
+  tankar: async (db) => {
+    const { data, error } = await alla((a, b) =>
+      db.from('tankar').select('*').order('created_at', { ascending: false }).order('id').range(a, b),
+    );
+    check(error, 'Kunde inte läsa tankarna');
+    return data.map((t) => ({
+      id: t.id,
+      rubrik: t.rubrik,
+      anteckning: t.anteckning ?? undefined,
+      lage: t.lage,
+      createdAt: t.created_at,
     }));
   },
 };
@@ -879,6 +896,23 @@ export async function saveMal(db: Db, userId: string, m: Mal): Promise<void> {
 export async function deleteMal(db: Db, id: string): Promise<void> {
   const { error } = await db.from('mal').delete().eq('id', id);
   check(error, 'Kunde inte ta bort målet');
+}
+
+export async function saveTanke(db: Db, userId: string, t: Tanke): Promise<void> {
+  const { error } = await db.from('tankar').upsert({
+    id: t.id,
+    user_id: userId,
+    rubrik: t.rubrik,
+    anteckning: t.anteckning ?? null,
+    lage: t.lage,
+    created_at: t.createdAt,
+  });
+  check(error, 'Kunde inte spara tanken');
+}
+
+export async function deleteTanke(db: Db, id: string): Promise<void> {
+  const { error } = await db.from('tankar').delete().eq('id', id);
+  check(error, 'Kunde inte ta bort tanken');
 }
 
 function isUuid(value: string): boolean {

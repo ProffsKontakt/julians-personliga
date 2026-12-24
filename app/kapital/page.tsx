@@ -219,7 +219,7 @@ function Portfolio({
           <StatTile
             label="Totalt"
             value={kr(summary.marketValue + cash.summa)}
-            hint={`Varav cash ${kr(cash.summa)}${cash.okanda > 0 ? `. ${cash.okanda} ${cash.okanda === 1 ? 'konto' : 'konton'} har okänd cash` : ''}`}
+            hint={`Varav cash ${kr(cash.summa)}${cash.okanda > 0 ? `. ${cash.okanda} ${cash.okanda === 1 ? 'konto' : 'konton'} saknar insättningar` : ''}`}
             className="col-span-2"
           />
         )}
@@ -252,7 +252,7 @@ function Portfolio({
           onClick={onKonton}
           className="w-full px-1 pt-3 text-left text-[13px] font-medium text-[var(--accent)]"
         >
-          Har du cash på ett konto? Lägg in den under Konton
+          Har du cash på ett konto? Lägg in kontot under Konton
         </button>
       )}
 

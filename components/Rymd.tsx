@@ -8,6 +8,8 @@ import { arAktiv, FLIKAR } from './flikar';
 
 const FARG = { bla: [110 / 255, 226 / 255, 1], rod: [1, 90 / 255, 45 / 255] } as const;
 const FORM = { '/': 'klot', '/foretag': 'torn', '/kapital': 'mynt', '/kvitton': 'kvitto', '/kraft': 'hantel' } as const;
+/** Tankeboarden öppnas från Hem men har en egen form. Den räknas som ett eget sidbyte. */
+const TANKAR = '/tankar';
 
 /** Undersidorna i den ordning deras flikar ligger. */
 const UNDERSIDOR = ['/foretag', '/foretag/mal', '/foretag/affarer', '/foretag/analys', '/foretag/kostnader'];
@@ -15,6 +17,7 @@ const UNDERSIDOR = ['/foretag', '/foretag/mal', '/foretag/affarer', '/foretag/an
 const flikNr = (vag: string) => FLIKAR.findIndex((f) => arAktiv(f.href, vag));
 
 function lageFor(vag: string): Lage {
+  if (vag === TANKAR) return { form: 'lampa', farg: FARG.bla };
   const flik = FLIKAR[flikNr(vag)] ?? FLIKAR[0];
   return { form: FORM[flik.href], farg: FARG[flik.tron] };
 }
@@ -40,7 +43,9 @@ export default function Rymd() {
     vagRef.current = vag;
     const samma = flikNr(vag) === flikNr(fran);
     const steg = samma ? UNDERSIDOR.indexOf(vag) - UNDERSIDOR.indexOf(fran) : flikNr(vag) - flikNr(fran);
-    document.documentElement.dataset.hall = steg >= 0 ? 'fram' : 'bak';
+    // Från Hem går man in på tankeboarden, och därifrån går man alltid ut igen.
+    const fram = vag === TANKAR || (fran !== TANKAR && steg >= 0);
+    document.documentElement.dataset.hall = fram ? 'fram' : 'bak';
     // Undersidor delar skal och form med sin flik. Då rör sig bara korten.
     if (samma) return;
     document.documentElement.dataset.byte = '';

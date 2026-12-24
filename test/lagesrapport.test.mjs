@@ -36,7 +36,7 @@ test('pengar först, och aldrig fler än tre', () => {
 });
 
 test('varje form har lika många punkter och ryms i scenen', () => {
-  for (const namn of ['klot', 'torn', 'mynt', 'kvitto', 'hantel']) {
+  for (const namn of ['klot', 'torn', 'mynt', 'kvitto', 'hantel', 'lampa']) {
     const f = form(namn);
     assert.equal(f.length, PUNKTER * 3);
     assert.ok(f.every((v) => Number.isFinite(v) && Math.abs(v) <= 1.25), namn);

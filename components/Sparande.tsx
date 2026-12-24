@@ -28,7 +28,11 @@ export default function Sparande({
   const kurva = useMemo(() => vardekurva(kapitalhistorik, cashflows), [kapitalhistorik, cashflows]);
   const senast = cashflows.find((c) => c.type === 'insattning');
 
-  if (!senast) return null;
+  /** Kontot där köpen kostat mer än det som satts in. */
+  const brist = konton.find((k) => k.saknas !== undefined);
+  const saknas = brist?.saknas ?? a.glapp;
+
+  if (!senast && !brist) return null;
 
   return (
     <>
@@ -47,23 +51,22 @@ export default function Sparande({
               {kr(a.insatt)} insatt är värt {kr(a.varde)}, räknat med cash och allt som är sålt.
             </p>
           </div>
-        ) : cash.okanda > 0 ? (
-          <p className="text-[14px] leading-relaxed text-white/75">
-            {kr(a.insatt)} insatt. Skriv in cashen på {cash.okanda === 1 ? 'kontot' : `de ${cash.okanda} konton`} där den
-            är okänd, så går det att räkna ut vad pengarna vuxit till.
-          </p>
-        ) : a.glapp > 0 ? (
+        ) : brist || a.glapp > 0 ? (
           <div className="space-y-3">
             <p className="text-[14px] leading-relaxed text-white/75">
-              {kr(a.insatt)} är inlagt, men innehaven och cashen har kostat {kr(a.glapp)} mer än så. Tills
-              de insättningarna finns med går vinsten inte att räkna ut.
+              {brist
+                ? `Innehaven på ${brist.namn} har kostat ${kr(saknas)} mer än det som är insatt där.`
+                : `${kr(a.insatt)} är inlagt, men innehaven och cashen har kostat ${kr(saknas)} mer än så.`}{' '}
+              Tills de insättningarna finns med går vinsten inte att räkna ut.
             </p>
             <Button
               rounded
               outline
-              onClick={() => onFlode({ utkast: true, amount: Math.round(a.glapp), note: 'Insatt tidigare' })}
+              onClick={() =>
+                onFlode({ utkast: true, amount: Math.round(saknas), kontoId: brist?.id, note: 'Insatt tidigare' })
+              }
             >
-              Lägg in {kr(a.glapp)} som tidigare insatt
+              Lägg in {kr(saknas)} som tidigare insatt
             </Button>
           </div>
         ) : (
@@ -72,13 +75,15 @@ export default function Sparande({
             köpt något som inte är inlagt, eller stämmer inte cashen på kontot?
           </p>
         )}
-        <Button
-          rounded
-          className="btn-tron"
-          onClick={() => onFlode({ utkast: true, amount: senast.amount, kontoId: senast.kontoId })}
-        >
-          Sätt in {kr(senast.amount)} igen
-        </Button>
+        {senast && (
+          <Button
+            rounded
+            className="btn-tron"
+            onClick={() => onFlode({ utkast: true, amount: senast.amount, kontoId: senast.kontoId })}
+          >
+            Sätt in {kr(senast.amount)} igen
+          </Button>
+        )}
       </GlassCard>
 
       {manader.length > 1 && (
