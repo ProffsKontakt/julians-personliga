@@ -85,7 +85,7 @@ export function BarList({
                 aria-label={`${d.label}: ${d.formatted ?? d.value}`}
               >
                 <div
-                  className="h-full rounded-full transition-[width] duration-500 ease-out"
+                  className="fyll h-full rounded-full transition-[width] duration-500 ease-out"
                   style={{
                     width: share > 0 ? `${Math.max(share * 100, 1.5)}%` : 0,
                     backgroundColor: d.color ?? ACCENT,
@@ -115,7 +115,7 @@ export function Mattstock({ andel, streck, etikett }: { andel: number; streck?: 
     <div className="relative py-1.5" role="img" aria-label={etikett}>
       <div className="h-2.5 overflow-hidden rounded-full bg-white/[0.07]">
         <div
-          className="h-full rounded-full transition-[width] duration-500 ease-out"
+          className="fyll h-full rounded-full transition-[width] duration-500 ease-out"
           style={{ width: procent(andel), backgroundColor: ACCENT }}
         />
       </div>
@@ -155,7 +155,7 @@ export function StackedShare({
   return (
     <div className="flex flex-col gap-3">
       {/* 2 px mellanrum mellan fyllningar — gapet är en del av mark-specen. */}
-      <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded-full">
+      <div className="avtack flex h-3 w-full gap-[2px] overflow-hidden rounded-full">
         {visible.map((s) => (
           <div
             key={s.label}
@@ -232,6 +232,8 @@ export function ColumnChart({
   // Två år av månader ska få plats på en telefon.
   const glapp = data.length > 14 ? 2 : 8;
   const bredd = data.length * 80;
+  // Staplarna reser sig i tur och ordning, och hela raden är klar på samma tid.
+  const vantan = (i: number) => `calc(var(--n, 0) * 55ms + ${Math.round(140 + (i / data.length) * 340)}ms)`;
 
   return (
     <div className="flex flex-col gap-2">
@@ -281,8 +283,9 @@ export function ColumnChart({
                 <span className="flex w-full items-end" style={{ height: posH }}>
                   {!neg && (
                     <span
-                      className="w-full rounded-t-[4px] transition-all duration-300"
+                      className="vax w-full origin-bottom rounded-t-[4px] transition-all duration-300"
                       style={{
+                        animationDelay: vantan(i),
                         height: `${Math.max(andel * 100, 1)}%`,
                         backgroundColor: color,
                         opacity: isActive ? 1 : 0.45,
@@ -294,8 +297,9 @@ export function ColumnChart({
                 <span className="flex w-full items-start" style={{ height: negH }}>
                   {neg && (
                     <span
-                      className="w-full rounded-b-[4px] transition-all duration-300"
+                      className="vax w-full origin-top rounded-b-[4px] transition-all duration-300"
                       style={{
+                        animationDelay: vantan(i),
                         height: `${Math.max(andel * 100, 1)}%`,
                         backgroundColor: NEGATIVE,
                         opacity: isActive ? 1 : 0.45,
@@ -377,7 +381,7 @@ export function LineChart({
 
       <svg
         viewBox={`0 0 ${W} ${H}`}
-        className="w-full touch-none"
+        className="avtack w-full touch-none"
         style={{ height }}
         preserveAspectRatio="none"
         role="img"
@@ -473,8 +477,9 @@ export function Reactor({
   // siffran får bära resten. Bättre en ärlig kapning än en ring som snurrar.
   const overskottVisat = Math.min(overskott, 1);
 
-  const ring = (r: number, frac: number, stroke: string, width: number, opacity = 1) => (
+  const ring = (r: number, frac: number, stroke: string, width: number, klass?: string) => (
     <circle
+      className={klass}
       cx="120"
       cy="120"
       r={r}
@@ -485,7 +490,6 @@ export function Reactor({
       strokeLinecap="round"
       strokeDasharray={`${(SWEEP * frac).toFixed(2)} 100`}
       transform="rotate(135 120 120)"
-      opacity={opacity}
     />
   );
 
@@ -493,6 +497,7 @@ export function Reactor({
     <div className="flex flex-col items-center">
       <div data-karna="1" data-hal data-karnyta className="karnyta relative aspect-square w-full max-w-[330px]">
       <svg
+        data-svav="0"
         viewBox="0 0 240 240"
         className="absolute inset-0 h-full w-full"
         role="img"
@@ -517,8 +522,8 @@ export function Reactor({
 
         {har && (
           <g filter={`url(#glow-${id})`}>
-            {ring(112, primar, 'var(--accent)', 3)}
-            {overskottVisat > 0 && ring(104, overskottVisat, 'var(--accent-hot)', 2)}
+            {ring(112, primar, 'var(--accent)', 3, 'varv')}
+            {overskottVisat > 0 && ring(104, overskottVisat, 'var(--accent-hot)', 2, 'varv varv-tva')}
           </g>
         )}
 
@@ -537,7 +542,10 @@ export function Reactor({
           </g>
         )}
       </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</div>
+        {/* Siffran svävar framför ringen. <Rymd> vrider dem med kärnan. */}
+        <div data-svav="32" className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          {children}
+        </div>
       </div>
 
     </div>

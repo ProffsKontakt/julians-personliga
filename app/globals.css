@@ -176,6 +176,8 @@
   z-index: -10;
   pointer-events: none;
   background:
+    /* Lägger statusraden i mörker, och döljer skarven där iPhone ändå ritar ett band. */
+    linear-gradient(var(--page-deep), transparent 72px),
     radial-gradient(
       46rem 32rem at 50% -8rem,
       rgb(var(--accent-rgb) / var(--glow-a)),
@@ -239,7 +241,7 @@
   height: 100%;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 900ms ease;
+  transition: opacity 500ms ease;
 }
 
 [data-rymd] .rymd {
@@ -261,62 +263,129 @@
 }
 
 /*
- * Nästa sida fälls in ur djupet, från det håll fliken ligger. Fyllningen är
- * `backwards`: efter animationen finns ingen transform kvar som kunde fånga
- * in ark och klistrade rader. Första sidan animeras inte, siffrorna ska synas
- * direkt.
+ * RÖRELSE
+ *
+ * Nästa sida kommer ur djupet från det håll fliken ligger, och korten reser sig
+ * i tur och ordning. Fyllningen är `backwards`: efter animationen finns ingen
+ * transform kvar som kunde fånga in ark och klistrade rader. Första sidan
+ * animeras inte, siffrorna ska synas direkt.
+ *
+ * Inget här hänger på rullstyrd CSS (`animation-timeline`): den saknas på iPhone
+ * före iOS 26. <Infallning> märker kortet med `data-in` när det kommer i bild,
+ * och <Rymd> sätter `data-hall` åt det håll man gick.
  */
+:root {
+  --fran: 0px;
+  --vinkel: 0deg;
+  --landa: cubic-bezier(0.16, 1, 0.3, 1);
+}
+[data-hall='fram'] {
+  --fran: 34px;
+  --vinkel: -10deg;
+}
+[data-hall='bak'] {
+  --fran: -34px;
+  --vinkel: 10deg;
+}
+
 @keyframes fall-in {
   from {
     opacity: 0;
-    transform: perspective(900px) translate3d(var(--fran, 0), 26px, -120px) rotateX(-9deg)
-      rotateY(var(--vinkel, 0deg));
+    transform: perspective(900px) translate3d(var(--fran), 0, -90px);
   }
-}
-
-[data-byte='fram'] .infallning {
-  --fran: 34px;
-  --vinkel: -7deg;
-}
-[data-byte='bak'] .infallning {
-  --fran: -34px;
-  --vinkel: 7deg;
 }
 [data-byte] .infallning {
   transform-origin: 50% 200px;
-  animation: fall-in 620ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: fall-in 520ms var(--landa) backwards;
 }
 
-/* Korten reser sig när de rullar in underifrån. */
 @keyframes res-upp {
   from {
-    opacity: 0.25;
-    transform: perspective(800px) translateY(26px) rotateX(-16deg) scale(0.965);
+    opacity: 0;
+    transform: perspective(800px) translate3d(var(--fran), 44px, -60px) rotateX(-24deg)
+      rotateY(var(--vinkel));
   }
 }
-
 @keyframes res-upp-lang {
   from {
-    opacity: 0.25;
-    transform: translateY(26px);
+    opacity: 0;
+    transform: translateY(30px);
   }
 }
+.pane[data-in] {
+  transform-origin: 50% 100%;
+  animation: res-upp 820ms var(--landa) calc(var(--n, 0) * 55ms) backwards;
+}
+/* Aldrig perspektiv eller skala på en lång lista: lutningen räknas på hela
+   kortets höjd, och tusen rader kastas då upp över rubriken. */
+.pane[data-in]:has(li:nth-child(6)) {
+  animation-name: res-upp-lang;
+}
 
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: view()) {
-    .page-pad .pane {
-      transform-origin: 50% 100%;
-      animation: res-upp ease-out backwards;
-      animation-timeline: view();
-      animation-range: entry 0% entry 90%;
-    }
-    /* Aldrig perspektiv eller skala på en lång lista: lutningen räknas på hela
-       kortets höjd, och tusen rader kastas då upp över rubriken. */
-    .page-pad .pane:has(li:nth-child(6)) {
-      animation-name: res-upp-lang;
-      animation-range: entry 0% entry 160px;
-    }
+/* Diagrammen växer när kortet reser sig. Bara transform och urklipp, aldrig
+   bredd eller höjd, och måtten är de rätta hela tiden. */
+@keyframes fyll {
+  from {
+    transform: translateX(-101%);
   }
+}
+@keyframes vax {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes avtack {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+.pane[data-in] .fyll {
+  animation: fyll 900ms var(--landa) calc(var(--n, 0) * 55ms + 180ms) backwards;
+}
+.pane[data-in] .vax {
+  animation: vax var(--fjader-tid) var(--fjader) backwards;
+}
+.pane[data-in] .avtack {
+  animation: avtack 900ms var(--landa) calc(var(--n, 0) * 55ms + 180ms) backwards;
+}
+
+/* Ringen på Hem laddas upp till sitt värde. */
+@keyframes varv {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+.varv {
+  animation: varv 1500ms var(--landa) backwards;
+}
+.varv-tva {
+  animation: varv 1200ms var(--landa) 700ms backwards;
+}
+
+/* En siffra som ändras fälls om, som på en avgångstavla. */
+@keyframes siffra {
+  from {
+    opacity: 0;
+    transform: perspective(260px) rotateX(-85deg) translateY(-0.2em);
+  }
+}
+.siffra {
+  display: inline-block;
+  transform-origin: 50% 100%;
+  animation: siffra var(--fjader-tid) var(--fjader) backwards;
+}
+
+/* Rader och knappar i korten sjunker in under fingret och fjädrar tillbaka. */
+.page-pad .pane :is(a, button):not(.btn-tron, .tryck) {
+  transition:
+    scale var(--fjader-tid) var(--fjader),
+    color 150ms ease,
+    background-color 150ms ease,
+    opacity 150ms ease;
+}
+.page-pad .pane :is(a, button):not(.btn-tron, .tryck, :disabled):active {
+  scale: 0.975;
+  transition-duration: 110ms;
 }
 
 /* Lägesrapportens lampa. */
@@ -403,10 +472,9 @@
 }
 
 /*
- * Accentkanten: ett ljusstreck på överkanten som glider i sidled när kortet
- * rullar genom bild, som en reflex i en slipad kant. Bara transform, så den
- * kostar ingen ommålning. Webbläsare utan rullstyrda animationer ser strecket
- * stå still i mitten.
+ * Accentkanten: ett ljusstreck på överkanten som sveper in när kortet reser sig
+ * och sedan vandrar långsamt, som en reflex i en slipad kant. Bara transform,
+ * så den kostar ingen ommålning.
  */
 .pane-accent::before {
   content: '';
@@ -427,20 +495,14 @@
 
 @keyframes reflex {
   from {
-    transform: translateX(-32%);
+    transform: translateX(-26%);
   }
   to {
-    transform: translateX(32%);
+    transform: translateX(26%);
   }
 }
-
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: view()) {
-    .pane-accent::before {
-      animation: reflex linear both;
-      animation-timeline: view();
-    }
-  }
+.pane-accent::before {
+  animation: reflex 7s ease-in-out infinite alternate;
 }
 
 /* Hero-ytan: samma logik, större radie, starkare glöd under. */
@@ -505,18 +567,17 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  @supports (timeline-scope: --rull) {
-    body {
-      timeline-scope: --rull;
-    }
-    .k-page {
-      scroll-timeline: --rull block;
-    }
-    .flikrad .glas::after {
-      animation: kantljus linear both;
-      animation-timeline: --rull;
-    }
+/* En förbättring där rullstyrda animationer finns. Annars står ljuset stilla. */
+@supports (timeline-scope: --rull) {
+  body {
+    timeline-scope: --rull;
+  }
+  .k-page {
+    scroll-timeline: --rull block;
+  }
+  .flikrad .glas::after {
+    animation: kantljus linear both;
+    animation-timeline: --rull;
   }
 }
 
@@ -946,12 +1007,17 @@ body:has(.k-sheet.-translate-y-full) .glas {
   }
 }
 
+/*
+ * Minska rörelse gäller bara den som valt Följ enheten på Konto. Förvalet är
+ * full rörelse: ägaren bad om den två gånger medan telefonens inställning tyst
+ * släckte allt. Nya animationer ska aldrig ha en egen `prefers-reduced-motion`.
+ */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
+  [data-rorelse='enhet'] *,
+  [data-rorelse='enhet'] *::before,
+  [data-rorelse='enhet'] *::after,
+  [data-rorelse='enhet'] *::backdrop {
+    animation: none !important;
     transition-duration: 0.01ms !important;
   }
 }
@@ -1025,7 +1091,7 @@ body:has(.k-sheet.-translate-y-full) .glas {
  * rutnät som försvinner mot en horisont. I appen hade det tävlat med data
  * och tagits bort. På inloggningen finns ingen data, så här får det finnas.
  * Ett element, en transform, ingen animation — det är kompositorbilligt
- * och rör sig inte, så prefers-reduced-motion behöver inte bry sig.
+ * och rör sig inte.
  * ═══════════════════════════════════════════════════════════════════
  */
 .grid-floor {

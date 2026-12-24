@@ -19,7 +19,7 @@ function animeringar(): Anslutning {
         : lage === 'sparsam'
           ? 'På, med färre bilder eftersom enheten inte hinner med.'
           : lage === 'stilla'
-            ? 'Avstängda av enhetens inställning Minska rörelse. På en iPhone ligger den under Inställningar, Hjälpmedel, Rörelse.'
+            ? 'Avstängda. Du har valt att följa enheten, och där är Minska rörelse påslaget. Välj Full rörelse under Rörelse här på sidan.'
             : 'Enhetens grafik är inte igång. Ladda om appen.',
   };
 }

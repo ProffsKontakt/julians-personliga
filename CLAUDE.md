@@ -123,10 +123,28 @@ falla av i.
   annars finns det inget läge att glida ifrån.
 - Allt som glider använder `--fjader` och bara `transform`. Animera aldrig
   suddningens radie.
-- Rullstyrt ljus (`animation-timeline`) är en förbättring bakom `@supports` och
-  `prefers-reduced-motion`. Utan det står ljuset stilla, och det ska se rätt ut.
+- Rullstyrd CSS (`animation-timeline`) får bara vara en förbättring bakom `@supports`.
+  Den saknas på iPhone före iOS 26. Kortens resning och diagrammen går via `<Infallning>`.
 - `.tryck` och `.btn-tron` tänds där fingret landar, via `<Tryckljus>`.
 - `.topprad` ligger direkt i `<Page>`. En `sticky` i en egen wrapper rullar bort.
+
+## Rörelse
+
+- **Förvalet är full rörelse, även när telefonen har Minska rörelse påslaget.** Det
+  valet släckte tyst allt i appen, och ägaren bad om rörelsen två gånger innan
+  orsaken hittades. På Konto går det att välja Följ enheten (`lib/rorelse.ts`, kaka,
+  `html[data-rorelse]`). Skriv aldrig en egen `prefers-reduced-motion` runt en
+  animation; den enda regeln står i `globals.css` och gäller bara den som valt det.
+- `<Infallning>` märker ett kort med `data-in` när det kommer i bild. Det som syns när
+  appen öppnas märks aldrig: siffrorna ska gå att läsa direkt. Ett kort är fullt
+  synligt utan märket.
+- Diagram växer med `.fyll`, `.vax` och `.avtack` inne i ett märkt kort. `Siffra`
+  fäller om ett tal när det ändras, aldrig första gången.
+- `data-svav` på ett element gör att det vrids med kärnan. Värdet är djupet i px.
+- Prova i WebKit också, inte bara i Chromium. `webkit2gtk-driver` går att installera
+  med apt och kör samma motor som Safari. Det ersätter inte en riktig iPhone.
+- `apple-mobile-web-app-capable` måste stå i `app/layout.tsx`. Next skriver bara taggen
+  utan prefix, och då struntar iPhone i `statusBarStyle`.
 
 ## Rummet och kärnan
 
@@ -146,8 +164,11 @@ bibliotek.
   får vänta på den.
 - **Den ska kosta lite:** högst 30 bilder i sekunden i vila, paus när ett ark är
   öppet eller appen är dold. Hinner telefonen inte med sänks upplösningen, sedan
-  antalet bilder. Rummet stannar aldrig av sig självt. Vid minskad
-  rörelse ritas en enda bild. Konto, Prova anslutningarna, säger vilket läge som gäller.
+  antalet bilder. Rummet stannar aldrig av sig självt. Har man valt Följ enheten
+  och den har Minska rörelse ritas en enda bild. Konto, Prova anslutningarna, säger vilket läge som gäller.
+- Kärnan samlar sig ur dammet när appen öppnas, vajar långsamt i vila, drar med i
+  rullningen och far isär när man trycker på den. Lutning efter telefonen är
+  frivillig, eftersom iPhone frågar om lov.
 - Utan WebGL2 står `.ambient` och inloggningens CSS-golv kvar.
 - Infällningen av sidor och kort använder `backwards`, aldrig `both`: en
   kvarvarande `transform` fångar in ark och klistrade rader.

@@ -37,8 +37,65 @@ test('utan WebGL står den stilla bakgrunden kvar och appen fungerar', async ({ 
   await expect(page.locator('.ambient')).toBeAttached();
 });
 
-test('med minskad rörelse står rummet still', async ({ page }) => {
+/** Väljer att appen ska följa enhetens Minska rörelse. */
+const foljEnheten = (page) =>
+  page.context().addCookies([{ name: 'jarvis.rorelse', value: 'enhet', url: 'http://localhost:3999' }]);
+
+test('telefonens Minska rörelse släcker inte appen när full rörelse är vald', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await loggaIn(page);
+  await expect(page.locator('html[data-rymd=""]')).toBeAttached();
+  expect(await ritade(page, 700)).toBeGreaterThan(5);
+  // Siffran i ringen vajar med kärnan.
+  const lutning = () => page.locator('[data-svav]').last().evaluate((el) => el.style.transform);
+  const forst = await lutning();
+  await expect.poll(lutning).not.toBe(forst);
+
+  // Korten reser sig vid flikbytet, och efteråt finns ingen transform kvar.
+  await page.evaluate(() => {
+    window.startade = [];
+    document.addEventListener('animationstart', (e) => window.startade.push([e.animationName, getComputedStyle(e.target).animationDuration]));
+  });
+  await page.getByRole('navigation', { name: 'Huvudmeny' }).getByRole('link', { name: 'Kapital' }).click();
+  await expect.poll(() => page.evaluate(() => window.startade)).toContainEqual(['res-upp', '0.82s']);
+  await expect
+    .poll(() => page.locator('.page-pad .pane').first().evaluate((el) => getComputedStyle(el).transform))
+    .toBe('none');
+});
+
+test('korten reser sig utan rullstyrd CSS, och det som syns först står still', async ({ page }) => {
+  await loggaIn(page);
+  await page.goto('/');
+  await expect(page.locator('html[data-rymd]')).toBeAttached();
+  await expect(page.locator('.page-pad .pane').first()).not.toHaveAttribute('data-in');
+  const sist = page.locator('.page-pad .pane').last();
+  await expect(sist).not.toHaveAttribute('data-in');
+  await page.evaluate(() => document.querySelector('.k-page').scrollTo(0, 1e6));
+  await expect(sist).toHaveAttribute('data-in', '');
+  expect(await sist.evaluate((el) => getComputedStyle(el).animationTimeline)).toBe('auto');
+});
+
+test('valet Följ enheten stänger av allt och ligger kvar', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await loggaIn(page);
+  await page.goto('/konto');
+  await expect(page.locator('html[data-rymd=""]')).toBeAttached();
+  await page.getByRole('tab', { name: 'Följ enheten' }).click();
+  await expect(page.locator('html[data-rymd="stilla"]')).toBeAttached();
+  await page.reload();
+  await expect(page.locator('html[data-rorelse="enhet"]')).toBeAttached();
+  await expect(page.getByRole('tab', { name: 'Följ enheten' })).toHaveAttribute('aria-selected', 'true');
+  expect(await page.locator('.pane').first().evaluate((el) => getComputedStyle(el).animationName)).toBe('none');
+});
+
+test('iPhone får taggen som låter appen rita ända upp', async ({ page }) => {
+  await page.goto('/login');
+  await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes');
+});
+
+test('med minskad rörelse står rummet still för den som följer enheten', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await foljEnheten(page);
   await loggaIn(page);
   await expect(page.locator('html[data-rymd]')).toBeAttached();
   await page.waitForTimeout(500);
@@ -108,9 +165,37 @@ test('tappar telefonen grafiken utan att ge tillbaka den startar rummet om', asy
 
 test('Konto säger när det är telefonens inställning som stänger av rörelsen', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await foljEnheten(page);
   await loggaIn(page);
   await page.goto('/konto');
   await expect(page.locator('html[data-rymd="stilla"]')).toBeAttached();
   await page.getByRole('button', { name: 'Prova anslutningarna' }).click();
-  await expect(page.getByText(/Avstängda av enhetens inställning Minska rörelse/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Du har valt att följa enheten/)).toBeVisible({ timeout: 15_000 });
+});
+
+test('kärnan följer telefonens lutning först när man bett om det', async ({ page }) => {
+  await page.addInitScript(() => {
+    const riktig = window.matchMedia.bind(window);
+    window.matchMedia = (q) => (q === '(pointer: coarse)' ? { ...riktig(q), matches: true } : riktig(q));
+  });
+  await page.context().grantPermissions(['gyroscope', 'accelerometer']);
+  await loggaIn(page);
+  // Sidvridningen i grader efter att telefonen lutats åt höger. Vajandet är högst fem.
+  const luta = () =>
+    page.evaluate(async () => {
+      for (const gamma of [0, 20]) {
+        window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 50, gamma }));
+      }
+      await new Promise((r) => setTimeout(r, 900));
+      return Number(document.querySelector('[data-svav]').style.transform.match(/rotateY\((.+?)deg/)[1]);
+    });
+  await expect(page.locator('html[data-rymd]')).toBeAttached();
+  expect(await luta()).toBeLessThan(6);
+  await page.goto('/konto');
+  await page.getByRole('button', { name: 'Låt kärnan följa telefonen' }).click();
+  await expect(page.getByRole('button', { name: 'Sluta följa telefonen' })).toBeVisible();
+  await page.goto('/');
+  await expect(page.locator('html[data-rymd]')).toBeAttached();
+  await page.waitForTimeout(300);
+  expect(await luta()).toBeGreaterThan(6.5);
 });
