@@ -44,25 +44,53 @@ export interface Kontolage {
 
 export interface Cash {
   summa: number;
-  /** Konton med inskrivet belopp, även noll kronor. */
+  /** Konton med känt belopp, även noll kronor. */
   kanda: number;
   okanda: number;
 }
 
-/** All inskriven cash. Ett konto utan belopp är okänt, inte tomt. */
+/** Vad en rad gör med cashen på ett konto. */
+function paverkar(c: CashFlow, kontoId: string): number {
+  if (c.type === 'overforing') {
+    return (c.tillKontoId === kontoId ? c.amount : 0) - (c.kontoId === kontoId ? c.amount : 0);
+  }
+  if (c.kontoId !== kontoId) return 0;
+  return c.type === 'uttag' || c.type === 'avgift' || c.type === 'skatt' || c.type === 'kop' ? -c.amount : c.amount;
+}
+
+/**
+ * Hände raden efter att beloppet skrevs in? Det som hänt före är redan med i det.
+ * Från samma dag räknas bara det som lagts in efteråt.
+ */
+export function efterSaldot(c: Pick<CashFlow, 'date' | 'skapad'>, k: Konto): boolean {
+  if (k.saldoPer === undefined) return false;
+  return c.date > k.saldoPer || (c.date === k.saldoPer && Date.parse(c.skapad) > Date.parse(k.saldoSatt ?? ''));
+}
+
+/** Kontona med dagens cash: det inskrivna plus allt som hänt efteråt. Okänd förblir okänd. */
+export function medCash(konton: Konto[], floden: CashFlow[]): Konto[] {
+  return konton.map((k) =>
+    k.saldo === undefined
+      ? k
+      : {
+          ...k,
+          cash:
+            Math.round(floden.reduce((a, c) => a + (efterSaldot(c, k) ? paverkar(c, k.id) : 0), k.saldo) * 100) / 100,
+        },
+  );
+}
+
+/** All cash. Ett konto utan inskrivet belopp är okänt, inte tomt. */
 export function cashPaKonton(konton: Konto[]): Cash {
-  const kanda = konton.filter((k) => k.saldo !== undefined);
+  const kanda = konton.filter((k) => k.cash !== undefined);
   return {
-    summa: kanda.reduce((a, k) => a + k.saldo!, 0),
+    summa: kanda.reduce((a, k) => a + k.cash!, 0),
     kanda: kanda.length,
     okanda: konton.length - kanda.length,
   };
 }
 
-/**
- * Innehavens värde och egna pengar per konto. Cash räknas aldrig fram ur
- * insättningarna: köpen finns inte med där. Den skrivs in för hand.
- */
+/** Innehavens värde och egna pengar per konto. */
 export function perKonto(
   konton: Konto[],
   varden: HoldingValuation[],

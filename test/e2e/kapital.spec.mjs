@@ -226,7 +226,7 @@ test('lägesbilden ligger kvar, och en bruten anslutning går att följa upp', a
   }];
   await page.getByRole('button', { name: 'Titta efter' }).click();
   await expect(page.getByText('Lugnt på börsen.')).toBeVisible();
-  await expect(page.getByText(/tog slut innan det var klart/)).toBeVisible();
+  await expect(page.getByText(/En del hann inte bli klar/)).toBeVisible();
   await expect(page.getByRole('link', { name: /En källa/ })).toHaveAttribute('href', 'https://example.com/a');
 
   // Ett fel efter att svaret börjat skickas ligger i kroppen, inte i statuskoden.

@@ -5,10 +5,13 @@
  * läsningen görs av servern och syns inte i webbläsaren, så den slås av med
  * POST /nere/<adress> och på igen med POST /uppe/<adress>.
  * POST /fyll/<adress> lägger in 300 vunna affärer den här månaden.
+ * POST /tips/<adress> lägger in ett köptips och en mätpunkt från i somras.
  * POST /gammal/<adress> gör hämtningen från hubben gammal.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
+import { avanza, fragaMarknad, gammaltTips } from './avanza.mjs';
+import { modell } from './modell.mjs';
 
 const PORT = Number(process.env.STUB_PORT ?? 54999);
 const databaser = new Map();
@@ -22,6 +25,46 @@ const idFor = (email) => {
 const KOD = '123456';
 const faktorer = new Map();
 const nere = new Set();
+/** Det databasen själv fyller i. */
+const FORVAL = {
+  tips: () => TIPSFORVAL(),
+  konton: () => ({ saldo_satt: new Date().toISOString() }),
+};
+/** Som databasens funktion med samma namn, för det testerna behöver. */
+function bokforHandel(db, { vaxelkurs, ...f }, nytt) {
+  db.cashflows ??= [];
+  db.holdings ??= [];
+  if (db.cashflows.some((c) => c.id === f.id)) return null;
+  let h = db.holdings.find((r) => r.id === f.holding_id);
+  let anskaffning = f.amount / vaxelkurs;
+  let vinst = null;
+  if (nytt) db.holdings.push((h = { created_at: new Date().toISOString(), ...nytt }));
+  else if (f.type === 'kop') {
+    h.avg_cost = (h.quantity * h.avg_cost + anskaffning) / (h.quantity + f.antal);
+    h.quantity += f.antal;
+    h.konto_id ??= f.konto_id;
+  } else {
+    if (f.antal > h.quantity) return `Du har bara ${h.quantity} andelar att sälja.`;
+    anskaffning = f.antal * h.avg_cost;
+    vinst = f.amount - anskaffning * vaxelkurs;
+    h.quantity -= f.antal;
+    if (h.quantity === 0) db.holdings = db.holdings.filter((r) => r !== h);
+  }
+  db.cashflows.unshift({ ...f, note: null, till_konto_id: null, papper: h.name, holding_id: h.quantity ? h.id : null, anskaffning, vinst });
+  return null;
+}
+function angraHandel(db, id) {
+  const f = db.cashflows.find((c) => c.id === id);
+  const h = db.holdings.find((r) => r.id === f.holding_id);
+  if (h) {
+    const tecken = f.type === 'salj' ? 1 : -1;
+    const kvar = h.quantity + tecken * f.antal;
+    if (kvar === 0) db.holdings = db.holdings.filter((r) => r !== h);
+    else Object.assign(h, { avg_cost: (h.quantity * h.avg_cost + tecken * f.anskaffning) / kvar, quantity: kvar });
+  }
+  db.cashflows = db.cashflows.filter((c) => c !== f);
+}
+const TIPSFORVAL = () => ({ skapad: new Date().toISOString(), status: 'ny', status_dag: null });
 const session = (sub, email, aal) => {
   const exp = Math.floor(Date.now() / 1000) + 3600;
   return {
@@ -125,6 +168,14 @@ http
         return svara({});
       }
 
+      const tips = url.pathname.match(/^\/tips\/(.+)$/);
+      if (tips) {
+        const db = databas(idFor(decodeURIComponent(tips[1])));
+        db.facitveckor = ['2026-06-01'];
+        db.tips = [gammaltTips()];
+        return svara({});
+      }
+
       const fyll = url.pathname.match(/^\/fyll\/(.+)$/);
       if (fyll) {
         const db = databas(idFor(decodeURIComponent(fyll[1])));
@@ -144,6 +195,13 @@ http
       // Låtsashubben. Svaret är litet men har varje sort: vunnen, öppen, förlorad och en pågående månad.
       if (url.pathname === '/hubb') {
         return req.headers.authorization === 'Bearer hubbnyckel' ? svara(HUBB) : svara({ error: 'invalid_key' }, 401);
+      }
+
+      if (url.pathname.startsWith('/anthropic')) return modell(kropp, res);
+
+      if (url.pathname.startsWith('/avanza')) {
+        const svar = avanza(url.pathname.slice(7), kropp);
+        return svara(svar ?? {}, svar ? 200 : 404);
       }
 
       let krav;
@@ -193,6 +251,29 @@ http
         }
         return svara(null);
       }
+      if (tabell === 'bokfor_handel') {
+        const fel = bokforHandel(db, kropp.p_flode, kropp.p_nytt);
+        return fel ? svara({ message: fel }, 400) : svara(null);
+      }
+      if (tabell === 'angra_handel') return svara(angraHandel(db, kropp.p_id) ?? null);
+      if (tabell === 'skriv_marknad') {
+        db.marknad = (db.marknad ?? []).filter((r) => r.slag !== kropp.p_slag);
+        for (const r of kropp.p_rader) db.marknad.push({ ...r, slag: kropp.p_slag, uppdaterad: new Date().toISOString() });
+        return svara(kropp.p_rader.length);
+      }
+      if (tabell === 'marknadslage') {
+        const grupper = Object.groupBy(db.marknad ?? [], (r) => `${r.slag}|${r.grupp}`);
+        return svara(
+          Object.values(grupper).map((g) => ({
+            slag: g[0].slag, grupp: g[0].grupp, antal: g.length, bedomda: g.filter((r) => r.poang !== null).length,
+            uppdaterad: g[0].uppdaterad,
+          })),
+        );
+      }
+      if (tabell === 'facitveckor') return svara(db.facitveckor ?? []);
+      if (tabell === 'poangens_facit') {
+        return svara([1, 2, 3, 4, 5].map((f) => ({ slag: 'fond', femtedel: f, antal: 12, utveckling: 12 - f * 2 })));
+      }
       const rader = (db[tabell] ??= []);
       const id = url.searchParams.get('id')?.replace(/^eq\./, '');
       const ettObjekt = (req.headers.accept ?? '').includes('vnd.pgrst.object');
@@ -214,15 +295,16 @@ http
             })),
           );
         }
+        if (tabell === 'marknad') return svara(fragaMarknad(rader, url.searchParams));
         // Som databasen: högst 1 000 rader, utan att säga till.
         const fran = Number(url.searchParams.get('offset') ?? 0);
         return svara(rader.slice(fran, fran + 1000));
       }
       if (req.method === 'POST') {
-        const nya = [kropp].flat().map((r) => ({ id: randomUUID(), created_at: new Date().toISOString(), ...r }));
+        const nya = [kropp].flat().map((r) => ({ id: randomUUID(), created_at: new Date().toISOString(), ...FORVAL[tabell]?.(), ...r }));
         // Upsert skickas också som POST: en rad med känt id skrivs över.
         for (const ny of nya) {
-          const gammal = rader.find((r) => r.id === ny.id);
+          const gammal = rader.find((r) => r.id === ny.id || (tabell === 'kapital_historik' && r.dag === ny.dag));
           if (gammal) Object.assign(gammal, ny, { created_at: gammal.created_at });
           else rader.push(ny);
         }

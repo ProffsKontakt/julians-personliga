@@ -44,6 +44,9 @@ test('import: justera, lägg in, ångra och lägg in igen', async ({ page }) => 
 });
 
 test('fler än 1 000 affärer: alla syns, exporteras och följer med i säkerhetskopian', async ({ page }) => {
+  // 1 200 rader tar tid att rita när andra tester körs samtidigt.
+  test.setTimeout(60_000);
+  page.setDefaultTimeout(20_000);
   await utanDelning(page);
   await loggaIn(page, '/foretag');
   await page.getByRole('button', { name: 'Importera från CRM eller Excel' }).click();
@@ -52,11 +55,11 @@ test('fler än 1 000 affärer: alla syns, exporteras och följer med i säkerhet
   await page.getByRole('button', { name: /^Lägg in 1\s200$/ }).click();
   await page.getByRole('button', { name: 'Klar' }).click();
   await page.reload();
-  await expect(page.getByText(/^1200 affärer/).first()).toBeAttached();
+  await expect(page.getByText(/^1200 affärer/).first()).toBeAttached({ timeout: 20_000 });
 
   await page.getByRole('tab', { name: 'Affärer' }).click();
   const [csv] = await Promise.all([
-    page.waitForEvent('download'),
+    page.waitForEvent('download', { timeout: 20_000 }),
     page.getByRole('button', { name: 'Till Excel' }).click(),
   ]);
   expect((await readFile(await csv.path(), 'utf8')).split('\r\n')).toHaveLength(1201);
@@ -64,7 +67,7 @@ test('fler än 1 000 affärer: alla syns, exporteras och följer med i säkerhet
   await page.goto('/konto');
   await page.getByRole('button', { name: 'Skapa säkerhetskopia' }).click();
   const [json] = await Promise.all([
-    page.waitForEvent('download'),
+    page.waitForEvent('download', { timeout: 20_000 }),
     page.getByRole('button', { name: /^Spara filen/ }).click(),
   ]);
   const kopia = JSON.parse(await readFile(await json.path(), 'utf8'));

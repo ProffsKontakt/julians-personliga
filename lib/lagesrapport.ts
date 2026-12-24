@@ -11,6 +11,8 @@ interface Underlag {
   totalt: Pick<BusinessSummary, 'ejFakturerat' | 'pipelineUtanSannolikhetAntal'>;
   innehav: number;
   utanKurs: number;
+  /** Månaden vars insättning ser ut att vara glömd, i text. */
+  glomd: string | null;
   /** Dagar sedan senaste passet. `null`: inget pass loggat. */
   dagarSedanPass: number | null;
   kr: (n: number) => string;
@@ -29,6 +31,9 @@ export function lagesrapport(u: Underlag): Punkt[] {
   }
   if (u.harForetag && u.manaden.fastaKostnader === 0) {
     ut.push({ text: 'Fasta kostnader saknas, så nollpunkten är okänd', href: '/foretag/kostnader' });
+  }
+  if (u.glomd) {
+    ut.push({ text: `Ingen insättning inlagd för ${u.glomd}`, href: '/kapital?vy=konton' });
   }
   if (u.utanKurs > 0) {
     ut.push({ text: `${u.utanKurs} av ${u.innehav} innehav saknar kurs`, href: '/kapital' });

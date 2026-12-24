@@ -3,6 +3,9 @@
 import { Block, Button } from 'konsta/react';
 import { useState } from 'react';
 import { IconSparkle, IconWarning } from '@/components/icons';
+import { doman } from '@/components/marknad/Kallor';
+import Omvarldsvy from '@/components/marknad/Omvarldsvy';
+import TipsLank from '@/components/marknad/TipsLank';
 import { GlassCard, SectionTitle } from '@/components/ui';
 import { valuate } from '@/lib/analytics';
 import { useStore } from '@/lib/store';
@@ -58,8 +61,8 @@ export default function Omvarld() {
       <SectionTitle>Omvärldsbild</SectionTitle>
       <GlassCard className="space-y-3">
         <p className="text-[14px] leading-relaxed text-[var(--ink-2)]">
-          Modellen söker upp vad som händer just nu och ställer det mot dina innehav. Det är en
-          lägesbild, inte rådgivning.
+          Fyra sökningar läser räntor, börser, dina innehav och politiken samtidigt. Sedan vägs
+          allt ihop mot din portfölj: vad som driver, tre vägar framåt och vad du kan göra.
         </p>
         <Button rounded onClick={() => void hamta()} disabled={laddar} className="btn-tron">
           <span className="flex items-center gap-2">
@@ -69,7 +72,7 @@ export default function Omvarld() {
         </Button>
         {laddar && (
           <p className="text-[13px] text-[var(--ink-3)]">
-            Det tar ett par minuter. Du kan låsa telefonen, den sparas när den är klar.
+            Det tar tre till fem minuter. Du kan låsa telefonen, den sparas när den är klar.
           </p>
         )}
       </GlassCard>
@@ -98,14 +101,21 @@ export default function Omvarld() {
             Lägesbild{' '}
             {new Date(bild.skapad).toLocaleString('sv-SE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Stockholm' })}
           </SectionTitle>
-          <GlassCard>
-            {bild.avkortad && (
-              <p className="mb-3 text-[13px] leading-relaxed text-[#ff6b4a]">
-                Svaret tog slut innan det var klart. Det som står här är inte hela bilden.
-              </p>
-            )}
-            <Markdown text={bild.text} />
-          </GlassCard>
+          {bild.avkortad && (
+            <p className="px-1 pb-3 text-[13px] leading-relaxed text-[#ff6b4a]">
+              En del hann inte bli klar. Det som står här är inte hela bilden.
+            </p>
+          )}
+          {bild.innehall ? (
+            <Omvarldsvy innehall={bild.innehall} kallor={bild.kallor} />
+          ) : (
+            <GlassCard>
+              <Markdown text={bild.text} />
+            </GlassCard>
+          )}
+          <div className="pt-3">
+            <TipsLank />
+          </div>
 
           {bild.kallor.length > 0 && (
             <>
@@ -122,7 +132,7 @@ export default function Omvarld() {
                       >
                         <span className="block truncate text-[14px] text-white">{k.titel}</span>
                         <span className="block truncate text-[12px] text-[var(--ink-3)]">
-                          {safeHost(k.url)}
+                          {doman(k.url)}
                         </span>
                       </a>
                     </li>
@@ -137,17 +147,9 @@ export default function Omvarld() {
   );
 }
 
-function safeHost(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch {
-    return url;
-  }
-}
-
 /**
  * Minimal markdown: rubriker, punktlistor, fet text, brödtext.
- * Räcker för briefingens fasta struktur och undviker ett helt beroende.
+ * Bara för bilder från tiden innan de sparades i fasta delar.
  * Texten renderas aldrig som HTML — allt går genom React som ren text.
  */
 function Markdown({ text }: { text: string }) {

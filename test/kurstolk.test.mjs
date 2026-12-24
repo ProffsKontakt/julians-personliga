@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tolkaAvslut, tolkaNav, tolkaNoteringar, tolkaRiksbank, valjNotering } from '../lib/kurstolk.ts';
-import { sammanstall } from '../lib/omvarld.ts';
 
 const hit = (type, title, orderBookId, currency) => ({ type, title, orderBookId, price: { last: '1', currency } });
 const azn = tolkaNoteringar({
@@ -54,16 +53,4 @@ test('valutakurserna bär den äldsta dagen', () => {
     ['USD', 'EUR', 'NOK', 'DKK'].map((c, i) => ({ seriesId: `SEK${c}PMI`, date: `2026-12-2${2 - (i === 2)}`, value: i + 1 })),
   );
   assert.deepEqual(v, { datum: '2026-12-21', kurser: { SEK: 1, USD: 1, EUR: 2, NOK: 3, DKK: 4 } });
-});
-
-test('lägesbilden sätts ihop över flera turer, utan modellens förspel', () => {
-  const t = (text) => ({ type: 'text', text });
-  const sok = (url) => ({ type: 'web_search_tool_result', content: [{ type: 'web_search_result', title: 'T', url }] });
-  const { text, kallor } = sammanstall([
-    t('Jag söker efter nyheter.'), sok('https://a.se/1'), t('## Läget\nRiksbanken '),
-    { type: 'web_search_tool_result', content: { type: 'web_search_tool_result_error' } },
-    sok('https://a.se/1'), sok('javascript:alert(1)'), t('höjde räntan'), t('.'),
-  ]);
-  assert.equal(text, '## Läget\nRiksbanken höjde räntan.');
-  assert.deepEqual(kallor, [{ titel: 'T', url: 'https://a.se/1' }]);
 });

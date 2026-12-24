@@ -1,0 +1,57 @@
+/*
+ * Låtsasmodellen. Sökningarna får en strömmad text med en källa, och
+ * sammanställningen får rätt form: köptips när frågan har kandidater, annars en
+ * lägesbild. Det sista tipset gäller ett papper som inte finns.
+ */
+const usage = { input_tokens: 1, output_tokens: 1, server_tool_use: { web_search_requests: 5, web_fetch_requests: 0 } };
+const UNDERLAG = 'Riksbanken höll styrräntan stilla och räknar med att den ligger kvar. '.repeat(8);
+
+const lagesbild = {
+  laget: 'Räntorna i USA stiger medan svensk inflation ligger under målet.',
+  andrat: null,
+  drivkrafter: [
+    {
+      rubrik: 'Amerikanska räntor över fyra procent', riktning: 'motvind', styrka: 'stor', orsak: 'Vinster långt fram blir mindre värda.',
+      innehav: ['Testbolaget B'], prisat: 'En sänkning i vår är inräknad.', kallor: [1, 99],
+    },
+  ],
+  scenarier: ['Mjuk landning', 'Räntan biter', 'Kreditoro'].map((namn, i) => ({
+    namn, sannolikhet: ['troligast', 'mojligt', 'svans'][i], vad: 'Vinsterna håller.', portfoljen: 'Följer med uppåt.', tecken: 'Arbetslösheten.',
+  })),
+  innehav: [{ namn: 'Testbolaget B', lage: 'neutralt', varfor: 'Inget nytt.', bevaka: 'Rapporten.' }],
+  handla: [{ vad: 'Behåll månadssparandet', varfor: 'Inget talar för att vänta.', nar: 'Nu', emot: 'Värderingen är hög.', kallor: [1] }],
+  kalender: [
+    { datum: '2099-01-27', handelse: 'Fed lämnar räntebesked', varfor: 'Styr teknikaktierna' },
+    { datum: '2020-01-01', handelse: 'Gammal händelse', varfor: 'Ska aldrig synas' },
+  ],
+  osakert: ['Hur tullarna slår mot vinsterna.'],
+};
+
+const tips = (id, overtygelse) => ({
+  id, overtygelse, tes: 'Bred, billig och fyller det som saknas.', skal: ['Avgiften är låg.'], roll: 'Ger spridning.', risker: ['Dollarn kan falla.'],
+  andrar: 'Om avgiften höjs.', sa: 'Dela upp på tre månader.', andel: 60, kallor: [1, 7],
+});
+
+export function modell(fraga, res) {
+  const svar = { id: 'm', type: 'message', role: 'assistant', model: 'x', usage };
+  if (fraga.stream) {
+    res.setHeader('content-type', 'text/event-stream');
+    const e = (type, o) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`);
+    const kalla = { type: 'web_search_result_location', url: 'https://example.com/a', title: 'En källa', cited_text: 'x', encrypted_index: 'y' };
+    e('message_start', { message: { ...svar, content: [], stop_reason: null } });
+    e('content_block_start', { index: 0, content_block: { type: 'text', text: '', citations: [] } });
+    e('content_block_delta', { index: 0, delta: { type: 'text_delta', text: UNDERLAG } });
+    e('content_block_delta', { index: 0, delta: { type: 'citations_delta', citation: kalla } });
+    e('content_block_stop', { index: 0 });
+    e('message_delta', { delta: { stop_reason: 'end_turn' }, usage });
+    e('message_stop', {});
+    return res.end();
+  }
+  const ids = [...fraga.messages[0].content.matchAll(/^- id (\d+) · /gm)].map((m) => m[1]);
+  const ut =
+    ids.length > 0
+      ? { sammanfattning: 'Portföljen lutar tungt mot ett bolag.', tips: [tips(ids[0], 'hog'), tips('999999999', 'lag')], avstod: [{ namn: 'Fond 9', varfor: 'Dyr.' }] }
+      : lagesbild;
+  res.setHeader('content-type', 'application/json');
+  return res.end(JSON.stringify({ ...svar, content: [{ type: 'text', text: JSON.stringify(ut) }], stop_reason: 'end_turn' }));
+}

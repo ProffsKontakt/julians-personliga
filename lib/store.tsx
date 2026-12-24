@@ -14,7 +14,12 @@ import {
 import type { Valutor } from './kurstolk';
 import { AKTIVT_BOLAG } from './forstaBolag';
 import { glomFondsvar } from './fondsvar';
+import type { Papper } from './marknad/papper';
+import * as lager from './marknad/lager';
+import { summarize } from './analytics';
+import { cashPaKonton, medCash } from './konton';
 import * as repo from './repo';
+import { today } from './utils';
 import { supabaseBrowser } from './supabase/client';
 import {
   EMPTY_STATE,
@@ -24,11 +29,13 @@ import {
   type Deal,
   type Exercise,
   type FixedCost,
+  type Handel,
   type Holding,
   type HubState,
   type Konto,
   type Mal,
   type Receipt,
+  type Tipsstatus,
   type Workout,
 } from './types';
 
@@ -86,6 +93,9 @@ interface StoreValue {
   /** Nytt eller ändrat. Id måste vara uuid. */
   saveCashflow: (c: CashFlow) => Promise<boolean>;
   removeCashflow: (id: string) => Promise<boolean>;
+  /** Köp eller försäljning: raden, cashen och innehavet ändras i samma svep. */
+  bokforHandel: (h: Handel, nytt?: Holding) => Promise<boolean>;
+  angraHandel: (id: string) => Promise<boolean>;
   /** Riksbankens senast hämtade kurser. Publika, så de ligger i localStorage. */
   valutor: Valutor;
   setValutor: (v: Valutor) => void;
@@ -108,8 +118,26 @@ interface StoreValue {
   /** Id måste vara ett uuid. */
   saveMal: (mal: Mal) => Promise<boolean>;
   removeMal: (id: string) => Promise<boolean>;
+  /** Fonderna, aktierna och köptipsen. Läses av sidan som visar dem, inte vid start. */
+  marknad: Marknad;
   uploadImage: (blob: Blob) => Promise<string | undefined>;
   imageUrl: (path: string) => Promise<string | null>;
+}
+
+export interface Marknad {
+  pagar: boolean;
+  fel: string | null;
+  /** Ökar när listorna lästs in på nytt, så att den som visar dem läser om. */
+  version: number;
+  /** Läser in allt från källan om det som finns är gammalt. */
+  uppdatera: () => Promise<void>;
+  /** Läsningarna kastar vid fel, med ett meddelande som går att visa. */
+  lage: () => Promise<lager.Marknadslage[]>;
+  sok: (s: lager.Sokning, fran: number) => Promise<Papper[]>;
+  tips: () => ReturnType<typeof lager.lasTips>;
+  sattStatus: (id: string, status: Tipsstatus) => Promise<void>;
+  veckor: () => Promise<string[]>;
+  facit: (vecka: string) => Promise<lager.Facitrad[]>;
 }
 
 type Utfall<T> = { ok: true; value: T } | { ok: false };
@@ -127,7 +155,9 @@ export function StoreProvider({
   /** Bolaget som visades senast, ur kakan. */
   forstaBolag?: string | null;
 }) {
-  const [state, setState] = useState<HubState>(forsta ?? EMPTY_STATE);
+  const [last, setState] = useState<HubState>(forsta ?? EMPTY_STATE);
+  // Dagens cash räknas ut här, en gång, så att varje vy visar samma belopp.
+  const state = useMemo(() => ({ ...last, konton: medCash(last.konton, last.cashflows) }), [last]);
   const [ready, setReady] = useState(forsta !== null);
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -306,6 +336,92 @@ export function StoreProvider({
     return () => document.removeEventListener('visibilitychange', vidBehov);
   }, [ready, kopplat, synkaHubben]);
 
+  const [inlasning, setInlasning] = useState({ pagar: false, fel: null as string | null, version: 0 });
+  const inlaser = useRef(false);
+  const uppdateraMarknad = useCallback(async () => {
+    if (inlaser.current) return;
+    inlaser.current = true;
+    safeSet(MARKNAD_LAST, String(Date.now()));
+    setInlasning((i) => ({ ...i, pagar: true, fel: null }));
+    let fel: string | null = null;
+    try {
+      const res = await fetch('/api/marknad', { method: 'POST' });
+      const svar = (await res.json()) as { message?: string; fel?: string[] };
+      if (!res.ok) fel = svar.message ?? 'Listorna gick inte att hämta.';
+      else if (svar.fel?.length) fel = `${svar.fel.join(' och ')} gick inte att hämta. De äldre siffrorna visas.`;
+    } catch {
+      fel = 'Listorna gick inte att hämta. Försök igen om en stund.';
+    }
+    inlaser.current = false;
+    setInlasning((i) => ({ pagar: false, fel, version: i.version + 1 }));
+  }, []);
+
+  // En gång om dygnet, även när köptipsen inte öppnas: utan mätpunkter varje
+  // vecka går det aldrig att säga om poängen var värd något. Det väntar tills
+  // sidan stått klar en stund, så att det aldrig tävlar med det som visas.
+  useEffect(() => {
+    if (!ready || !user) return;
+    const vidBehov = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - Number(safeGet(MARKNAD_LAST) ?? 0) > MARKNAD_FARSK) void uppdateraMarknad();
+    };
+    const id = setTimeout(vidBehov, MARKNAD_VANTAN);
+    document.addEventListener('visibilitychange', vidBehov);
+    return () => {
+      clearTimeout(id);
+      document.removeEventListener('visibilitychange', vidBehov);
+    };
+  }, [ready, user, uppdateraMarknad]);
+
+  // Skild från läget ovan: annars läser varje vy om så fort en inläsning börjar.
+  const lasningar = useMemo(() => {
+    const db = () => {
+      if (!dbRef.current) throw new Error('Du är inte inloggad.');
+      return dbRef.current;
+    };
+    return {
+      uppdatera: uppdateraMarknad,
+      lage: async () => lager.lasLage(db()),
+      sok: async (s: lager.Sokning, fran: number) => lager.sok(db(), s, fran),
+      tips: async () => lager.lasTips(db()),
+      sattStatus: async (id: string, status: Tipsstatus) => lager.sattStatus(db(), id, status, today()),
+      veckor: async () => lager.lasVeckor(db()),
+      facit: async (vecka: string) => lager.lasFacit(db(), vecka),
+    };
+  }, [uppdateraMarknad]);
+  const marknad = useMemo<Marknad>(() => ({ ...inlasning, ...lasningar }), [inlasning, lasningar]);
+
+  // Dagens värde, till kurvan under Konton. Väntar tills nya kurser hunnit komma,
+  // och skriver bara när något ändrats. Misslyckas det försöker nästa ändring igen.
+  const dagensVarde = useMemo(() => {
+    const { summa, kanda } = cashPaKonton(state.konton);
+    if (state.holdings.length === 0 && kanda === 0) return null;
+    return { innehav: summarize(state.holdings, [], valutor.kurser).marketValue, cash: summa };
+  }, [state.holdings, state.konton, valutor]);
+  const userId = user?.id;
+  useEffect(() => {
+    if (!ready || !userId || !dagensVarde) return;
+    const id = setTimeout(async () => {
+      const db = dbRef.current;
+      const d = {
+        dag: today(),
+        innehav: Math.round(dagensVarde.innehav * 100) / 100,
+        cash: Math.round(dagensVarde.cash * 100) / 100,
+      };
+      const gammal = kurvan.current.at(-1);
+      if (!db || (gammal?.dag === d.dag && gammal.innehav === d.innehav && gammal.cash === d.cash)) return;
+      try {
+        await repo.sparaKapitaldag(db, userId, d);
+        setState((s) => ({ ...s, kapitalhistorik: [...s.kapitalhistorik.filter((k) => k.dag !== d.dag), d] }));
+      } catch (e) {
+        console.error('kapitalhistorik', e);
+      }
+    }, HISTORIK_VANTAN);
+    return () => clearTimeout(id);
+  }, [ready, userId, dagensVarde]);
+  const kurvan = useRef(state.kapitalhistorik);
+  kurvan.current = state.kapitalhistorik;
+
   const value = useMemo<StoreValue>(
     () => ({
       state,
@@ -372,7 +488,8 @@ export function StoreProvider({
       },
 
       removeHolding: async (id) => {
-        return (await write(['holdings'], (db) => repo.deleteHolding(db, id))).ok;
+        // Köpen som pekade på innehavet ligger kvar utan det.
+        return (await write(['holdings', 'cashflows'], (db) => repo.deleteHolding(db, id))).ok;
       },
 
       saveCashflow: async (c) => {
@@ -381,6 +498,14 @@ export function StoreProvider({
 
       removeCashflow: async (id) => {
         return (await write(['cashflows'], (db) => repo.deleteCashflow(db, id))).ok;
+      },
+
+      bokforHandel: async (h, nytt) => {
+        return (await write(['holdings', 'cashflows'], (db) => repo.bokforHandel(db, h, nytt))).ok;
+      },
+
+      angraHandel: async (id) => {
+        return (await write(['holdings', 'cashflows'], (db) => repo.angraHandel(db, id))).ok;
       },
 
       valutor,
@@ -418,6 +543,7 @@ export function StoreProvider({
         return (await write(['companies', 'deals', 'fixedCosts', 'mal'], (db) => repo.deleteCompany(db, id))).ok;
       },
 
+      marknad,
       hubben,
       synkaHubben,
       kopplaFranHubben: async (bolag) => {
@@ -507,7 +633,7 @@ export function StoreProvider({
         return repo.receiptImageUrl(db, path);
       },
     }),
-    [state, ready, error, loadFailed, reload, user, write, activeCompany, activeCompanyId, valutor, senasteKopia, hubben, synkaHubben],
+    [state, ready, error, loadFailed, reload, user, write, activeCompany, activeCompanyId, valutor, senasteKopia, hubben, synkaHubben, marknad],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
@@ -517,6 +643,12 @@ export function StoreProvider({
 const HUBB_FARSK = 60 * 60_000;
 /** Minsta tid mellan automatiska försök, så att en trasig hubb inte frågas om och om igen. */
 const HUBB_PAUS = 10 * 60_000;
+/** När fonderna och aktierna senast lästes in från den här enheten. */
+const MARKNAD_LAST = 'jarvis.marknad';
+const MARKNAD_FARSK = 20 * 60 * 60_000;
+const MARKNAD_VANTAN = 12_000;
+/** Kurserna hämtas när sidan öppnas. Värdet sparas först när de hunnit fram. */
+const HISTORIK_VANTAN = 8_000;
 const VALUTANYCKEL = 'jarvis.valutor';
 const SENASTE_KOPIA = 'jarvis.senasteKopia';
 

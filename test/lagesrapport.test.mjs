@@ -8,6 +8,7 @@ const lugnt = {
   manaden: { fastaKostnader: 1000 },
   totalt: { ejFakturerat: 0, pipelineUtanSannolikhetAntal: 0 },
   innehav: 3,
+  glomd: null,
   utanKurs: 0,
   dagarSedanPass: 1,
   kr: (n) => `${n} kr`,

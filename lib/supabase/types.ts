@@ -86,6 +86,7 @@ export type KontoRow = {
   typ: AccountType;
   saldo: number | null;
   saldo_per: string | null;
+  saldo_satt: string;
   created_at: string;
 }
 
@@ -120,14 +121,71 @@ export type CashflowRow = {
   konto_id: string | null;
   till_konto_id: string | null;
   note: string | null;
+  skapad: string;
+  holding_id: string | null;
+  papper: string | null;
+  antal: number | null;
+  anskaffning: number | null;
+  vinst: number | null;
+}
+
+export type KapitaldagRow = {
+  id: string;
+  user_id: string;
+  dag: string;
+  innehav: number;
+  cash: number;
 }
 
 export type OmvarldsbildRow = {
+  id: string;
   user_id: string;
   text: string;
+  innehall: unknown;
   kallor: unknown;
   avkortad: boolean;
   skapad: string;
+}
+
+export type SlagCode = 'fond' | 'aktie';
+
+export type MarknadRow = {
+  user_id: string;
+  id: string;
+  slag: SlagCode;
+  namn: string;
+  isin: string | null;
+  grupp: string;
+  land: string | null;
+  valuta: string;
+  kurs: number;
+  kursdag: string;
+  rapport: string | null;
+  tal: Record<string, number>;
+  poang: number | null;
+  delar: Record<string, number>;
+  uppdaterad: string;
+}
+
+export type TipsRow = {
+  id: string;
+  user_id: string;
+  omgang: string;
+  skapad: string;
+  papper: string;
+  slag: SlagCode;
+  namn: string;
+  isin: string | null;
+  grupp: string;
+  valuta: string;
+  poang: number | null;
+  kurs: number;
+  kursdag: string;
+  vaxelkurs: number;
+  index_kurs: number | null;
+  innehall: unknown;
+  status: 'ny' | 'bevakad' | 'kopt' | 'avfardad';
+  status_dag: string | null;
 }
 
 export type ExerciseRow = {
@@ -294,7 +352,10 @@ export type Database = {
       konton: Table<KontoRow>;
       holdings: Table<HoldingRow>;
       cashflows: Table<CashflowRow>;
+      kapital_historik: Table<KapitaldagRow>;
       omvarldsbilder: Table<OmvarldsbildRow>;
+      marknad: Table<MarknadRow>;
+      tips: Table<TipsRow>;
       exercises: Table<ExerciseRow>;
       programs: Table<ProgramRow>;
       workouts: Table<WorkoutRow, WorkoutRels>;
@@ -310,6 +371,18 @@ export type Database = {
         Args: { p_bolag: string; p_affarer: Record<string, unknown>[]; p_kostnader: Record<string, unknown>[] };
         Returns: undefined;
       };
+      skriv_marknad: { Args: { p_slag: SlagCode; p_rader: Record<string, unknown>[] }; Returns: number };
+      bokfor_handel: { Args: { p_flode: Record<string, unknown>; p_nytt: Record<string, unknown> | null }; Returns: undefined };
+      angra_handel: { Args: { p_id: string }; Returns: undefined };
+      marknadslage: {
+        Args: Record<never, never>;
+        Returns: { slag: SlagCode; grupp: string; antal: number; bedomda: number; uppdaterad: string }[];
+      };
+      facitveckor: { Args: Record<never, never>; Returns: string[] };
+      poangens_facit: {
+        Args: { p_vecka: string };
+        Returns: { slag: SlagCode; femtedel: number; antal: number; utveckling: number }[];
+      };
     };
     Enums: {
       account_type: AccountType;
@@ -321,6 +394,8 @@ export type Database = {
       food_category: FoodCategoryCode;
       holding_kind: HoldingKind;
       muscle_group: MuscleGroupCode;
+      papper_slag: SlagCode;
+      tips_status: TipsRow['status'];
       receipt_source: ReceiptSource;
       unit: UnitCode;
     };

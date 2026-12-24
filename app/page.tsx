@@ -20,6 +20,7 @@ import {
 } from '@/lib/analytics';
 import { kostnaderPerManad } from '@/lib/fastakostnader';
 import { cashPaKonton } from '@/lib/konton';
+import { avkastning, glomdInsattning } from '@/lib/sparande';
 import { lagesrapport } from '@/lib/lagesrapport';
 import { useKurser } from '@/lib/kurser';
 import { useStore } from '@/lib/store';
@@ -65,6 +66,11 @@ export default function HomePage() {
     [state.holdings, state.cashflows, valutor],
   );
 
+  const egna = useMemo(
+    () => avkastning(portfolj, cash, state.cashflows, today()),
+    [portfolj, cash, state.cashflows],
+  );
+
   /* --- Mat ---------------------------------------------------------- */
   const senasteKvitton = useMemo(
     () => state.receipts.filter((r) => r.purchasedAt >= daysAgo(30)),
@@ -91,6 +97,7 @@ export default function HomePage() {
     { namn: 'Kraft', rader: state.workouts.length, href: '/kraft', enhet: 'pass' },
   ];
   const senaste = state.workouts.reduce((a, w) => (w.date > a ? w.date : a), '');
+  const glomdManad = glomdInsattning(state.cashflows, today());
   const punkter = lagesrapport({
     harForetag,
     manaden: foretag,
@@ -103,6 +110,7 @@ export default function HomePage() {
     },
     innehav: state.holdings.length,
     utanKurs: portfolj.unpricedCount,
+    glomd: glomdManad ? monthLongLabel(glomdManad).toLowerCase() : null,
     dagarSedanPass: senaste ? Math.round((Date.parse(today()) - Date.parse(senaste)) / 86_400_000) : null,
     kr,
   });
@@ -278,12 +286,16 @@ export default function HomePage() {
             className="col-span-2 sm:col-span-2 lg:col-span-4"
           />
           <StatTile
-            label="Insatt kapital"
-            value={portfolj.deposited > 0 ? kr(portfolj.deposited) : '–'}
+            label={egna.stammer ? 'Vinst på insatta pengar' : 'Insatt'}
+            value={egna.stammer ? kr(egna.vinst) : portfolj.deposited > 0 ? kr(egna.insatt) : '–'}
+            delta={egna.stammer && egna.procent !== undefined ? pct(egna.procent) : undefined}
+            tone={egna.stammer ? (egna.vinst >= 0 ? 'up' : 'down') : undefined}
             hint={
-              portfolj.deposited > 0
-                ? `Uttaget ${kr(portfolj.withdrawn)} · utdelat ${kr(portfolj.dividends)}`
-                : 'Inga kassaflöden registrerade'
+              egna.stammer
+                ? `${kr(egna.insatt)} insatt`
+                : portfolj.deposited > 0
+                  ? 'Alla insättningar är inte inlagda'
+                  : 'Inga insättningar inlagda'
             }
             emphasis="stor"
             className="col-span-2 sm:col-span-4 lg:col-span-4"

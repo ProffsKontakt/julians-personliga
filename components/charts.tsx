@@ -33,6 +33,8 @@ const INK = 'var(--ink)';
 const INK_DIM = 'var(--ink-3)';
 /** Skärmens accent. Kategoristaplar och enkelseriediagram använder den. */
 const ACCENT = 'var(--accent-fill)';
+/** Jämförelselinjen. Neutral, som mitten i TIER_COLORS men ljusare för en tunn linje. */
+const JAMFOR = '#8d949e';
 /** Negativa värden. Egen färg — ett minustecken ensamt räcker inte. */
 const NEGATIVE = '#ff6b4a';
 
@@ -329,16 +331,24 @@ export function ColumnChart({
 /* Linjediagram (en serie)                                             */
 /* ------------------------------------------------------------------ */
 
+/**
+ * `ref` är en jämförelselinje i samma skala, till exempel det insatta mot värdet.
+ * Den är grå och streckad, så att den aldrig läses som ännu en serie.
+ * `t` är punktens tid. Utan den ligger punkterna lika långt ifrån varandra.
+ */
 export function LineChart({
   data,
   format,
   height = 150,
   color = ACCENT,
+  namn,
 }: {
-  data: { label: string; value: number }[];
+  data: { label: string; value: number; ref?: number; t?: number }[];
   format: (n: number) => string;
   height?: number;
   color?: string;
+  /** Namnen på linjen och jämförelsen. */
+  namn?: [string, string];
 }) {
   const gradientId = useId();
   const [active, setActive] = useState<number | null>(null);
@@ -354,15 +364,18 @@ export function LineChart({
   const W = 320;
   const H = height;
   const PAD = 14;
-  const values = data.map((d) => d.value);
+  const values = data.flatMap((d) => (d.ref === undefined ? [d.value] : [d.value, d.ref]));
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = max - min || 1;
 
-  const x = (i: number) => PAD + (i / (data.length - 1)) * (W - PAD * 2);
+  const t = data.map((d, i) => d.t ?? i);
+  const x = (i: number) => PAD + ((t[i] - t[0]) / (t[t.length - 1] - t[0])) * (W - PAD * 2);
   const y = (v: number) => H - PAD - ((v - min) / span) * (H - PAD * 2);
 
-  const line = data.map((d, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(d.value).toFixed(1)}`).join(' ');
+  const bana = (varde: (d: (typeof data)[number]) => number) =>
+    data.map((d, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(varde(d)).toFixed(1)}`).join(' ');
+  const line = bana((d) => d.value);
   const area = `${line} L${x(data.length - 1).toFixed(1)},${H} L${x(0).toFixed(1)},${H} Z`;
 
   const shown = active !== null ? data[active] : data[data.length - 1];
@@ -378,6 +391,18 @@ export function LineChart({
           {format(shown.value)}
         </span>
       </div>
+      {namn && shown.ref !== undefined && (
+        <div className="flex justify-between text-[12px]" style={{ color: INK_DIM }}>
+          <span className="flex items-center gap-1.5">
+            <span className="h-0.5 w-4 rounded-full" style={{ background: color }} />
+            {namn[0]}
+          </span>
+          <span className="tnum flex items-center gap-1.5">
+            <span className="w-4 border-t-2 border-dashed" style={{ borderColor: JAMFOR }} />
+            {namn[1]} {format(shown.ref)}
+          </span>
+        </div>
+      )}
 
       <svg
         viewBox={`0 0 ${W} ${H}`}
@@ -389,8 +414,7 @@ export function LineChart({
         onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           const rel = ((e.clientX - rect.left) / rect.width) * W;
-          const idx = Math.round(((rel - PAD) / (W - PAD * 2)) * (data.length - 1));
-          setActive(Math.min(Math.max(idx, 0), data.length - 1));
+          setActive(t.reduce((basta, _, i) => (Math.abs(x(i) - rel) < Math.abs(x(basta) - rel) ? i : basta), 0));
         }}
         onPointerLeave={() => setActive(null)}
       >
@@ -411,6 +435,17 @@ export function LineChart({
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
         />
+
+        {data.every((d) => d.ref !== undefined) && (
+          <path
+            d={bana((d) => d.ref!)}
+            fill="none"
+            stroke={JAMFOR}
+            strokeWidth="2"
+            strokeDasharray="5 4"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
 
         {/* Hårkors på den punkt som läses just nu. */}
         <line

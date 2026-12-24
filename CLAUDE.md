@@ -345,12 +345,22 @@ på `till_konto_id`. Raderas ett konto eller en bank ligger raderna kvar utan ko
 
 - Kolumnen `account` (kontotyp) gäller bara när `konto_id` saknas. Visa alltid
   kontot med `kontotext()` i `lib/konton.ts`.
-- Cash skrivs in för hand per konto (`saldo` + `saldo_per`) och visas alltid med sitt
-  datum. Den räknas aldrig fram ur insättningar och köp. Saknas den är den okänd, inte
-  noll: `cashPaKonton()` säger hur många konton som saknar belopp.
+- **Cash = det inskrivna beloppet plus allt som hänt efter det.** `saldo` + `saldo_per`
+  är ankaret; rader före det är redan med, och samma dag avgör `skapad` mot `saldo_satt`
+  (`efterSaldot()`). Räknas en gång, i `useStore()` (`medCash()`). Vyer läser `konto.cash`,
+  aldrig `konto.saldo`. Beloppet får bara ett nytt ankare när någon ändrat det i formuläret.
+- Utan inskrivet belopp är cashen okänd, inte noll, och ingen insättning gör den känd:
+  `cashPaKonton()` säger hur många konton som saknar belopp.
 - Cash ingår i totalen och i exponeringen per slag, bank, konto och valuta, aldrig i
   marknadsvärde, vinst, sektor eller land. Den skickas inte till omvärldsbilden.
 - `Kontoval` skapar bank och konto på plats, så att ett halvfyllt formulär överlever.
+- **Köp och försäljningar** är rader i `cashflows` (`kop`, `salj`) och skrivs bara av
+  `bokfor_handel()`, som ändrar innehavet i samma svep. `angra_handel()` tar tillbaka
+  båda. De går inte att redigera, bara att ta bort och göra om.
+- **Vinsten på egna pengar** (`avkastning()` i `lib/sparande.ts`) visas bara när raderna
+  förklarar det som ägs. Annars visas glappet. En insättning skapas aldrig av appen själv.
+- `kapital_historik` får en rad per dag appen är öppen. Det insatta sparas inte där, det
+  räknas ur raderna, så att en insättning i efterhand syns bakåt i kurvan.
 
 ### Säkerhetsregler som inte får brytas
 
@@ -410,11 +420,28 @@ på `till_konto_id`. Raderas ett konto eller en bank ligger raderna kvar utan ko
 - **Omvärldsbilden** (`/api/kapital/brief`) tar minuter. Rutten skickar mellanslag
   medan modellen arbetar, så att Safari inte ger upp, och **fel ligger därför i
   kroppen** med status 200. `after()` gör klart och sparar även om klienten
-  försvunnit. En rad per användare i `omvarldsbilder`.
+  försvunnit. Varje bild blir en egen rad i `omvarldsbilder`, och nästa får veta vad den
+  förra sa. Webbsökning med källor går inte ihop med strukturerad utdata, så arbetet är delat:
+  flera sökningar samtidigt (`lib/forskning.ts`), sedan en sammanställning mot ett
+  zod-schema. Källnummer som inte finns och datum som varit tas bort av koden.
   Kronan, räntebanan och fondernas egna siffror hämtas först (`marknadsfakta()`, tolkarna
   i `lib/fakta.ts`) och skickas med, så att sökningarna räcker till nyheterna. En källa
   som inte svarar utelämnas. Modellen får veta sitt antal sökningar och skriver aldrig
   om själva sökandet i texten.
+- **Marknadslistorna** (`lib/marknad/`, `/api/marknad`) är alla fonder och de största
+  aktierna hos Avanza, lästa högst en gång om dagen när appen är öppen. Det finns ingen
+  nattlig körning, eftersom appen saknar secret-nyckel. `marknad` har läget nu och
+  `marknad_historik` en rad per papper och vecka. Luckor blir det de veckor ingen öppnar
+  appen. Inget av det är ägarens data, så det ligger inte i säkerhetskopian.
+  - Poängen är plats inom gruppen, 0–100, vägd med `VIKTER`. Saknas en del finns ingen
+    poäng. Den räknas i kod, aldrig av modellen.
+  - **Köptipsen** (`/api/kapital/tips`) väljs av modellen ur `kortlista()`. Den får andelar,
+    aldrig belopp, och ett papper utanför listan kastas. Taken per tips står i `TAK`.
+  - **Facit** mäter varje tips i kronor mot en global indexfond, även de som valts bort,
+    och poängens femtedelar mot varandra. Ändra aldrig ett tips startkurs i efterhand.
+  - Hämtningen från FRED behöver en egen `User-Agent`; Nodes förval får 503.
+  - `AVANZA_URL` pekar testerna mot `test/e2e/avanza.mjs`, och `test/e2e/modell.mjs` svarar
+    i modellens ställe. Riktiga anrop görs aldrig i ett test.
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
   webbläsaren, och där ligger bara Supabase-URL och den publika nyckeln.
 
