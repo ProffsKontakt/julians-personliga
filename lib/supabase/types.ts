@@ -8,7 +8,7 @@
 
 import type { Innehall, Kostnad } from '../types';
 
-export type AccountType = 'ISK' | 'KF' | 'AF' | 'PENSION' | 'ANNAT';
+export type AccountType = 'ISK' | 'KF' | 'AF' | 'PENSION' | 'SPAR' | 'ANNAT';
 export type CashflowType = 
   | 'insattning'
   | 'uttag'
@@ -84,6 +84,8 @@ export type KontoRow = {
   bank_id: string;
   namn: string;
   typ: AccountType;
+  saldo: number | null;
+  saldo_per: string | null;
   created_at: string;
 }
 

@@ -345,11 +345,15 @@ export interface Exposure {
   share: number;
 }
 
-/** Exponering per tillgångsslag, valuta, tagg, eller det `key` svarar för varje innehav. */
+/**
+ * Exponering per tillgångsslag, valuta, tagg, eller det `key` svarar för varje
+ * innehav. `ovrigt` är värden som inte är innehav, alltså cash.
+ */
 export function exposureBy(
   holdings: Holding[],
   key: 'kind' | 'currency' | 'tags' | ((h: Holding) => string),
   fx: Vaxelkurser,
+  ovrigt: { label: string; value: number }[] = [],
 ): Exposure[] {
   const vals = valuate(holdings, fx);
   const map = new Map<string, number>();
@@ -368,7 +372,9 @@ export function exposureBy(
     }
   }
 
-  const total = vals.reduce((a, v) => a + v.marketValue, 0) || 1;
+  for (const o of ovrigt) map.set(o.label, (map.get(o.label) ?? 0) + o.value);
+
+  const total = [...vals.map((v) => v.marketValue), ...ovrigt.map((o) => o.value)].reduce((a, b) => a + b, 0) || 1;
   return [...map.entries()]
     .map(([label, value]) => ({ label, value, share: value / total }))
     .sort((a, b) => b.value - a.value);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { kontotext, perKonto } from '../lib/konton.ts';
+import { exposureBy } from '../lib/analytics.ts';
+import { cashPaKonton, kontotext, perKonto } from '../lib/konton.ts';
 
 const banker = [{ id: 'b', namn: 'Banken' }];
 const konton = [
@@ -22,6 +23,18 @@ test('per konto: överföringar flyttar egna pengar, utdelning och skatt gör de
 
 test('per konto: utan insättningar är netto okänt, inte noll', () => {
   assert.equal(perKonto(konton, [], []).get('k1').harFloden, false);
+});
+
+test('cash: noll kronor är känt, ett konto utan belopp är okänt', () => {
+  const med = [{ ...konton[0], saldo: 0, saldoPer: '2026-12-01' }, { ...konton[1], saldo: 250.5, saldoPer: '2026-12-01' }, { ...konton[0], id: 'k3' }];
+  assert.deepEqual(cashPaKonton(med), { summa: 250.5, kanda: 2, okanda: 1 });
+  assert.deepEqual(cashPaKonton([]), { summa: 0, kanda: 0, okanda: 0 });
+});
+
+test('cash räknas in i andelarna', () => {
+  const h = { kind: 'fond', quantity: 3, avgCost: 100, currency: 'SEK', tags: [] };
+  assert.deepEqual(exposureBy([h], 'currency', { SEK: 1 }, [{ label: 'SEK', value: 100 }]), [{ label: 'SEK', value: 400, share: 1 }]);
+  assert.deepEqual(exposureBy([h], 'kind', { SEK: 1 }, [{ label: 'cash', value: 100 }]).map((e) => [e.label, e.share]), [['fond', 0.75], ['cash', 0.25]]);
 });
 
 test('kontotext säger när inget konto är valt', () => {

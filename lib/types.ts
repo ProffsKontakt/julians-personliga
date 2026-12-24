@@ -79,7 +79,7 @@ export interface Receipt {
 export const HOLDING_KINDS = ['aktie', 'fond', 'etf', 'krypto', 'ranta'] as const;
 export type HoldingKind = (typeof HOLDING_KINDS)[number];
 
-export const ACCOUNT_TYPES = ['ISK', 'KF', 'AF', 'PENSION', 'ANNAT'] as const;
+export const ACCOUNT_TYPES = ['ISK', 'KF', 'AF', 'PENSION', 'SPAR', 'ANNAT'] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 
 export interface Bank {
@@ -93,6 +93,10 @@ export interface Konto {
   bankId: string;
   namn: string;
   typ: AccountType;
+  /** Cash på kontot i kronor, inskriven för hand. Saknas när den är okänd. */
+  saldo?: number;
+  /** Dagen beloppet gällde. Finns alltid när `saldo` finns. */
+  saldoPer?: ISODate;
 }
 
 export type Currency = 'SEK' | 'USD' | 'EUR' | 'NOK' | 'DKK';

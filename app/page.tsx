@@ -19,6 +19,7 @@ import {
   workoutVolume,
 } from '@/lib/analytics';
 import { kostnaderPerManad } from '@/lib/fastakostnader';
+import { cashPaKonton } from '@/lib/konton';
 import { lagesrapport } from '@/lib/lagesrapport';
 import { useKurser } from '@/lib/kurser';
 import { useStore } from '@/lib/store';
@@ -58,6 +59,7 @@ export default function HomePage() {
   const harForetag = deals.length > 0 || fixedCosts.length > 0;
 
   /* --- Kapital ------------------------------------------------------ */
+  const cash = useMemo(() => cashPaKonton(state.konton), [state.konton]);
   const portfolj = useMemo(
     () => summarize(state.holdings, state.cashflows, valutor.kurser),
     [state.holdings, state.cashflows, valutor],
@@ -250,10 +252,12 @@ export default function HomePage() {
         <RuleHeading action={<Pil href="/kapital" />}>Kapital</RuleHeading>
         <Grid>
           <StatTile
-            label="Marknadsvärde"
-            value={state.holdings.length > 0 ? kr(portfolj.marketValue) : '–'}
+            label={cash.kanda > 0 ? 'Innehav och cash' : 'Marknadsvärde'}
+            value={state.holdings.length > 0 || cash.kanda > 0 ? kr(portfolj.marketValue + cash.summa) : '–'}
             hint={
-              state.holdings.length > 0
+              cash.kanda > 0
+                ? `${state.holdings.length} innehav · cash ${kr(cash.summa)}`
+                : state.holdings.length > 0
                 ? `${state.holdings.length} innehav · anskaffat ${kr(portfolj.costBasis)}`
                 : 'Inga innehav inlagda'
             }

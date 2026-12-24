@@ -324,7 +324,11 @@ på `till_konto_id`. Raderas ett konto eller en bank ligger raderna kvar utan ko
 
 - Kolumnen `account` (kontotyp) gäller bara när `konto_id` saknas. Visa alltid
   kontot med `kontotext()` i `lib/konton.ts`.
-- Appen vet inte vad som ligger oinvesterat. Skriv aldrig ut ett saldo.
+- Cash skrivs in för hand per konto (`saldo` + `saldo_per`) och visas alltid med sitt
+  datum. Den räknas aldrig fram ur insättningar och köp. Saknas den är den okänd, inte
+  noll: `cashPaKonton()` säger hur många konton som saknar belopp.
+- Cash ingår i totalen och i exponeringen per slag, bank, konto och valuta, aldrig i
+  marknadsvärde, vinst, sektor eller land. Den skickas inte till omvärldsbilden.
 - `Kontoval` skapar bank och konto på plats, så att ett halvfyllt formulär överlever.
 
 ### Säkerhetsregler som inte får brytas

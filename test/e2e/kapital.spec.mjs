@@ -162,6 +162,48 @@ test('banker och konton: koppla innehav, flytta pengar, och ta bort utan att nå
   await expect(page.getByRole('button', { name: /^Testbolaget B/ })).toBeVisible();
 });
 
+test('cash: lägg in på ett sparkonto, se totalen och andelen, och ta bort den igen', async ({ page }) => {
+  await loggaIn(page);
+  await laggInAktie(page);
+  await page.getByRole('button', { name: /^Har du cash på ett konto/ }).click();
+  await page.getByRole('button', { name: 'Lägg till första banken' }).click();
+  await ark(page, 'Ny bank').getByLabel('Bankens namn').fill('Testbanken');
+  await ark(page, 'Ny bank').getByRole('button', { name: 'Spara bank' }).click();
+  await page.getByRole('button', { name: 'Nytt konto hos Testbanken' }).click();
+  const nytt = ark(page, 'Nytt konto');
+  await nytt.getByLabel('Kontotyp').selectOption({ label: 'Spar- eller bankkonto' });
+  await nytt.getByLabel('Kontots namn').fill('Buffert');
+  await expect(nytt.getByLabel('Gäller per')).toHaveCount(0);
+  await nytt.getByLabel('Cash, kr').fill('3.000');
+  await expect(nytt.getByText(/går inte att läsa/)).toBeVisible();
+  await nytt.getByLabel('Cash, kr').fill('3 000');
+  if (process.env.BILD) await page.screenshot({ path: `${process.env.BILD}/cash-ark.png` });
+  await nytt.getByRole('button', { name: 'Skapa konto' }).click();
+  const rad = page.getByRole('button', { name: /^Buffert/ });
+  await expect(rad).toContainText(/cash 3\s000\skr per \d{4}-\d\d-\d\d/);
+  if (process.env.BILD) await page.screenshot({ path: `${process.env.BILD}/cash-konton.png` });
+
+  await page.getByRole('tab', { name: 'Portfölj' }).click();
+  await expect(page.getByText(/^4\s000\skr$/)).toBeVisible();
+  await expect(page.getByText(/Varav cash 3\s000\skr/)).toBeVisible();
+  if (process.env.BILD) await page.screenshot({ path: `${process.env.BILD}/cash-portfolj.png` });
+  await page.getByRole('tab', { name: 'Exponering' }).click();
+  await expect(page.getByText('Din cash ingår inte här.')).toBeVisible();
+  await page.getByRole('button', { name: 'Tillgångsslag' }).click();
+  await expect(page.getByText('75,0 %')).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByText(/1 innehav · cash 3\s000\skr/)).toBeVisible();
+
+  // Tomt betyder okänt, inte noll.
+  await page.goto('/kapital');
+  await page.getByRole('tab', { name: 'Konton' }).click();
+  await rad.click();
+  await expect(ark(page, 'Ändra konto').getByLabel('Cash, kr')).toHaveValue('3000');
+  await ark(page, 'Ändra konto').getByLabel('Cash, kr').fill('');
+  await ark(page, 'Ändra konto').getByRole('button', { name: 'Spara konto' }).click();
+  await expect(rad).toContainText('cash okänd');
+});
+
 test('lägesbilden ligger kvar, och en bruten anslutning går att följa upp', async ({ page }) => {
   let sparad = [];
   let skickat;
