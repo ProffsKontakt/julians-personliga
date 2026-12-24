@@ -411,6 +411,10 @@ på `till_konto_id`. Raderas ett konto eller en bank ligger raderna kvar utan ko
   medan modellen arbetar, så att Safari inte ger upp, och **fel ligger därför i
   kroppen** med status 200. `after()` gör klart och sparar även om klienten
   försvunnit. En rad per användare i `omvarldsbilder`.
+  Kronan, räntebanan och fondernas egna siffror hämtas först (`marknadsfakta()`, tolkarna
+  i `lib/fakta.ts`) och skickas med, så att sökningarna räcker till nyheterna. En källa
+  som inte svarar utelämnas. Modellen får veta sitt antal sökningar och skriver aldrig
+  om själva sökandet i texten.
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
   webbläsaren, och där ligger bara Supabase-URL och den publika nyckeln.
 
