@@ -66,3 +66,51 @@ test('stängda ark syns aldrig, inte ens medan sidan fälls in', async ({ page }
   await page.locator('.k-sheet:visible').getByRole('button', { name: 'Avbryt' }).click();
   await expect(page.locator('.k-sheet:visible')).toHaveCount(0);
 });
+
+/** Räknar ritade bilder under en stund. */
+const ritade = (page, ms) =>
+  page.evaluate(async (ms) => {
+    let n = 0;
+    const p = WebGL2RenderingContext.prototype;
+    const forr = p.clear;
+    p.clear = function (...a) {
+      n++;
+      return forr.apply(this, a);
+    };
+    await new Promise((r) => setTimeout(r, ms));
+    p.clear = forr;
+    return n;
+  }, ms);
+
+test('en telefon som inte hinner med får färre bilder, aldrig ett stillastående rum', async ({ page }) => {
+  // Var bild dröjer 70 ms, som när en telefon går tungt.
+  await page.addInitScript(() => {
+    window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 70);
+    window.cancelAnimationFrame = (id) => clearTimeout(id);
+  });
+  await loggaIn(page);
+  await expect(page.locator('html[data-rymd]')).toBeAttached();
+  await expect(page.locator('html[data-rymd="sparsam"]')).toBeAttached({ timeout: 15_000 });
+  expect(await ritade(page, 1_000)).toBeGreaterThan(5);
+});
+
+test('tappar telefonen grafiken utan att ge tillbaka den startar rummet om', async ({ page }) => {
+  await loggaIn(page);
+  await expect(page.locator('html[data-rymd]')).toBeAttached();
+  await page.evaluate(() => {
+    const gl = document.querySelector('canvas.rymd').getContext('webgl2');
+    gl.getExtension('WEBGL_lose_context').loseContext();
+  });
+  await expect(page.locator('html[data-rymd]')).toHaveCount(0);
+  await expect(page.locator('html[data-rymd]')).toBeAttached();
+  expect(await ritade(page, 500)).toBeGreaterThan(5);
+});
+
+test('Konto säger när det är telefonens inställning som stänger av rörelsen', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await loggaIn(page);
+  await page.goto('/konto');
+  await expect(page.locator('html[data-rymd="stilla"]')).toBeAttached();
+  await page.getByRole('button', { name: 'Prova anslutningarna' }).click();
+  await expect(page.getByText(/Avstängda av enhetens inställning Minska rörelse/)).toBeVisible({ timeout: 15_000 });
+});
