@@ -148,6 +148,19 @@ begin
     raise exception 'två bolag gick att koppla' using errcode = 'P0002';
   exception when unique_violation then null; end;
 end $$;
+-- Mål: perioden kan inte sluta före den börjar, och en marginal är en andel.
+insert into mal (user_id, company_id, namn, start, slut, ordervarde, marginal)
+  select auth.uid(), id, 'Året', '2026-06', '2027-06', 100, 10 from companies;
+do $$ begin
+  begin
+    update mal set slut = '2026-05';
+    raise exception 'ett mål slutade före sin start' using errcode = 'P0001';
+  exception when check_violation then null; end;
+  begin
+    update mal set marginal = 100;
+    raise exception 'en marginal på 100 procent godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+end $$;
 create temp table bolag_a as select id from companies;
 grant select on bolag_a to authenticated;
 
@@ -160,6 +173,7 @@ do $$ begin
   assert (select count(*) from omvarldsbilder) = 0, 'B ser A:s omvärldsbild';
   assert (select count(*) from companies) = 0, 'B ser A:s bolag';
   assert (select count(*) from banker) = 0, 'B ser A:s banker';
+  assert (select count(*) from mal) = 0, 'B ser A:s mål';
   assert (select count(*) from storage.objects) = 0, 'B ser A:s kvittobilder';
   begin
     insert into companies (user_id, namn) values ('00000000-0000-0000-0000-00000000000a', 'X');

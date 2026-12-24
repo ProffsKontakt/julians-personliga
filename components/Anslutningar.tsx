@@ -6,6 +6,24 @@ import type { Anslutning } from '@/app/api/status/route';
 import { IconCheck, IconWarning } from '@/components/icons';
 import { GlassCard } from '@/components/ui';
 
+/** Varför rummet rör sig eller inte på just den här enheten. `data-rymd` sätts av <Rymd>. */
+function animeringar(): Anslutning {
+  const lage = document.documentElement.dataset.rymd;
+  return {
+    namn: 'Animeringar',
+    anvands: 'Rummet, kärnan och övergångarna',
+    ok: lage === '' || lage === 'sparsam',
+    text:
+      lage === ''
+        ? 'På.'
+        : lage === 'sparsam'
+          ? 'På, med färre bilder eftersom enheten inte hinner med.'
+          : lage === 'stilla'
+            ? 'Avstängda av enhetens inställning Minska rörelse. På en iPhone ligger den under Inställningar, Hjälpmedel, Rörelse.'
+            : 'Enhetens grafik är inte igång. Ladda om appen.',
+  };
+}
+
 export default function Anslutningar() {
   const [svar, setSvar] = useState<Anslutning[] | null>(null);
   const [fel, setFel] = useState<string | null>(null);
@@ -17,7 +35,7 @@ export default function Anslutningar() {
     try {
       const res = await fetch('/api/status');
       const kropp = await res.json();
-      if (res.ok) setSvar(kropp.anslutningar);
+      if (res.ok) setSvar([...kropp.anslutningar, animeringar()]);
       else setFel(kropp.message);
     } catch {
       setFel('Kontrollen gick inte att köra. Försök igen om en stund.');

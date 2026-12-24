@@ -97,7 +97,7 @@ test('toppknappen ligger kvar när man rullar', async ({ page }) => {
 
 test('högst två filterlager, även med ett ark öppet', async ({ page }) => {
   await loggaIn(page);
-  for (const vag of ['/', '/foretag', '/foretag/affarer', '/foretag/analys', '/foretag/kostnader', '/kapital', '/kvitton', '/kraft', '/konto']) {
+  for (const vag of ['/', '/foretag', '/foretag/mal', '/foretag/affarer', '/foretag/analys', '/foretag/kostnader', '/kapital', '/kvitton', '/kraft', '/konto']) {
     await page.goto(vag);
     await expect(meny(page)).toBeVisible();
     expect(await filter(page), vag).toBeLessThanOrEqual(2);

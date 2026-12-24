@@ -18,6 +18,7 @@ import DealForm from './DealForm';
 
 const LANKAR = {
   oversikt: '/foretag',
+  mal: '/foretag/mal',
   affarer: '/foretag/affarer',
   analys: '/foretag/analys',
   kostnader: '/foretag/kostnader',
@@ -127,6 +128,7 @@ export default function Ram({ children }: { children: ReactNode }) {
           options={
             [
               ['oversikt', 'Översikt'],
+              ['mal', 'Mål'],
               ['affarer', 'Affärer'],
               ['analys', 'Analys'],
               ['kostnader', 'Kostnader'],
@@ -136,7 +138,7 @@ export default function Ram({ children }: { children: ReactNode }) {
         <Hubben />
       </Block>
 
-      {tomt && vy !== 'kostnader' ? (
+      {tomt && vy !== 'kostnader' && vy !== 'mal' ? (
         <Block className="!mt-6 !px-4 lg:!px-0">
           <EmptyState
             title={activeCompany ? `Inga affärer i ${activeCompany.namn} än` : 'Inga affärer än'}

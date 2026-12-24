@@ -13,7 +13,7 @@ test.beforeEach(async ({ page, request }) => {
 
 test('varje flik har en egen adress som går att öppna direkt', async ({ page }) => {
   await page.goto('/foretag');
-  for (const [flik, vag] of [['Affärer', '/foretag/affarer'], ['Analys', '/foretag/analys'], ['Kostnader', '/foretag/kostnader'], ['Översikt', '/foretag']]) {
+  for (const [flik, vag] of [['Mål', '/foretag/mal'], ['Affärer', '/foretag/affarer'], ['Analys', '/foretag/analys'], ['Kostnader', '/foretag/kostnader'], ['Översikt', '/foretag']]) {
     await page.getByRole('tab', { name: flik }).click();
     await expect(page).toHaveURL(vag);
   }

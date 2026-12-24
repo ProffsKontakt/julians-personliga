@@ -6,8 +6,10 @@ import { form, PUNKTER, type Form } from './former';
  *
  * Tre saker håller den billig på en telefon:
  *  - i vila ritas högst 30 bilder i sekunden, full takt bara när något händer
- *  - den står still när fliken är dold eller ett ark täcker den
- *  - hinner telefonen inte med sänks först upplösningen, sedan stannar den
+ *  - den står stilla när fliken är dold eller ett ark täcker den
+ *  - hinner telefonen inte med sänks först upplösningen, sedan antalet bilder.
+ *    Den stannar aldrig: ett par hackiga bilder vid ett sidbyte hade annars
+ *    släckt rörelsen tills appen laddades om
  */
 
 const PUNKT_VS = `#version 300 es
@@ -27,7 +29,10 @@ void main() {
   p.yz = mat2(cos(vrid.y), sin(vrid.y), -sin(vrid.y), cos(vrid.y)) * p.yz;
   float d = 3.4 / (3.4 - p.z);
   vec2 q = p.xy * d;
-  float band = exp(-pow((y0 - svep) * 8., 2.));
+  // Aldrig pow() här: ett negativt tal i pow() är odefinierat, och blir det NaN
+  // på en iPhone försvinner punkten.
+  float avst = (y0 - svep) * 8.;
+  float band = exp(-avst * avst);
   ljus = styrka * mix(.12, .85, smoothstep(-1., 1., p.z)) * (.65 + .5 * s);
   ljus += styrka * (band * .7 + energi * .3);
   ljus *= mix(1., smoothstep(.2, .95, length(q * vec2(.72, 1.5))) * .85 + .15, hal);
@@ -121,7 +126,7 @@ function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
 }
 
 /** Startar rummet. Kastar om WebGL2 saknas; då står den stilla CSS-bakgrunden kvar. */
-export function starta(canvas: HTMLCanvasElement, forst: Lage, stilla: boolean): Motor {
+export function starta(canvas: HTMLCanvasElement, forst: Lage, stilla: boolean, vidSparsam: () => void): Motor {
   const gl = canvas.getContext('webgl2', {
     alpha: true,
     antialias: false,
@@ -179,7 +184,7 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, stilla: boolean):
   let bredd = 0;
   let hojd = 0;
   let maxDpr = 2;
-  let still = stilla;
+  let sparsam = false;
 
   // Kärnans plats: ankarets mitt plus en rest som fjädrar ut när ankaret byts.
   let ankare: HTMLElement | null = null;
@@ -226,7 +231,7 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, stilla: boolean):
 
   function rita(nuTid: number, dt: number) {
     const mjuk = (takt: number) => 1 - Math.exp(-dt * takt);
-    for (let i = 0; i < 3; i++) farg[i] += (lage.farg[i] - farg[i]) * (still ? 1 : mjuk(5));
+    for (let i = 0; i < 3; i++) farg[i] += (lage.farg[i] - farg[i]) * (stilla ? 1 : mjuk(5));
 
     const rull = sida?.scrollTop ?? 0;
     const steg = rull - rullat;
@@ -241,14 +246,14 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, stilla: boolean):
       const my = ruta.top + ruta.height / 2 + rull * 0.45;
       const mr = Math.min(ruta.width, ruta.height) / 2;
       const forstaGang = r === 0;
-      const f = still || forstaGang ? 1 : mjuk(nuTid - bytt < 1400 ? 5.5 : 14);
+      const f = stilla || forstaGang ? 1 : mjuk(nuTid - bytt < 1400 ? 5.5 : 14);
       x += (mx - x) * f;
       y += (my - y) * f;
       r += (mr - r) * f;
       const mal = Number(ankare.dataset.karna || 1) * Math.max(0, 1 - rull / 420);
-      synlig += (mal - synlig) * (still ? 1 : mjuk(6));
+      synlig += (mal - synlig) * (stilla ? 1 : mjuk(6));
     } else {
-      synlig += (0 - synlig) * (still ? 1 : mjuk(6));
+      synlig += (0 - synlig) * (stilla ? 1 : mjuk(6));
     }
 
     fart *= Math.exp(-dt * 1.6);
@@ -296,7 +301,7 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, stilla: boolean):
       gl.bindVertexArray(karnVao);
       gl.uniform2f(punkt.u('mitten'), ...mitt);
       gl.uniform2f(punkt.u('vrid'), vridX, 0.3 + luta * 0.18);
-      gl.uniform1f(punkt.u('m'), still ? 1 : Math.min((nuTid - bytt) / 1300, 1));
+      gl.uniform1f(punkt.u('m'), stilla ? 1 : Math.min((nuTid - bytt) / 1300, 1));
       gl.uniform1f(punkt.u('radie'), r * 0.84 * skala);
       gl.uniform1f(punkt.u('storlek'), Math.min(4.4, 2 + r * 0.017) * skala);
       gl.uniform1f(punkt.u('styrka'), synlig * 0.8);
@@ -315,24 +320,24 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, stilla: boolean):
     if (bilder++ % 12 === 0) hittaAnkare();
 
     const vantar = tid > aktivTill && tid - bytt > 1500 && energi < 0.03 && Math.abs(fart) < 0.05;
-    if (!dolt && (!vantar || tid - ritad > 30)) {
+    if (!dolt && tid - ritad > (sparsam ? 60 : vantar ? 30 : 0)) {
       rita(tid, Math.min((tid - ritad) / 1000, 0.1));
       ritad = tid;
     }
 
-    if (still) return;
-    // Hinner den inte med: lägre upplösning, därefter stilla.
-    if (mellan < 400) langsam += (mellan - langsam) * 0.05;
-    if (langsam > 45 && bilder > 40) {
+    if (stilla) return;
+    // Hinner den inte med: lägre upplösning, därefter färre bilder. Sidbytets
+    // egna hack räknas inte, och ett enstaka långt uppehåll väger lagom.
+    if (mellan < 400 && tid - bytt > 1500) langsam += (Math.min(mellan, 90) - langsam) * 0.03;
+    if (!sparsam && langsam > 45 && bilder > 60) {
       langsam = 0;
       bilder = 1;
       if (maxDpr > 1) {
         maxDpr = 1;
         matt();
       } else {
-        still = true;
-        begar();
-        return;
+        sparsam = true;
+        vidSparsam();
       }
     }
     begar();
@@ -344,15 +349,18 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, stilla: boolean):
 
   const vidStorlek = new ResizeObserver(() => {
     matt();
-    if (still) bilder = 0;
+    if (stilla) bilder = 0;
     begar();
   });
   const vidSynlig = () => {
     forra = performance.now();
+    // iOS kan ha slängt den bild som väntade när appen lades undan.
+    cancelAnimationFrame(ram);
+    ram = 0;
     begar();
   };
   const vidRull = () => {
-    if (still) begar();
+    if (stilla) begar();
   };
 
   let grepp: { id: number; x: number } | null = null;

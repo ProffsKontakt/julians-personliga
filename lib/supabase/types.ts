@@ -219,6 +219,18 @@ export type FixedCostRow = {
   extern_id: string | null;
 }
 
+export type MalRow = {
+  id: string;
+  user_id: string;
+  company_id: string;
+  namn: string;
+  start: string;
+  slut: string;
+  ordervarde: number;
+  marginal: number | null;
+  created_at: string;
+}
+
 /*
  * Insert och Update hålls avsiktligt lösa (Record<string, unknown>).
  * Raderna vi bygger för insert konstrueras för hand i lib/repo.ts och
@@ -286,6 +298,7 @@ export type Database = {
       companies: Table<CompanyRow>;
       deals: Table<DealRow>;
       fixed_costs: Table<FixedCostRow>;
+      mal: Table<MalRow>;
     };
     Views: { [_ in never]: never };
     Functions: {
