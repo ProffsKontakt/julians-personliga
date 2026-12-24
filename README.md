@@ -90,8 +90,8 @@ mäts i reps i stället för 1RM, eftersom 1RM på noll kilo inte betyder någon
 ## Var datan bor
 
 **Supabase (Postgres), region eu-north-1.** Inloggning med mejl och lösenord.
-Hubben har exakt ett konto, och en databastrigger på `auth.users` avvisar varje
-registrering med någon annan adress — låset ligger i databasen eftersom
+Varje konto ser bara sina egna rader. En databastrigger på `auth.users` avvisar varje
+adress som inte står i `private.tillatna` — låset ligger i databasen eftersom
 gränssnittet går att gå förbi genom att anropa auth-API:t direkt.
 
 Varje tabell har radnivåsäkerhet påslagen med `force row level security`, och en
@@ -116,11 +116,10 @@ Schemat ligger i `supabase/migrations/`. Lagret mot databasen är samlat i
 
 1. Skapa ett Supabase-projekt och kör filerna i `supabase/migrations/` i
    namnordning, med `supabase db push` eller i SQL-editorn.
-2. Registreringen är nu stängd för alla. Öppna SQL-editorn och kör
-   `create or replace function public.endast_tillaten_agare()` ur
-   `…_ett_konto.sql` igen, med din egen adress i stället för platshållaren.
-   Skriv den med små bokstäver och lägg inte in den i repot.
+2. Registreringen är nu stängd för alla. Öppna SQL-editorn och lägg in din adress med
+   små bokstäver: `insert into private.tillatna values ('…')`. Den ska aldrig in i repot.
 3. Skapa kontot under Authentication → Users.
+4. Ska kontot nå hubben: `insert into private.hubbehorig select id from auth.users where email = '…'`.
 
 `npm run test:db` gör samma uppbyggnad i en tillfällig databas och kontrollerar
 låset, radnivåsäkerheten och ägarregeln för kvittobilder.

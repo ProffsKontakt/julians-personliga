@@ -255,6 +255,7 @@ http
 
       const db = databas(krav.sub);
       const tabell = url.pathname.split('/').pop();
+      if (tabell === 'far_hubben') return svara(!krav.email.startsWith('kollega'));
       if (tabell === 'synka_hubben') {
         const bolag = db.companies.find((c) => c.id === kropp.p_bolag);
         bolag.hubb_synkad_at = new Date().toISOString();
