@@ -12,7 +12,7 @@ import { Chip, GlassCard, Row, RuleHeading } from '@/components/ui';
 import { affarstabell } from '@/lib/affarsimport';
 import { isWon, tb, tg } from '@/lib/analytics';
 import { arManad } from '@/lib/fastakostnader';
-import { STATUS_META } from '@/lib/foretag';
+import { kostnadOkand, STATUS_META } from '@/lib/foretag';
 import { laddaNer } from '@/lib/laddaner';
 import { vunnaPerManad } from '@/lib/saljanalys';
 import { useStore } from '@/lib/store';
@@ -85,7 +85,7 @@ export default function AffarerPage() {
                   label={d.titel === d.kund ? d.kund : `${d.kund} · ${d.titel}`}
                   sub={[
                     STATUS_META[d.status].label,
-                    `TB ${kr(tb(d))}`,
+                    kostnadOkand(d) ? 'Kostnad okänd' : `TB ${kr(tb(d))}`,
                     grad !== undefined ? `TG ${grad.toFixed(0)} %` : 'TG saknas',
                     d.innehall?.batteri?.marke,
                     d.saljare,

@@ -11,7 +11,7 @@ const MATT: [string, (g: Grupp) => string][] = [
   ['Vinstfrekvens', (g) => pc(g.vinstfrekvens)],
   ['Snittaffär', (g) => (g.snittaffar === undefined ? '–' : kr(g.snittaffar))],
   ['Täckningsgrad', (g) => pc(g.tg)],
-  ['TB per vunnen affär', (g) => (g.antalVunna > 0 ? kr(g.tb / g.antalVunna) : '–')],
+  ['TB per vunnen affär', (g) => (g.antalVunna > g.antalUtanKostnad ? kr(g.tb / (g.antalVunna - g.antalUtanKostnad)) : '–')],
   ['Två eller fler produkter', (g) => pc(g.fleraProdukter)],
   ['Säljcykel, median', (g) => (g.saljcykelDagar === undefined ? '–' : `${num(g.saljcykelDagar)} d`)],
 ];

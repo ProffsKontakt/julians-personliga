@@ -245,6 +245,8 @@ const LASARE: Lasare = {
       kalla: d.kalla ?? undefined,
       saljare: d.saljare ?? undefined,
       innehall: d.innehall ?? undefined,
+      kostnad: d.kostnad ?? undefined,
+      kostnadOkand: d.kostnad_okand,
       note: d.note ?? undefined,
       createdAt: d.created_at,
       ursprung: d.ursprung,

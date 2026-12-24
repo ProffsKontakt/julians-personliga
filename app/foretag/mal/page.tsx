@@ -228,6 +228,13 @@ function Laget({ mal, lage: l, manad }: { mal: Mal; lage: Mallage; manad: string
         </p>
       )}
 
+      {l.utanKostnad > 0 && (
+        <p className="mt-3 px-1 text-[12px] leading-relaxed text-[var(--ink-3)]">
+          {l.utanKostnad} {l.utanKostnad === 1 ? 'affär' : 'affärer'} har okänd kostnad. De räknas som
+          vunna men ger inget täckningsbidrag, så resultat och marginal är för låga tills kostnaden är känd.
+        </p>
+      )}
+
       {l.tveksamma.length > 0 && (
         <GlassCard className="mt-3">
           <p className="text-[14px] leading-relaxed text-[var(--ink-2)]">

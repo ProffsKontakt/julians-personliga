@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hamtaHubben, tolkaHubben } from '../lib/crm/hubben.ts';
+import { summarizeBusiness, tg } from '../lib/analytics.ts';
 import { kostnadOkand } from '../lib/foretag.ts';
 
 const vunnen = {
@@ -38,6 +39,24 @@ test('säljare och innehåll följer med, och ett äldre svar utan dem godtas', 
   assert.deepEqual([gammal.saljare, gammal.kalla, gammal.innehall], [null, null, null]);
 });
 
+const kostnad = { material: 300, arbete: 100, material_faktura: true, arbete_faktura: false };
+
+test('en vunnen affär utan känd kostnad räknas i omsättningen men inte i TB', () => {
+  const [kand, okand] = tolkaHubben(
+    svar([{ ...vunnen, kostnad }, { ...vunnen, id: 'c', belopp: 500, rorlig_kostnad: null }]),
+  ).affarer;
+  assert.deepEqual([kand.kostnad, kand.kostnad_okand], [kostnad, false]);
+  assert.deepEqual([okand.kostnad, okand.kostnad_okand, okand.rorlig_kostnad], [null, true, 0]);
+
+  const deals = [kand, okand].map((a) => ({
+    ...a, ursprung: 'crm', rorligKostnad: a.rorlig_kostnad, kostnadOkand: a.kostnad_okand,
+  }));
+  const s = summarizeBusiness(deals, []);
+  // TG är 600 / 1000. Mot hela omsättningen, 600 / 1500, hade den sett för låg ut.
+  assert.deepEqual([s.omsattning, s.tb, s.tg, s.antalUtanKostnad, s.omsattningUtanKostnad], [1500, 600, 60, 1, 500]);
+  assert.equal(tg(deals[1]), undefined);
+});
+
 test('ett svar som inte stämmer avvisas helt', () => {
   const fel = [
     null,
@@ -50,7 +69,8 @@ test('ett svar som inte stämmer avvisas helt', () => {
     svar([vunnen, { ...oppen, stangd: '2026-10-01' }]),
     svar([{ ...vunnen, stangd: null }]),
     svar([{ ...vunnen, stangd: '2026-08-01' }]),
-    svar([{ ...vunnen, rorlig_kostnad: null }]),
+    svar([{ ...vunnen, kostnad: { ...kostnad, material: -1 } }]),
+    svar([{ ...vunnen, kostnad: { material: 1 } }]),
     svar([{ ...vunnen, belopp: '1000' }]),
     svar([{ ...vunnen, belopp: -1 }]),
     svar([{ ...vunnen, oppnad: '2026-13-01' }]),
@@ -61,10 +81,11 @@ test('ett svar som inte stämmer avvisas helt', () => {
   for (const f of fel) assert.throws(() => tolkaHubben(f), JSON.stringify(f));
 });
 
-test('täckningsbidraget är okänt bara för hubbens ovunna affärer', () => {
+test('täckningsbidraget är okänt för hubbens ovunna affärer, och när hubben säger det', () => {
   assert.equal(kostnadOkand({ ursprung: 'crm', status: 'offert' }), true);
   assert.equal(kostnadOkand({ ursprung: 'crm', status: 'forlorad' }), true);
   assert.equal(kostnadOkand({ ursprung: 'crm', status: 'fakturerad' }), false);
+  assert.equal(kostnadOkand({ ursprung: 'crm', status: 'vunnen', kostnadOkand: true }), true);
   assert.equal(kostnadOkand({ ursprung: 'manuell', status: 'offert' }), false);
 });
 

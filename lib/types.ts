@@ -298,6 +298,14 @@ export interface Innehall {
   rader: { kategori: string; namn: string; antal: number }[];
 }
 
+/** Vad den rörliga kostnaden består av. Fakturorna gäller när de finns, annars kalkylen. */
+export interface Kostnad {
+  material: number;
+  arbete: number;
+  material_faktura: boolean;
+  arbete_faktura: boolean;
+}
+
 export interface Deal {
   id: string;
   companyId: string;
@@ -328,6 +336,10 @@ export interface Deal {
   saljare?: string;
   /** Saknas för handskrivna affärer och för det hubben inte vet. */
   innehall?: Innehall;
+  /** Bara från hubben. */
+  kostnad?: Kostnad;
+  /** Hubben vet inte vad affären kostade. Fråga `kostnadOkand()`, inte det här fältet. */
+  kostnadOkand?: boolean;
   note?: string;
   createdAt: ISODateTime;
   ursprung: DealUrsprung;

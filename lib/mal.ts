@@ -1,5 +1,6 @@
-import { isWon, tb } from './analytics.ts';
+import { isWon, tb, vardeMedKostnad } from './analytics.ts';
 import { flyttaManad } from './fastakostnader.ts';
+import { kostnadOkand } from './foretag.ts';
 import type { Deal, FixedCost, Mal } from './types';
 
 /** Så många hela månader takten och de fasta kostnaderna räknas på. */
@@ -22,8 +23,10 @@ export interface Mallage {
   /** Ordervärdet vid periodens slut om takten håller i sig. */
   prognos?: number;
 
-  /** Täckningsgraden hittills, i procent. */
+  /** Täckningsgraden hittills, i procent, på affärer med känd kostnad. */
   tg?: number;
+  /** Affärer utan känd kostnad. De räknas i `vunnet` men inte i resultatet. */
+  utanKostnad: number;
   /** Resultat hittills och dess andel av ordervärdet. Saknas utan fasta kostnader. */
   resultat?: number;
   marginal?: number;
@@ -89,6 +92,7 @@ export function mallage(mal: Mal, deals: Deal[], fasta: FixedCost[], idag: strin
   const snitt = takt && takt.antal > 0 ? takt.varde / takt.antal : undefined;
 
   const bidrag = period.reduce((a, d) => a + tb(d), 0);
+  const medKostnad = vardeMedKostnad(period);
   const gangna = alla.filter((x) => x <= nu);
   const fastaHittills = gangna.reduce((a, x) => a + kostnad(x), 0);
   const kanda = hela.map(kostnad).filter((k) => k > 0);
@@ -113,7 +117,8 @@ export function mallage(mal: Mal, deals: Deal[], fasta: FixedCost[], idag: strin
     takt,
     behov: pagar ? { varde: perManad, antal: snitt ? perManad / snitt : undefined } : undefined,
     prognos: takt && pagar ? vunnet + takt.varde * manaderKvar : undefined,
-    tg: vunnet > 0 ? (bidrag / vunnet) * 100 : undefined,
+    tg: medKostnad > 0 ? (bidrag / medKostnad) * 100 : undefined,
+    utanKostnad: period.filter(kostnadOkand).length,
     resultat: harResultat ? bidrag - fastaHittills : undefined,
     marginal: harResultat && vunnet > 0 ? ((bidrag - fastaHittills) / vunnet) * 100 : undefined,
     fastaPerManad,

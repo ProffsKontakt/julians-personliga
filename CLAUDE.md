@@ -257,8 +257,12 @@ databasfunktionen `synka_hubben()`, som den inloggade användaren. Reglerna:
 - Allt skrivs eller inget. Ett svar som är tomt eller inte går att tolka ändrar
   ingenting. Det som försvunnit ur hubben försvinner här; handskrivet rörs aldrig.
 - Appen ändrar aldrig en rad från hubben. Formulär och papperskorgar är låsta.
-- Hubben vet kostnaden först när affären är vunnen. Fråga `kostnadOkand()` innan
-  TB visas, annars ser en offert ut som ren vinst.
+- Hubben vet kostnaden först när affären är vunnen, och ibland inte ens då. Fråga
+  `kostnadOkand()` innan TB visas, annars ser affären ut som ren vinst. En vunnen
+  affär utan känd kostnad räknas i omsättningen men inte i TB, TG har bara de kända
+  i nämnaren (`vardeMedKostnad()`), och vyn säger hur många som står utanför.
+- `deals.kostnad` delar kostnaden i material och arbete och säger om den kommer ur
+  leverantörsfakturor eller ur kalkylen. Kundkortet visar det.
 - **Hubben nås bara av en session som visat tvåfaktorskoden**; `hamtaHubben()` kräver
   `medKod`. Adressen är fast och inget från klienten skickas vidare dit.
 - Högst ett bolag är kopplat (`companies.hubb_synkad_at`). Siffror äldre än en
