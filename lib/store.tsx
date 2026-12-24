@@ -27,6 +27,7 @@ import {
   type Holding,
   type HubState,
   type Konto,
+  type Mal,
   type Receipt,
   type Workout,
 } from './types';
@@ -104,6 +105,9 @@ interface StoreValue {
   /** Alla rader sparas, eller ingen. Id måste vara ett uuid. */
   saveFixedCosts: (costs: FixedCost[]) => Promise<boolean>;
   removeFixedCost: (id: string) => Promise<boolean>;
+  /** Id måste vara ett uuid. */
+  saveMal: (mal: Mal) => Promise<boolean>;
+  removeMal: (id: string) => Promise<boolean>;
   uploadImage: (blob: Blob) => Promise<string | undefined>;
   imageUrl: (path: string) => Promise<string | null>;
 }
@@ -411,7 +415,7 @@ export function StoreProvider({
       },
 
       removeCompany: async (id) => {
-        return (await write(['companies', 'deals', 'fixedCosts'], (db) => repo.deleteCompany(db, id))).ok;
+        return (await write(['companies', 'deals', 'fixedCosts', 'mal'], (db) => repo.deleteCompany(db, id))).ok;
       },
 
       hubben,
@@ -475,6 +479,14 @@ export function StoreProvider({
 
       removeFixedCost: async (id) => {
         return (await write(['fixedCosts'], (db) => repo.deleteFixedCost(db, id))).ok;
+      },
+
+      saveMal: async (mal) => {
+        return (await write(['mal'], (db, uid) => repo.saveMal(db, uid, mal))).ok;
+      },
+
+      removeMal: async (id) => {
+        return (await write(['mal'], (db) => repo.deleteMal(db, id))).ok;
       },
 
       // Bilduppladdning hämtar inte om — kvittot är inte sparat ännu.

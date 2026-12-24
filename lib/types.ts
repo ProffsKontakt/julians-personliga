@@ -373,6 +373,19 @@ export interface FixedCost {
   ursprung?: DealUrsprung;
 }
 
+/** Vad ett bolag ska nå under en period, oftast ett räkenskapsår. */
+export interface Mal {
+  id: string;
+  companyId: string;
+  namn: string;
+  /** Första och sista månaden, som 'YYYY-MM'. */
+  start: string;
+  slut: string;
+  ordervarde: number;
+  /** Resultat i procent av ordervärdet. */
+  marginal?: number;
+}
+
 /* ------------------------------------------------------------------ */
 /* Hela databasen                                                      */
 /* ------------------------------------------------------------------ */
@@ -390,6 +403,7 @@ export interface HubState {
   companies: Company[];
   deals: Deal[];
   fixedCosts: FixedCost[];
+  mal: Mal[];
   /** Schemaversion — gör migrering möjlig när modellen ändras. */
   version: number;
 }
@@ -409,5 +423,6 @@ export const EMPTY_STATE: HubState = {
   companies: [],
   deals: [],
   fixedCosts: [],
+  mal: [],
   version: SCHEMA_VERSION,
 };

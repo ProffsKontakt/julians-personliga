@@ -14,6 +14,7 @@ import {
   type Holding,
   type HubState,
   type Konto,
+  type Mal,
   type Receipt,
   type Workout,
 } from './types';
@@ -58,6 +59,7 @@ const TABELLER = [
   'companies',
   'deals',
   'fixed_costs',
+  'mal',
   'banker',
   'konton',
   'holdings',
@@ -268,6 +270,20 @@ const LASARE: Lasare = {
       note: c.note ?? undefined,
       createdAt: c.created_at,
       ursprung: c.ursprung,
+    }));
+  },
+
+  mal: async (db) => {
+    const { data, error } = await db.from('mal').select('*').order('start');
+    check(error, 'Kunde inte läsa målen');
+    return (data ?? []).map((m) => ({
+      id: m.id,
+      companyId: m.company_id,
+      namn: m.namn,
+      start: m.start,
+      slut: m.slut,
+      ordervarde: n(m.ordervarde),
+      marginal: maybe(m.marginal),
     }));
   },
 };
@@ -770,6 +786,25 @@ export async function upsertFixedCosts(db: Db, userId: string, costs: FixedCost[
 export async function deleteFixedCost(db: Db, id: string): Promise<void> {
   const { error } = await db.from('fixed_costs').delete().eq('id', id);
   check(error, 'Kunde inte ta bort kostnaden');
+}
+
+export async function saveMal(db: Db, userId: string, m: Mal): Promise<void> {
+  const { error } = await db.from('mal').upsert({
+    id: m.id,
+    user_id: userId,
+    company_id: m.companyId,
+    namn: m.namn,
+    start: m.start,
+    slut: m.slut,
+    ordervarde: m.ordervarde,
+    marginal: m.marginal ?? null,
+  });
+  check(error, 'Kunde inte spara målet');
+}
+
+export async function deleteMal(db: Db, id: string): Promise<void> {
+  const { error } = await db.from('mal').delete().eq('id', id);
+  check(error, 'Kunde inte ta bort målet');
 }
 
 function isUuid(value: string): boolean {

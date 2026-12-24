@@ -146,7 +146,8 @@ bibliotek.
   får vänta på den.
 - **Den ska kosta lite:** högst 30 bilder i sekunden i vila, paus när ett ark är
   öppet eller appen är dold. Hinner telefonen inte med sänks upplösningen, sedan
-  står rummet still. Vid minskad rörelse ritas en enda bild.
+  antalet bilder. Rummet stannar aldrig av sig självt. Vid minskad
+  rörelse ritas en enda bild. Konto, Prova anslutningarna, säger vilket läge som gäller.
 - Utan WebGL2 står `.ambient` och inloggningens CSS-golv kvar.
 - Infällningen av sidor och kort använder `backwards`, aldrig `both`: en
   kvarvarande `transform` fångar in ark och klistrade rader.
@@ -286,9 +287,17 @@ Resultat             = Σ TB (vunna) − Σ fasta kostnader för månaden
 - Ett databasvillkor kopplar `stangd` till `status` — en stängd affär måste ha
   ett datum, en öppen får inte ha ett.
 
-**Varje flik är en egen sida**: `/foretag`, `/foretag/affarer`, `/foretag/analys`,
-`/foretag/kostnader`. `components/foretag/Ram.tsx` ligger i layouten och äger det
+**Varje flik är en egen sida**: `/foretag`, `/foretag/mal`, `/foretag/affarer`,
+`/foretag/analys`, `/foretag/kostnader`. `components/foretag/Ram.tsx` ligger i layouten och äger det
 gemensamma: bolaget, periodvalet, affärsformuläret. Sidorna läser det med `useForetag()`.
+
+**Mål** (tabellen `mal`, `lib/mal.ts`) är ett ordervärde och en valfri marginal för en
+period per bolag. Målen ligger bara i databasen, aldrig i repot.
+
+- Takten räknas på de tre senaste hela månaderna; den som pågår är aldrig med.
+- Framtida fasta kostnader är medianen av samma månader, och sidan säger att det är ett antagande.
+- En månad vars fasta kostnader är under hälften av månaden före pekas ut som tveksam.
+- Saknas fasta kostnader visas varken resultat eller marginal.
 
 **Kundkortet** är en `Sidopanel`: ett äkta `<dialog>` i full höjd som glider in från
 höger. Det ligger i adressen (`?affar=`), så att bakåt stänger det.

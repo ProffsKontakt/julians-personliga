@@ -106,6 +106,30 @@ export function BarList({
 }
 
 /* ------------------------------------------------------------------ */
+/* Måttstock: hur mycket av målet som är nått, med ett streck för tiden */
+/* ------------------------------------------------------------------ */
+
+export function Mattstock({ andel, streck, etikett }: { andel: number; streck?: number; etikett: string }) {
+  const procent = (n: number) => `${Math.min(Math.max(n, 0), 1) * 100}%`;
+  return (
+    <div className="relative py-1.5" role="img" aria-label={etikett}>
+      <div className="h-2.5 overflow-hidden rounded-full bg-white/[0.07]">
+        <div
+          className="h-full rounded-full transition-[width] duration-500 ease-out"
+          style={{ width: procent(andel), backgroundColor: ACCENT }}
+        />
+      </div>
+      {streck !== undefined && (
+        <span
+          className="absolute inset-y-0 w-0.5 -translate-x-1/2 rounded-full bg-white"
+          style={{ left: procent(streck), boxShadow: '0 0 0 2px #151a21' }}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* Staplad andelsstapel (3 segment, alltid med legend)                 */
 /* ------------------------------------------------------------------ */
 
