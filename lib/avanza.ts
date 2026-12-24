@@ -5,6 +5,10 @@ import {
   ranterad,
   tolkaFondfakta,
   tolkaRantebana,
+  indexrad,
+  kpifrad,
+  nivarad,
+  tolkaFred,
   tolkaSerie,
   valutarad,
   type Observation,
@@ -117,9 +121,62 @@ const fondfakta = unstable_cache(
   { revalidate: 6 * TIMME },
 );
 
+const borsindex = unstable_cache(
+  async (id: string, namn: string) => indexrad(await json(`${AVANZA}/market-index/${id}`), namn),
+  ['avanza-index-1'],
+  { revalidate: TIMME },
+);
+const kpif = unstable_cache(
+  async () =>
+    kpifrad(
+      await json('https://api.scb.se/OV0104/v1/doris/sv/ssd/PR/PR0101/PR0101G/KPIF2020', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: [
+            { code: 'ContentsCode', selection: { filter: 'all', values: ['*'] } },
+            { code: 'Tid', selection: { filter: 'top', values: ['2'] } },
+          ],
+          response: { format: 'json' },
+        }),
+      }),
+    ),
+  ['scb-kpif-1'],
+  { revalidate: 12 * TIMME },
+);
+const fred = unstable_cache(
+  async (id: string, fran: string): Promise<Observation[]> => {
+    const res = await fetch(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=${fran}`, {
+      cache: 'no-store',
+      // Nodes eget namn får 503 till svar.
+      headers: { 'User-Agent': 'marknadsdata/1.0' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`FRED svarade ${res.status}.`);
+    return tolkaFred(await res.text());
+  },
+  ['fred-2'],
+  { revalidate: 6 * TIMME },
+);
+const FRED = [
+  ['DFEDTARU', 'USA:s styrränta, övre gräns', ' %'],
+  ['ECBDFR', 'ECB:s inlåningsränta', ' %'],
+  ['VIXCLS', 'VIX, börsens oro i USA', ''],
+  ['DCOILBRENTEU', 'Brentolja, dollar per fat', ''],
+] as const;
+
+const INDEX = [
+  ['633079', 'Stockholmsbörsen med utdelningar (OMXSGI)'],
+  ['19002', 'OMXS30'],
+  ['18981', 'Tyska DAX'],
+  ['2115335', 'USA, 500 stora bolag (Nasdaq US 500)'],
+  ['155541', 'Nasdaq 100'],
+  ['18997', 'Japanska Nikkei'],
+] as const;
+
 /**
- * Kronan, styrräntan och varje fonds egna siffror, som text. En källa som inte
- * svarar utelämnas: då får modellen söka upp det i stället.
+ * Kronan, räntorna, inflationen, börserna och varje fonds egna siffror, som text.
+ * En källa som inte svarar utelämnas: då får modellen söka upp det i stället.
  */
 export async function marknadsfakta(isin: string[]): Promise<string> {
   const idag = today();
@@ -136,6 +193,13 @@ export async function marknadsfakta(isin: string[]): Promise<string> {
       const [nu, bana] = await Promise.all([serie('SECBREPOEFF', fran), rantebana().catch(() => null)]);
       return ranterad(nu[nu.length - 1], bana, idag);
     }),
+    ...FRED.map(([id, namn, enhet]) => forsok(async () => nivarad(namn, await fred(id, fran), enhet))),
+    forsok(kpif),
+    forsok(async () => nivarad('Svensk statsränta 2 år', await serie('SEGVB2YC', fran))),
+    forsok(async () => nivarad('Svensk statsränta 10 år', await serie('SEGVB10YC', fran))),
+    forsok(async () => nivarad('Amerikansk statsränta 10 år', await serie('USGVB10Y', fran))),
+    forsok(async () => nivarad('Tysk statsränta 10 år', await serie('DEGVB10Y', fran))),
+    ...INDEX.map(([id, namn]) => forsok(() => borsindex(id, namn))),
     ...isin.slice(0, 12).map((i) => forsok(async () => {
       const f = await fondfakta(i);
       return f && fondrad(f);

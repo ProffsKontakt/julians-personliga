@@ -3,10 +3,14 @@
 import { Button, List, ListInput, Sheet } from 'konsta/react';
 import { useEffect, useRef, useState } from 'react';
 import { IconCheck, IconSparkle, IconWarning } from '@/components/icons';
+import { Falt, Valj } from '@/components/falt';
+import { cashtext } from '@/components/Kassafloden';
 import { Kontoval, NYTT_KONTO } from '@/components/Konton';
 import { Hinder, SparFel } from '@/components/sparning';
+import { toSek } from '@/lib/analytics';
 import { arFond, kortnamn } from '@/lib/exponering';
 import type { Soktraff } from '@/lib/fonder/kallor';
+import { efterSaldot } from '@/lib/konton';
 import { VALUTOR, type Kurssvar } from '@/lib/kurstolk';
 import { useStore } from '@/lib/store';
 import { talTillText, tolkaTal } from '@/lib/tal';
@@ -15,8 +19,9 @@ import {
   type Currency,
   type Holding,
   type HoldingKind,
+  type Konto,
 } from '@/lib/types';
-import { uid } from '@/lib/utils';
+import { today, uid } from '@/lib/utils';
 
 const EMPTY = {
   name: '',
@@ -55,15 +60,23 @@ export default function HoldingForm({
   opened,
   onClose,
   onSave,
+  onHandel,
   initial,
+  sok = '',
 }: {
   opened: boolean;
   onClose: () => void;
   /** Ska ge `false` när innehavet inte gick att spara. */
-  onSave: (holding: Holding) => Promise<boolean>;
+  onSave: (holding: Holding, kop?: { date: string; amount: number }) => Promise<boolean>;
+  onHandel: (typ: 'kop' | 'salj', holding: Holding) => void;
   initial?: Holding;
+  /** Söks direkt när ett nytt innehav läggs in, till exempel från ett köptips. */
+  sok?: string;
 }) {
-  const { konton } = useStore().state;
+  const {
+    state: { konton },
+    valutor,
+  } = useStore();
   const [form, setForm] = useState(() =>
     initial
       ? {
@@ -86,8 +99,9 @@ export default function HoldingForm({
 
   // En fond som inte är kopplad söks upp direkt på det namn den redan har.
   const [fraga, setFraga] = useState(() =>
-    initial && arFond(initial) && !initial.isin ? initial.name : '',
+    initial && arFond(initial) && !initial.isin ? initial.name : initial ? '' : sok,
   );
+  const [nyttId] = useState(() => crypto.randomUUID());
   const [traffar, setTraffar] = useState<{ bolag: Bolagstraff[]; ovriga: Soktraff[] } | null>(null);
   const [soker, setSoker] = useState(false);
   const [sokFel, setSokFel] = useState<string | null>(null);
@@ -205,12 +219,25 @@ export default function HoldingForm({
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
+  /** Är det ett nytt köp, eller något som redan låg där när appen togs i bruk? */
+  const [betalat, setBetalat] = useState<'' | 'cash' | 'fanns'>('');
+  const [kopdag, setKopdag] = useState(today());
+
   const [sparar, setSparar] = useState(false);
   const [misslyckades, setMisslyckades] = useState(false);
 
   const quantity = tolkaTal(form.quantity);
   const avgCost = tolkaTal(form.avgCost);
   const lastPrice = tolkaTal(form.lastPrice);
+
+  const konto = konton.find((k) => k.id === form.kontoId);
+  // Frågan ställs bara när det finns cash som köpet kan ha betalats med.
+  const fragaKop = !initial && (konto?.cash ?? 0) > 0;
+  const kostar =
+    quantity !== undefined && avgCost !== undefined
+      ? Math.round(toSek(quantity * avgCost, form.currency, valutor.kurser) * 100) / 100
+      : undefined;
+  const kop = fragaKop && betalat === 'cash';
 
   const otolkat = (falt: string, text: string) =>
     `${falt} "${text}" går inte att tolka. Skriv till exempel 1 250 eller 248,50.`;
@@ -229,14 +256,21 @@ export default function HoldingForm({
                 ? otolkat('Kursen', form.lastPrice)
                 : form.kontoId === NYTT_KONTO
                   ? 'Skapa kontot först, eller välj ett som finns.'
-                  : null;
+                  : fragaKop && betalat === ''
+                    ? 'Säg om innehavet är köpt för cashen på kontot.'
+                    : kop && !kostar
+                      ? 'Ett köp måste ha kostat något. Fyll i GAV.'
+                      : kop && (!kopdag || kopdag > today())
+                        ? 'Välj köpdag, senast i dag.'
+                        : null;
 
   async function submit() {
     if (hinder !== null || quantity === undefined || avgCost === undefined) return;
     setSparar(true);
     setMisslyckades(false);
-    const ok = await onSave({
-      id: initial?.id ?? uid('h'),
+    const innehav: Holding = {
+      // Ett köp bokförs med innehavets id. Annars sätter databasen det.
+      id: initial?.id ?? (kop ? nyttId : uid('h')),
       kind: form.kind,
       name: form.name.trim(),
       ticker: form.ticker.trim() || undefined,
@@ -264,7 +298,8 @@ export default function HoldingForm({
       createdAt: initial?.createdAt ?? new Date().toISOString(),
       borsapiId: form.borsapiId || undefined,
       borsapiNamn: form.borsapiNamn || undefined,
-    });
+    };
+    const ok = await onSave(innehav, kop ? { date: kopdag, amount: kostar! } : undefined);
     setSparar(false);
     setMisslyckades(!ok);
   }
@@ -276,6 +311,16 @@ export default function HoldingForm({
         <h2 className="px-1 text-[20px] font-semibold text-white">
           {initial ? 'Ändra innehav' : 'Nytt innehav'}
         </h2>
+        {initial && (
+          <div className="mt-3 flex gap-2">
+            <Button rounded onClick={() => onHandel('kop', initial)} className="btn-tron flex-1">
+              Köp mer
+            </Button>
+            <Button rounded outline onClick={() => onHandel('salj', initial)} className="flex-1">
+              Sälj
+            </Button>
+          </div>
+        )}
 
         <div className="mt-3 rounded-2xl border border-white/10 bg-white/[0.05] p-3">
           <label
@@ -442,6 +487,26 @@ export default function HoldingForm({
             value={form.kontoId}
             onChange={(id) => set('kontoId', id)}
           />
+          {fragaKop && (
+            <div className="mt-3 space-y-3">
+              <Valj
+                label="Hur kom det dit?"
+                value={betalat}
+                onChange={(v) => setBetalat(v as typeof betalat)}
+                options={[
+                  ['', 'Välj'],
+                  ['cash', 'Köpt för cashen på kontot'],
+                  ['fanns', 'Låg där redan, rör inte cashen'],
+                ]}
+              />
+              {kop && <Falt label="Köpdag" typ="date" value={kopdag} onChange={setKopdag} />}
+              {kop && kostar !== undefined && kopdag && (
+                <p className="text-[13px] leading-relaxed text-[var(--ink-2)]">
+                  {koptext(konto!, kostar, kopdag)}
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="px-1 pb-4 [&>*]:mt-0">
@@ -460,6 +525,11 @@ export default function HoldingForm({
       </div>
     </Sheet>
   );
+}
+
+function koptext(konto: Konto, kostar: number, dag: string): string {
+  const raknas = efterSaldot({ date: dag, skapad: new Date().toISOString() }, konto);
+  return cashtext({ ...konto, cash: raknas ? konto.cash! - kostar : konto.cash }, konto, raknas);
 }
 
 function Traffrad({

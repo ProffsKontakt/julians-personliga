@@ -297,6 +297,8 @@ export interface PortfolioSummary {
   fees: number;
   interest: number;
   tax: number;
+  /** Vinsten på det som är sålt. */
+  realized: number;
   /** Andel av portföljen som saknar kurs — ett mått på hur mycket du får gissa. */
   staleShare: number;
   unpricedCount: number;
@@ -322,6 +324,7 @@ export function summarize(
   const fees = sum('avgift');
   const interest = sum('ranta');
   const tax = sum('skatt');
+  const realized = cashflows.reduce((a, c) => a + (c.vinst ?? 0), 0);
 
   return {
     marketValue,
@@ -334,6 +337,7 @@ export function summarize(
     fees,
     interest,
     tax,
+    realized,
     staleShare: marketValue > 0 ? staleValue / marketValue : 0,
     unpricedCount: unpriced.length,
   };

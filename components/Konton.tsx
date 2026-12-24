@@ -9,7 +9,8 @@ import { ACCOUNT_TYPES, type AccountType, type Bank, type CashFlow, type Konto }
 import { talTillText, tolkaTal } from '@/lib/tal';
 import { kr, today } from '@/lib/utils';
 import { Falt, Valj } from './falt';
-import { Kassaflodeslista } from './Kassafloden';
+import { Kassaflodeslista, type Utkast } from './Kassafloden';
+import Sparande from './Sparande';
 import { Hinder, RaderaKnapp, SparFel } from './sparning';
 import { EmptyState, GlassCard, Row, SectionTitle, StatTile } from './ui';
 
@@ -78,8 +79,10 @@ function Kontoformular({
   const [bankNamn, setBankNamn] = useState('');
   const [namn, setNamn] = useState(konto?.namn ?? '');
   const [typ, setTyp] = useState<AccountType>(konto?.typ ?? 'ISK');
-  const [cash, setCash] = useState(konto?.saldo !== undefined ? talTillText(konto.saldo) : '');
-  const [per, setPer] = useState(konto?.saldoPer ?? today());
+  const [cash, setCash] = useState(konto?.cash !== undefined ? talTillText(konto.cash) : '');
+  const [per, setPer] = useState(today());
+  // Orört står det inskrivna beloppet kvar, så att raderna efter det fortsätter räknas.
+  const [andrad, setAndrad] = useState(false);
   const saldo = cash.trim() === '' ? null : tolkaTal(cash);
   const [sparar, setSparar] = useState(false);
   const [misslyckades, setMisslyckades] = useState(false);
@@ -95,6 +98,8 @@ function Kontoformular({
             ? 'Banken har redan ett konto med det namnet.'
             : saldo === undefined
               ? 'Cashbeloppet går inte att läsa. Skriv det som 1 250 eller 1 250,50.'
+              : !andrad
+                ? null
               : saldo !== null && saldo < 0
                 ? 'Cashbeloppet kan inte vara under noll.'
                 : saldo !== null && (per === '' || per > today())
@@ -112,7 +117,9 @@ function Kontoformular({
         bankId: nyBank ? ids.bank : bank,
         namn: namn.trim(),
         typ,
-        ...(typeof saldo === 'number' && { saldo, saldoPer: per }),
+        ...(andrad
+          ? typeof saldo === 'number' && { saldo, saldoPer: per, saldoSatt: new Date().toISOString() }
+          : { saldo: konto?.saldo, saldoPer: konto?.saldoPer, saldoSatt: konto?.saldoSatt }),
       }));
     setSparar(false);
     if (ok) onKlar(ids.konto);
@@ -142,12 +149,13 @@ function Kontoformular({
         <div className="col-span-2">
           <Falt label="Kontots namn" value={namn} onChange={setNamn} placeholder="Långsiktigt sparande" />
         </div>
-        <div className={cash.trim() === '' ? 'col-span-2' : ''}>
+        <div className={!andrad || cash.trim() === '' ? 'col-span-2' : ''}>
           <Falt
             label="Cash, kr"
             value={cash}
             onChange={(v) => {
               setCash(v);
+              setAndrad(true);
               // Ett nytt belopp gäller i dag tills något annat sägs.
               setPer(today());
             }}
@@ -155,7 +163,7 @@ function Kontoformular({
             numerisk
           />
         </div>
-        {cash.trim() !== '' && <Falt label="Gäller per" value={per} onChange={setPer} typ="date" />}
+        {andrad && cash.trim() !== '' && <Falt label="Gäller per" value={per} onChange={setPer} typ="date" />}
       </div>
       <Knappar
         hinder={hinder}
@@ -271,6 +279,13 @@ export function Kontoark({ val, onClose }: { val: Kontoarksval | undefined; onCl
   );
 }
 
+/** Skriver ut om beloppet är inskrivet eller har räknats vidare sedan dess. */
+function cashrad(k: Konto): string {
+  if (k.cash === undefined) return 'cash okänd';
+  if (k.cash === k.saldo) return `cash ${kr(k.cash)} per ${k.saldoPer}`;
+  return `cash ${kr(k.cash)}, räknat från ${kr(k.saldo!)} ${k.saldoPer}`;
+}
+
 export function Kontovy({
   valuations,
   summary,
@@ -280,12 +295,12 @@ export function Kontovy({
   valuations: HoldingValuation[];
   summary: PortfolioSummary;
   onOppna: (val: Kontoarksval) => void;
-  onFlode: (c: CashFlow | null) => void;
+  onFlode: (c: CashFlow | Utkast | null) => void;
 }) {
   const { state, removeBank, removeKonto, setHoldingKonto } = useStore();
   const { banker, konton } = state;
   const lage = perKonto(konton, valuations, state.cashflows);
-  const medCash = (k: Konto) => lage.get(k.id)!.varde + (k.saldo ?? 0);
+  const medCash = (k: Konto) => lage.get(k.id)!.varde + (k.cash ?? 0);
   const utan = valuations.filter((v) => !lage.has(v.holding.kontoId ?? ''));
 
   return (
@@ -351,17 +366,17 @@ export function Kontovy({
                             sub={[
                               KONTOTYP[k.typ],
                               l.innehav > 0 && `${l.innehav} innehav`,
-                              k.saldo !== undefined ? `cash ${kr(k.saldo)} per ${k.saldoPer}` : 'cash okänd',
+                              cashrad(k),
                               l.harFloden && `insatt netto ${kr(l.netto)}`,
                             ]
                               .filter(Boolean)
                               .join(' · ')}
-                            value={l.innehav > 0 || k.saldo !== undefined ? kr(medCash(k)) : '–'}
+                            value={l.innehav > 0 || k.cash !== undefined ? kr(medCash(k)) : '–'}
                           />
                         </div>
                         <RaderaKnapp
                           etikett={`Ta bort kontot ${k.namn}`}
-                          fraga={`Kontot ${k.namn} försvinner${k.saldo ? `, med ${kr(k.saldo)} i cash` : ''}. Innehav och insättningar ligger kvar, men utan konto.`}
+                          fraga={`Kontot ${k.namn} försvinner${k.cash ? `, med ${kr(k.cash)} i cash` : ''}. Innehav och insättningar ligger kvar, men utan konto.`}
                           onRadera={() => removeKonto(k.id)}
                         />
                       </li>
@@ -382,8 +397,9 @@ export function Kontovy({
       </div>
       {konton.length > 0 && (
         <p className="px-1 pt-3 text-[12px] leading-relaxed text-[var(--ink-3)]">
-          Beloppet är innehaven plus den cash du skrivit in. Tryck på ett konto för att ändra den. Den
-          följer inte med av sig själv när du köper, säljer eller sätter in pengar.
+          Beloppet är innehaven plus cashen. Cashen utgår från det du skrivit in på kontot och följer
+          sedan med när du lägger in insättningar, köp och försäljningar. Stämmer den inte med banken
+          trycker du på kontot och rättar den.
         </p>
       )}
 
@@ -411,12 +427,16 @@ export function Kontovy({
         </>
       )}
 
+      <Sparande summary={summary} onFlode={onFlode} />
       <Kassaflodeslista onOppna={onFlode} />
       <div className="mt-3 grid grid-cols-2 gap-3">
         <StatTile label="Insatt" value={kr(summary.deposited)} />
         <StatTile label="Uttaget" value={kr(summary.withdrawn)} />
         <StatTile label="Utdelningar" value={kr(summary.dividends)} tone="up" />
         <StatTile label="Avgifter" value={kr(summary.fees)} tone="down" />
+        {summary.realized !== 0 && (
+          <StatTile label="Vinst på sålt" value={kr(summary.realized)} tone={summary.realized > 0 ? 'up' : 'down'} />
+        )}
         {summary.interest > 0 && <StatTile label="Ränta" value={kr(summary.interest)} tone="up" />}
         {summary.tax > 0 && <StatTile label="Skatt" value={kr(summary.tax)} tone="down" />}
       </div>

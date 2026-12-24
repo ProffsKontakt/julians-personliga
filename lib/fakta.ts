@@ -1,3 +1,5 @@
+import { today } from './utils.ts';
+
 /*
  * Säkra siffror till omvärldsbilden: kronan, styrräntan och fonderna själva.
  *
@@ -138,4 +140,56 @@ export function fondrad(f: Fondfakta): string {
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+/* Räntor, börser och inflation ---------------------------------------- */
+
+/** En ränta: nivån nu och ändringen i procentenheter. */
+export function nivarad(namn: string, serie: Observation[], enhet = ' %'): string {
+  const nu = serie[serie.length - 1];
+  const senast = (dag: string) => serie.findLast((o) => o.datum <= dag);
+  const delar = ([['en månad', 30], ['tre månader', 91], ['ett år', 365]] as const).flatMap(([text, dagar]) => {
+    const da = senast(dagarFore(nu.datum, dagar));
+    return da ? [`${tal(da.varde, 2)}${enhet} för ${text} sedan`] : [];
+  });
+  return `- ${namn}: ${tal(nu.varde, 2)}${enhet} ${nu.datum}${delar.length ? `. ${delar.join(', ')}` : ''}`;
+}
+
+/** Ett börsindex med utvecklingen i procent, i indexets egen valuta. */
+export function indexrad(svar: unknown, namn: string): string {
+  const s = svar as { quote?: { last?: unknown; timeOfLast?: unknown }; historicalClosingPrices?: Record<string, unknown> };
+  const nu = s?.quote?.last;
+  const tid = s?.quote?.timeOfLast;
+  const da = s?.historicalClosingPrices;
+  if (typeof nu !== 'number' || typeof tid !== 'number' || !da) throw new Error(`Okänt format på indexet ${namn}.`);
+  const delar = (
+    [['oneMonth', 'en månad'], ['threeMonths', 'tre månader'], ['startOfYear', 'hittills i år'], ['oneYear', 'ett år'], ['threeYears', 'tre år']] as const
+  ).flatMap(([k, text]) => {
+    const v = da[k];
+    return typeof v === 'number' && v > 0 ? [`${medTecken((nu / v - 1) * 100)} ${text}`] : [];
+  });
+  return `- ${namn}: ${tal(nu, 0)} ${today(new Date(tid))}. ${delar.join(', ')}`;
+}
+
+/** SCB:s KPIF: tolvmånaderstakten de två senaste månaderna. */
+export function kpifrad(svar: unknown): string {
+  const s = svar as { columns?: { text?: string }[]; data?: { key?: string[]; values?: string[] }[] };
+  const kolumn = (s?.columns ?? []).filter((c) => c.text !== 'månad').findIndex((c) => /12-månadsförändring/.test(c.text ?? ''));
+  const rader = (s?.data ?? []).map((d) => ({ manad: d.key?.[0] ?? '', varde: Number(d.values?.[kolumn]) }));
+  if (kolumn < 0 || rader.length === 0 || rader.some((r) => !/^\d{4}M\d\d$/.test(r.manad) || !Number.isFinite(r.varde))) {
+    throw new Error('Okänt format på KPIF från SCB.');
+  }
+  return `- Svensk inflation, KPIF i årstakt (SCB): ${rader.map((r) => `${tal(r.varde, 1)} % ${r.manad.replace('M', '-')}`).join(', ')}. Riksbankens mål är 2 %`;
+}
+
+/** FRED:s kalkylbladsformat. En punkt betyder stängd dag. */
+export function tolkaFred(csv: string): Observation[] {
+  const rader = csv.trim().split('\n');
+  if (!/^observation_date,/.test(rader[0] ?? '')) throw new Error('Okänt format från FRED.');
+  const serie = rader.slice(1).flatMap((r) => {
+    const [datum, varde] = r.split(',');
+    return DAG.test(datum) && varde?.trim() && Number.isFinite(Number(varde)) ? [{ datum, varde: Number(varde) }] : [];
+  });
+  if (serie.length === 0) throw new Error('Tom serie från FRED.');
+  return serie;
 }

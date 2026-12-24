@@ -80,13 +80,36 @@ do $$ begin
   assert (select tb from deals) = 600, 'täckningsbidraget räknas fel';
 end $$;
 
--- Bara den senaste omvärldsbilden sparas.
-insert into omvarldsbilder (user_id, text) values (auth.uid(), 'ett');
-insert into omvarldsbilder (user_id, text) values (auth.uid(), 'två')
-  on conflict (user_id) do update set text = excluded.text;
+-- Varje omvärldsbild sparas, så att den nya går att jämföra med den förra.
+insert into omvarldsbilder (user_id, text) values (auth.uid(), 'ett'), (auth.uid(), 'två');
 do $$ begin
-  assert (select string_agg(text, ',') from omvarldsbilder) = 'två', 'omvärldsbilden skrivs inte över';
+  assert (select count(*) from omvarldsbilder) = 2, 'den förra omvärldsbilden skrevs över';
 end $$;
+
+-- Marknaden byts i ett svep, veckans första mätpunkt ligger kvar, och en halv lista avvisas.
+do $$
+declare rader jsonb;
+begin
+  select jsonb_agg(jsonb_build_object('id', i::text, 'namn', 'F' || i, 'grupp', 'G', 'valuta', 'SEK',
+    'kurs', 100, 'kursdag', '2026-12-23', 'poang', i * 10, 'tal', '{"avgift":0.2}'::jsonb)) into rader
+  from generate_series(1, 10) i;
+  assert skriv_marknad('fond', rader) = 10, 'alla rader skrevs inte';
+  -- De bästa har stigit mest när listan läses nästa gång.
+  select jsonb_agg(r || jsonb_build_object('kurs', 100 + (r->>'poang')::int)) into rader from jsonb_array_elements(rader) r;
+  perform skriv_marknad('fond', rader);
+  assert (select count(*) from marknad) = 10, 'marknaden dubblerades';
+  assert (select antal = 10 and bedomda = 10 from marknadslage()), 'marknadsläget räknas fel';
+  assert (select count(*) = 10 and max(kurs) = 100 from marknad_historik), 'veckans mätpunkt skrevs över';
+  assert (select array_agg(utveckling order by femtedel) from poangens_facit((select facitveckor())))
+    = array[95, 75, 55, 35, 15]::numeric[], 'poängens facit räknas fel';
+  begin
+    perform skriv_marknad('fond', jsonb_path_query_array(rader, '$[0 to 2]'));
+    raise exception 'en halv lista godtogs' using errcode = 'P0001';
+  exception when invalid_parameter_value then null; end;
+  assert (select count(*) from marknad) = 10, 'en avvisad lista raderade den gamla';
+end $$;
+insert into tips (user_id, omgang, papper, slag, namn, grupp, valuta, kurs, kursdag, vaxelkurs, innehall)
+  values (auth.uid(), gen_random_uuid(), '1', 'fond', 'F1', 'G', 'SEK', 100, '2026-12-23', 1, '{}');
 
 -- Konton: raderas banken ligger insättningarna och innehaven kvar, utan konto.
 insert into banker (id, user_id, namn) values ('00000000-0000-0000-0000-0000000000d1', auth.uid(), 'Banken');
@@ -127,6 +150,56 @@ do $$ begin
   assert (select count(*) from holdings where konto_id is null) = 1, 'innehav försvann med banken';
 end $$;
 insert into banker (user_id, namn) values (auth.uid(), 'Banken');
+
+-- Handel: ett köp, en försäljning, och att båda går att ångra helt.
+do $$
+declare
+  h uuid := '00000000-0000-0000-0000-0000000000f1';
+  n uuid := '00000000-0000-0000-0000-0000000000f2';
+  bas jsonb := jsonb_build_object('id', gen_random_uuid(), 'date', '2026-02-01', 'account', 'ISK', 'vaxelkurs', 2, 'holding_id', h);
+  kop uuid := gen_random_uuid();
+  salj uuid := gen_random_uuid();
+  allt uuid := gen_random_uuid();
+  nytt uuid := gen_random_uuid();
+begin
+  insert into holdings (id, user_id, kind, name, quantity, avg_cost, currency) values (h, auth.uid(), 'fond', 'Handelsfonden', 10, 100, 'EUR');
+  -- 4 000 kr med kursen 2 är 2 000 i papperets valuta.
+  for i in 1..2 loop
+    perform bokfor_handel(bas || jsonb_build_object('id', kop, 'type', 'kop', 'antal', 10, 'amount', 4000));
+  end loop;
+  assert (select quantity = 20 and avg_cost = 150 from holdings where id = h), 'köpet gav fel antal eller GAV';
+  assert (select anskaffning = 2000 and vinst is null and papper = 'Handelsfonden' from cashflows where id = kop), 'köpraden är fel';
+
+  perform bokfor_handel(bas || jsonb_build_object('id', salj, 'type', 'salj', 'antal', 5, 'amount', 1800));
+  assert (select quantity = 15 and avg_cost = 150 from holdings where id = h), 'försäljningen ändrade GAV';
+  assert (select vinst = 300 from cashflows where id = salj), 'vinsten är fel';
+  begin
+    perform bokfor_handel(bas || jsonb_build_object('type', 'salj', 'antal', 16, 'amount', 1));
+    raise exception 'gick att sälja mer än man har' using errcode = 'P0001';
+  exception when invalid_parameter_value then null; end;
+
+  perform angra_handel(salj);
+  assert (select quantity = 20 and avg_cost = 150 from holdings where id = h), 'ångrad försäljning lade inte tillbaka allt';
+  perform angra_handel(kop);
+  assert (select quantity = 10 and avg_cost = 100 from holdings where id = h), 'ångrat köp lämnade spår';
+
+  perform bokfor_handel(bas || jsonb_build_object('id', allt, 'type', 'salj', 'antal', 10, 'amount', 2500));
+  assert not exists (select from holdings where id = h), 'ett tomt innehav låg kvar';
+  assert (select holding_id is null and vinst = 500 from cashflows where id = allt), 'raden försvann med innehavet';
+
+  perform bokfor_handel(
+    jsonb_build_object('id', nytt, 'date', '2026-02-01', 'account', 'ISK', 'vaxelkurs', 1, 'type', 'kop', 'antal', 3, 'amount', 300),
+    jsonb_build_object('id', n, 'kind', 'fond', 'name', 'Nya fonden', 'quantity', 3, 'avg_cost', 100, 'currency', 'SEK', 'account', 'ISK'));
+  assert (select quantity = 3 from holdings where id = n), 'det nya innehavet skapades inte';
+  perform angra_handel(nytt);
+  assert not exists (select from holdings where id = n), 'ett ångrat första köp lämnade innehavet';
+  begin
+    insert into cashflows (user_id, date, amount, type) values (auth.uid(), '2026-02-01', 1, 'kop');
+    raise exception 'ett köp utan antal godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+  delete from cashflows where id = allt;
+end $$;
+insert into kapital_historik (user_id, dag, innehav, cash) values (auth.uid(), '2026-02-01', 1, 1);
 
 -- Hubben: upsert, borttag av det som försvunnit, och handskrivet orört.
 do $$
@@ -229,6 +302,10 @@ set role anon;
 do $$ begin
   assert vaken(), 'pingen fungerar inte';
   assert not has_function_privilege('synka_hubben(uuid, jsonb, jsonb)', 'execute'), 'anonym får synka';
+  assert not has_function_privilege('bokfor_handel(jsonb, jsonb)', 'execute'), 'anonym får bokföra köp';
+  assert not has_function_privilege('angra_handel(uuid)', 'execute'), 'anonym får ångra köp';
+  assert not has_function_privilege('skriv_marknad(papper_slag, jsonb)', 'execute'), 'anonym får skriva marknaden';
+  assert not has_function_privilege('poangens_facit(date)', 'execute'), 'anonym får läsa facit';
   begin
     perform from companies;
     raise exception 'anonym kunde läsa' using errcode = 'P0001';

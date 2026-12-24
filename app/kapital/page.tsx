@@ -1,31 +1,34 @@
 'use client';
 
 import { Block, Button } from 'konsta/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BarList } from '@/components/charts';
 import Bevakning from '@/components/Bevakning';
 import HoldingForm from '@/components/HoldingForm';
 import { IconPlus, IconWarning } from '@/components/icons';
-import { Kassaflodesark } from '@/components/Kassafloden';
+import { Handelsark, type Handelsval } from '@/components/Handelsark';
+import { Kassaflodesark, type Utkast } from '@/components/Kassafloden';
 import { Kontoark, Kontovy, type Kontoarksval } from '@/components/Konton';
 import Omvarld from '@/components/Omvarld';
+import TipsLank from '@/components/marknad/TipsLank';
 import Shell from '@/components/Shell';
 import { RaderaKnapp } from '@/components/sparning';
 import { Chip, EmptyState, GlassCard, Row, SectionTitle, StatTile, Tabs } from '@/components/ui';
-import { concentrationWarnings, exposureBy, summarize, valuate } from '@/lib/analytics';
+import { concentrationWarnings, exposureBy, summarize, toSek, valuate } from '@/lib/analytics';
 import { arFond, genomlysPortfolj } from '@/lib/exponering';
 import { useFondinnehav } from '@/lib/fondsvar';
 import { bankFor, cashPaKonton, kontonamn, kontotext, type Cash } from '@/lib/konton';
 import { useKurser } from '@/lib/kurser';
+import { avkastning } from '@/lib/sparande';
 import { useStore } from '@/lib/store';
 import { talTillText } from '@/lib/tal';
 import type { CashFlow, Holding } from '@/lib/types';
-import { kr, pct } from '@/lib/utils';
+import { kr, pct, today } from '@/lib/utils';
 
 type View = 'portfolj' | 'konton' | 'exponering' | 'bevakning' | 'briefing';
 
 export default function KapitalPage() {
-  const { state, ready, saveHolding, removeHolding, valutor } = useStore();
+  const { state, ready, saveHolding, removeHolding, bokforHandel, valutor } = useStore();
   const fx = valutor.kurser;
   const kursfel = useKurser();
   const [view, setView] = useState<View>('portfolj');
@@ -33,8 +36,23 @@ export default function KapitalPage() {
   const [editing, setEditing] = useState<Holding | undefined>();
   // Byts efter varje sparat innehav, så nästa formulär börjar tomt.
   const [omgang, setOmgang] = useState(0);
-  const [flode, setFlode] = useState<CashFlow | null | undefined>();
+  const [flode, setFlode] = useState<CashFlow | Utkast | null | undefined>();
+  const [handel, setHandel] = useState<Handelsval | undefined>();
+  const [sok, setSok] = useState('');
   const [kontoark, setKontoark] = useState<Kontoarksval | undefined>();
+
+  // Lägesrapporten länkar till en flik, och ett köptips till ett nytt innehav.
+  useEffect(() => {
+    const fraga = new URLSearchParams(window.location.search);
+    if (fraga.get('vy') === 'konton') setView('konton');
+    const papper = fraga.get('kop');
+    if (papper) {
+      setSok(papper);
+      setOmgang((n) => n + 1);
+      setFormOpen(true);
+    }
+    if (fraga.size > 0) window.history.replaceState(null, '', '/kapital');
+  }, []);
 
   const holdings = state.holdings;
   const fondsvar = useFondinnehav(holdings, ready);
@@ -49,8 +67,24 @@ export default function KapitalPage() {
   const cash = useMemo(() => cashPaKonton(state.konton), [state.konton]);
   const warnings = useMemo(() => concentrationWarnings(holdings, fx), [holdings, fx]);
 
-  async function handleSave(holding: Holding) {
-    if (!(await saveHolding(holding))) return false;
+  async function handleSave(holding: Holding, kop?: { date: string; amount: number }) {
+    const ok = kop
+      ? await bokforHandel(
+          {
+            ...kop,
+            id: crypto.randomUUID(),
+            type: 'kop',
+            antal: holding.quantity,
+            account: holding.account,
+            kontoId: holding.kontoId,
+            vaxelkurs: toSek(1, holding.currency, fx),
+            skapad: new Date().toISOString(),
+          },
+          holding,
+        )
+      : await saveHolding(holding);
+    if (!ok) return false;
+    setSok('');
     setFormOpen(false);
     setEditing(undefined);
     setOmgang((n) => n + 1);
@@ -94,7 +128,7 @@ export default function KapitalPage() {
         <Kontovy valuations={valuations} summary={summary} onOppna={setKontoark} onFlode={setFlode} />
       ) : holdings.length === 0 ? (
         <Block className="!mt-6 space-y-3">
-          {cash.kanda > 0 && <StatTile label="Cash" value={kr(cash.summa)} hint="Inskrivet under Konton" />}
+          {cash.kanda > 0 && <StatTile label="Cash" value={kr(cash.summa)} hint="På dina konton" />}
           <EmptyState
             title="Tom portfölj"
             body="Lägg in aktier, fonder och ETF:er med antal och GAV. Kurs är valfri — utan den värderas innehavet till anskaffningsvärde, och appen säger det rakt ut i stället för att visa en påhittad siffra."
@@ -104,6 +138,7 @@ export default function KapitalPage() {
               </Button>
             }
           />
+          <TipsLank />
         </Block>
       ) : view === 'portfolj' ? (
         <Portfolio
@@ -136,7 +171,14 @@ export default function KapitalPage() {
           setEditing(undefined);
         }}
         onSave={handleSave}
+        sok={sok}
+        onHandel={(typ, holding) => {
+          setFormOpen(false);
+          setEditing(undefined);
+          setHandel({ typ, holding });
+        }}
       />
+      <Handelsark val={handel} onClose={() => setHandel(undefined)} />
       <Kassaflodesark rad={flode} onClose={() => setFlode(undefined)} />
       <Kontoark val={kontoark} onClose={() => setKontoark(undefined)} />
     </Shell>
@@ -166,6 +208,7 @@ function Portfolio({
 }) {
   const { state, valutor } = useStore();
   const utland = valuations.some((v) => v.holding.currency !== 'SEK');
+  const egna = avkastning(summary, cash, state.cashflows, today());
   const okopplade = valuations.map((v) => v.holding).filter((h) => arFond(h) && !h.isin);
 
   return (
@@ -191,6 +234,16 @@ function Portfolio({
           delta={pct(summary.gainPct)}
           tone={summary.gain >= 0 ? 'up' : 'down'}
         />
+        {egna.stammer && (
+          <StatTile
+            label="Vinst på insatta pengar"
+            value={kr(egna.vinst)}
+            delta={egna.procent === undefined ? undefined : pct(egna.procent)}
+            tone={egna.vinst >= 0 ? 'up' : 'down'}
+            hint={`${kr(egna.insatt)} insatt`}
+            className="col-span-2"
+          />
+        )}
       </div>
 
       {cash.kanda === 0 && (
@@ -213,6 +266,10 @@ function Portfolio({
           </p>
         </GlassCard>
       )}
+
+      <div className="pt-3">
+        <TipsLank />
+      </div>
 
       {kursfel && <p className="px-1 pt-3 text-[12px] text-[var(--ink-2)]">{kursfel}</p>}
       {utland && (
@@ -325,9 +382,9 @@ function Exposure({
     [holdings, svar, fx],
   );
   // Cash har ingen sektor, inget land och inget tema.
-  const cash = konton.filter((k) => (k.saldo ?? 0) > 0);
+  const cash = konton.filter((k) => (k.cash ?? 0) > 0);
   const cashrader = cash.map((k) => ({
-    value: k.saldo!,
+    value: k.cash!,
     label:
       dimension === 'bank'
         ? bankFor({ kontoId: k.id, account: k.typ }, banker, konton)!.namn

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './supabase/types';
+import type { Omvarldsinnehall } from './omvarldsschema';
 import { SEED_EXERCISES } from './seed';
 import {
   EMPTY_STATE,
@@ -11,8 +12,10 @@ import {
   type Deal,
   type Exercise,
   type FixedCost,
+  type Handel,
   type Holding,
   type HubState,
+  type Kapitaldag,
   type Konto,
   type Mal,
   type Receipt,
@@ -64,6 +67,9 @@ const TABELLER = [
   'konton',
   'holdings',
   'cashflows',
+  'kapital_historik',
+  'tips',
+  'omvarldsbilder',
   'receipts',
   'receipt_items',
   'exercises',
@@ -125,6 +131,7 @@ const LASARE: Lasare = {
       // maybe(), inte n(): en okänd cash är inte noll kronor.
       saldo: maybe(k.saldo),
       saldoPer: k.saldo_per ?? undefined,
+      saldoSatt: k.saldo_satt,
     }));
   },
 
@@ -168,15 +175,30 @@ const LASARE: Lasare = {
       kontoId: c.konto_id ?? undefined,
       tillKontoId: c.till_konto_id ?? undefined,
       note: c.note ?? undefined,
+      skapad: c.skapad,
+      holdingId: c.holding_id ?? undefined,
+      papper: c.papper ?? undefined,
+      antal: maybe(c.antal),
+      vinst: maybe(c.vinst),
     }));
   },
 
+  kapitalhistorik: async (db) => {
+    const { data, error } = await alla((a, b) => db.from('kapital_historik').select('*').order('dag').range(a, b));
+    check(error, 'Kunde inte läsa portföljens historik');
+    return data.map((d) => ({ dag: d.dag, innehav: n(d.innehav), cash: n(d.cash) }));
+  },
+
   omvarldsbild: async (db) => {
-    const { data, error } = await db.from('omvarldsbilder').select('*').limit(1);
+    const { data, error } = await db
+      .from('omvarldsbilder')
+      .select('text, innehall, kallor, avkortad, skapad')
+      .order('skapad', { ascending: false })
+      .limit(1);
     check(error, 'Kunde inte läsa omvärldsbilden');
     const bild = data?.[0];
     return bild
-      ? { text: bild.text, kallor: bild.kallor as Kalla[], avkortad: bild.avkortad, skapad: bild.skapad }
+      ? { ...bild, innehall: (bild.innehall ?? null) as Omvarldsinnehall | null, kallor: bild.kallor as Kalla[] }
       : null;
   },
 
@@ -472,25 +494,26 @@ export async function deleteReceipt(db: Db, id: string): Promise<void> {
   check(error, 'Kunde inte ta bort kvittot');
 }
 
+const holdingRow = (h: Holding) => ({
+  kind: h.kind,
+  name: h.name,
+  ticker: h.ticker ?? null,
+  isin: h.isin ?? null,
+  quantity: h.quantity,
+  avg_cost: h.avgCost,
+  last_price: h.lastPrice ?? null,
+  last_price_at: h.lastPriceAt ?? null,
+  currency: h.currency,
+  account: h.account,
+  konto_id: h.kontoId ?? null,
+  tags: h.tags,
+  borsapi_id: h.borsapiId ?? null,
+  borsapi_namn: h.borsapiNamn ?? null,
+  borsapi_uppdaterad: h.borsapiId ? new Date().toISOString() : null,
+});
+
 export async function upsertHolding(db: Db, userId: string, h: Holding): Promise<void> {
-  const row = {
-    user_id: userId,
-    kind: h.kind,
-    name: h.name,
-    ticker: h.ticker ?? null,
-    isin: h.isin ?? null,
-    quantity: h.quantity,
-    avg_cost: h.avgCost,
-    last_price: h.lastPrice ?? null,
-    last_price_at: h.lastPriceAt ?? null,
-    currency: h.currency,
-    account: h.account,
-    konto_id: h.kontoId ?? null,
-    tags: h.tags,
-    borsapi_id: h.borsapiId ?? null,
-    borsapi_namn: h.borsapiNamn ?? null,
-    borsapi_uppdaterad: h.borsapiId ? new Date().toISOString() : null,
-  };
+  const row = { user_id: userId, ...holdingRow(h) };
 
   // Ett id som inte är en uuid betyder att raden är ny och skapad i klienten.
   const existing = isUuid(h.id);
@@ -524,6 +547,7 @@ export async function saveKonto(db: Db, userId: string, k: Konto): Promise<void>
       typ: k.typ,
       saldo: k.saldo ?? null,
       saldo_per: k.saldoPer ?? null,
+      ...(k.saldoSatt && { saldo_satt: k.saldoSatt }),
     });
   check(error, 'Kunde inte spara kontot');
 }
@@ -565,8 +589,40 @@ export async function saveCashflow(db: Db, userId: string, c: CashFlow): Promise
     konto_id: c.kontoId ?? null,
     till_konto_id: c.tillKontoId ?? null,
     note: c.note ?? null,
+    skapad: c.skapad,
   });
   check(error, 'Kunde inte spara kassaflödet');
+}
+
+/** Bokför raden och räknar om innehavet i ett svep. `nytt` är ett innehav som inte fanns. */
+export async function bokforHandel(db: Db, h: Handel, nytt?: Holding): Promise<void> {
+  const { error } = await db.rpc('bokfor_handel', {
+    p_flode: {
+      id: h.id,
+      date: h.date,
+      type: h.type,
+      amount: h.amount,
+      antal: h.antal,
+      account: h.account,
+      konto_id: h.kontoId ?? null,
+      holding_id: h.holdingId ?? null,
+      vaxelkurs: h.vaxelkurs,
+      skapad: h.skapad,
+    },
+    p_nytt: nytt ? { ...holdingRow(nytt), id: nytt.id } : null,
+  });
+  check(error, h.type === 'kop' ? 'Kunde inte bokföra köpet' : 'Kunde inte bokföra försäljningen');
+}
+
+/** Tar bort köpet eller försäljningen och lägger tillbaka innehavet som det var. */
+export async function angraHandel(db: Db, id: string): Promise<void> {
+  const { error } = await db.rpc('angra_handel', { p_id: id });
+  check(error, 'Kunde inte ta bort raden');
+}
+
+export async function sparaKapitaldag(db: Db, userId: string, d: Kapitaldag): Promise<void> {
+  const { error } = await db.from('kapital_historik').upsert({ user_id: userId, ...d }, { onConflict: 'user_id,dag' });
+  check(error, 'Kunde inte spara dagens värde');
 }
 
 export async function deleteCashflow(db: Db, id: string): Promise<void> {

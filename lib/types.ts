@@ -1,3 +1,7 @@
+import type { Slag } from './marknad/papper';
+import type { Tipsinnehall } from './marknad/tipsschema';
+import type { Omvarldsinnehall } from './omvarldsschema';
+
 /**
  * Domänmodeller för hubben.
  *
@@ -93,10 +97,14 @@ export interface Konto {
   bankId: string;
   namn: string;
   typ: AccountType;
-  /** Cash på kontot i kronor, inskriven för hand. Saknas när den är okänd. */
+  /** Cashen som den skrevs in för hand. Saknas när den är okänd. */
   saldo?: number;
   /** Dagen beloppet gällde. Finns alltid när `saldo` finns. */
   saldoPer?: ISODate;
+  /** När beloppet skrevs in. Skiljer rader från samma dag åt. */
+  saldoSatt?: ISODateTime;
+  /** Cashen i dag: det inskrivna plus det som hänt efteråt. Räknas fram av `medCash()`. */
+  cash?: number;
 }
 
 export type Currency = 'SEK' | 'USD' | 'EUR' | 'NOK' | 'DKK';
@@ -139,7 +147,8 @@ export const CASHFLOW_TYPES = [
   'avgift',
   'skatt',
 ] as const;
-export type CashFlowType = (typeof CASHFLOW_TYPES)[number];
+/** Köp och försäljningar bokförs mot ett innehav, aldrig i insättningsformuläret. */
+export type CashFlowType = (typeof CASHFLOW_TYPES)[number] | 'kop' | 'salj';
 
 export interface CashFlow {
   id: string;
@@ -153,6 +162,37 @@ export interface CashFlow {
   /** Mottagaren, bara för en överföring mellan egna konton. */
   tillKontoId?: string;
   note?: string;
+  /** När raden lades in, inte dagen den gäller. */
+  skapad: ISODateTime;
+  /** Bara på köp och försäljningar. */
+  holdingId?: string;
+  papper?: string;
+  antal?: number;
+  /** Kronor, bara på en försäljning. */
+  vinst?: number;
+}
+
+/** Ett köp eller en försäljning på väg till databasen, som räknar om innehavet. */
+export interface Handel {
+  id: string;
+  date: ISODate;
+  type: 'kop' | 'salj';
+  /** Kronor som lämnar eller når kontot, med courtage. */
+  amount: number;
+  antal: number;
+  account: AccountType;
+  kontoId?: string;
+  holdingId?: string;
+  /** Kronor per enhet av innehavets valuta. */
+  vaxelkurs: number;
+  skapad: ISODateTime;
+}
+
+/** Portföljens värde en dag. */
+export interface Kapitaldag {
+  dag: ISODate;
+  innehav: number;
+  cash: number;
 }
 
 export interface Kalla {
@@ -160,13 +200,42 @@ export interface Kalla {
   url: string;
 }
 
-/** Den senaste lägesbilden. Bara en sparas. */
+/** En lägesbild. Alla sparas; appen visar den senaste. */
 export interface Omvarldsbild {
+  /** Läget i några meningar. För bilder från före december 2026 är det hela bilden. */
   text: string;
+  innehall: Omvarldsinnehall | null;
   kallor: Kalla[];
-  /** Tog slut på plats eller tid innan den var klar. */
+  /** Någon del hann inte bli klar. */
   avkortad: boolean;
   skapad: ISODateTime;
+}
+
+export type Tipsstatus = 'ny' | 'bevakad' | 'kopt' | 'avfardad';
+
+/** Ett köptips, med priset den dagen så att det går att följa upp. */
+export interface Tips {
+  id: string;
+  /** Tips som gavs samtidigt. */
+  omgang: string;
+  skapad: ISODateTime;
+  /** Pappret i `marknad`. */
+  papper: string;
+  slag: Slag;
+  namn: string;
+  isin?: string;
+  grupp: string;
+  valuta: string;
+  poang?: number;
+  kurs: number;
+  kursdag: ISODate;
+  /** Kronor för en enhet av valutan den dagen. */
+  vaxelkurs: number;
+  /** En global indexfond samma dag. */
+  indexKurs?: number;
+  innehall: Tipsinnehall;
+  status: Tipsstatus;
+  statusDag?: ISODate;
 }
 
 /* ------------------------------------------------------------------ */
@@ -412,6 +481,7 @@ export interface HubState {
   konton: Konto[];
   holdings: Holding[];
   cashflows: CashFlow[];
+  kapitalhistorik: Kapitaldag[];
   omvarldsbild: Omvarldsbild | null;
   exercises: Exercise[];
   programs: Program[];
@@ -432,6 +502,7 @@ export const EMPTY_STATE: HubState = {
   konton: [],
   holdings: [],
   cashflows: [],
+  kapitalhistorik: [],
   omvarldsbild: null,
   exercises: [],
   programs: [],
