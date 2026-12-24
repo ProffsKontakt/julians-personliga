@@ -27,6 +27,7 @@ export default function Omvarld() {
           holdings: varden.map(({ holding: h, marketValue }) => ({
             name: h.name,
             ticker: h.ticker,
+            isin: h.isin,
             kind: h.kind,
             share: marketValue / total,
             currency: h.currency,

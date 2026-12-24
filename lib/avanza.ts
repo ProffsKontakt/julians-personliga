@@ -1,6 +1,15 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
 import {
+  fondrad,
+  ranterad,
+  tolkaFondfakta,
+  tolkaRantebana,
+  tolkaSerie,
+  valutarad,
+  type Observation,
+} from './fakta';
+import {
   tolkaAvslut,
   tolkaNav,
   tolkaNoteringar,
@@ -9,6 +18,7 @@ import {
   type Kurs,
   type Vardepapper,
 } from './kurstolk';
+import { today } from './utils';
 
 /**
  * Kurser för aktier, ETF:er och fonder från Avanzas öppna webbsidor, och
@@ -80,3 +90,56 @@ export const riksbanken = unstable_cache(
   ['riksbanken-1'],
   { revalidate: 3 * TIMME },
 );
+
+/* Fakta till omvärldsbilden ------------------------------------------- */
+
+const RIKSBANK = 'https://api.riksbank.se';
+
+const serie = unstable_cache(
+  async (id: string, fran: string): Promise<Observation[]> =>
+    tolkaSerie(await json(`${RIKSBANK}/swea/v1/Observations/${id}/${fran}`)),
+  ['riksbanken-serie-1'],
+  { revalidate: 3 * TIMME },
+);
+const rantebana = unstable_cache(
+  async () => tolkaRantebana(await json(`${RIKSBANK}/monetary_policy_data/v1/forecasts?series=SEQRATENAYNA`)),
+  ['riksbanken-rantebana-1'],
+  { revalidate: 12 * TIMME },
+);
+const fondfakta = unstable_cache(
+  async (isin: string) => {
+    const n = (await noteringar(isin)).find((x) => x.typ === 'fond');
+    if (!n) return null;
+    const f = tolkaFondfakta(await json(`${AVANZA}/fund-guide/guide/${n.id}`));
+    return f.isin === isin ? f : null;
+  },
+  ['avanza-fondfakta-1'],
+  { revalidate: 6 * TIMME },
+);
+
+/**
+ * Kronan, styrräntan och varje fonds egna siffror, som text. En källa som inte
+ * svarar utelämnas: då får modellen söka upp det i stället.
+ */
+export async function marknadsfakta(isin: string[]): Promise<string> {
+  const idag = today();
+  const fran = `${Number(idag.slice(0, 4)) - 1}-12-15`;
+  const forsok = async (jobb: () => Promise<string | null>) =>
+    jobb().catch((e) => {
+      console.error('marknadsfakta', e);
+      return null;
+    });
+  const rader = await Promise.all([
+    forsok(async () => valutarad('En amerikansk dollar', await serie('SEKUSDPMI', fran))),
+    forsok(async () => valutarad('En euro', await serie('SEKEURPMI', fran))),
+    forsok(async () => {
+      const [nu, bana] = await Promise.all([serie('SECBREPOEFF', fran), rantebana().catch(() => null)]);
+      return ranterad(nu[nu.length - 1], bana, idag);
+    }),
+    ...isin.slice(0, 12).map((i) => forsok(async () => {
+      const f = await fondfakta(i);
+      return f && fondrad(f);
+    })),
+  ]);
+  return rader.filter(Boolean).join('\n');
+}
