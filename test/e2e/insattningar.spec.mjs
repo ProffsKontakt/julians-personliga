@@ -18,7 +18,8 @@ async function bild(page, namn) {
   await page.screenshot({ path: `${process.env.BILD}/${namn}-2.png` });
 }
 
-async function start(page) {
+/** Ett konto. Med `rattad` är cashen inskriven som noll, annars räknas den ut. */
+async function start(page, rattad = true) {
   await page.goto('/login');
   await page.fill('input[type=email]', `${randomUUID()}@example.com`);
   await page.fill('input[type=password]', 'hemligt');
@@ -30,9 +31,12 @@ async function start(page) {
   await ark(page, 'Ny bank').getByRole('button', { name: 'Spara bank' }).click();
   await page.getByRole('button', { name: 'Nytt konto hos Testbanken' }).click();
   await ark(page, 'Nytt konto').getByLabel('Kontots namn').fill('Mitt ISK');
-  await ark(page, 'Nytt konto').getByLabel('Cash, kr').fill('0');
+  if (rattad) {
+    await ark(page, 'Nytt konto').getByRole('button', { name: 'Det finns redan pengar där' }).click();
+    await ark(page, 'Nytt konto').getByLabel('Cash enligt banken').fill('0');
+  }
   await ark(page, 'Nytt konto').getByRole('button', { name: 'Skapa konto' }).click();
-  await expect(page.getByRole('button', { name: /^Mitt ISK/ })).toContainText(/cash 0\skr per/);
+  await expect(page.getByRole('button', { name: /^Mitt ISK/ })).toContainText(rattad ? /cash 0\skr per/ : /cash 0\skr/);
 }
 
 test('en insättning når cashen, köpet drar av den, och allt går att ångra', async ({ page }) => {
@@ -135,7 +139,7 @@ test('ett byte av kontots namn nollar inte det som hänt sedan cashen skrevs in'
   await ark(page, 'Ny insättning').getByRole('button', { name: 'Spara', exact: true }).click();
   await page.getByRole('button', { name: /^Mitt ISK/ }).click();
   const a = ark(page, 'Ändra konto');
-  await expect(a.getByLabel('Cash, kr')).toHaveValue('500');
+  await expect(a.getByText(/Cash 500\skr, räknat från 0\skr/)).toBeVisible();
   await a.getByLabel('Kontots namn').fill('Nytt namn');
   await a.getByRole('button', { name: 'Spara konto' }).click();
   const konto = page.getByRole('button', { name: /^Nytt namn/ });
@@ -143,7 +147,9 @@ test('ett byte av kontots namn nollar inte det som hänt sedan cashen skrevs in'
 
   // Rättas beloppet är det rättningen som gäller, inte rättningen plus insättningen.
   await konto.click();
-  await a.getByLabel('Cash, kr').fill('0');
+  await a.getByRole('button', { name: 'Rätta mot banken' }).click();
+  await expect(a.getByLabel('Cash enligt banken')).toHaveValue('500');
+  await a.getByLabel('Cash enligt banken').fill('0');
   await a.getByRole('button', { name: 'Spara konto' }).click();
   await expect(konto).toContainText(/cash 0\skr per/);
 
@@ -175,4 +181,58 @@ test('saknade insättningar pekas ut, och går att lägga in som en klumpsumma',
   await a.getByLabel('Datum').fill(manad(3));
   await a.getByRole('button', { name: 'Spara', exact: true }).click();
   await expect(page.getByText(/10\s000\skr insatt är värt 10\s000\skr/)).toBeVisible();
+});
+
+test('cashen räknas ut av insättningar och köp utan att något skrivs in', async ({ page }) => {
+  await start(page, false);
+  const konto = page.getByRole('button', { name: /^Mitt ISK/ });
+  const nytt = ark(page, 'Nytt innehav');
+  const fyll = async (namn, antal, gav) => {
+    await nytt.getByPlaceholder('Investor B').fill(namn);
+    await nytt.getByPlaceholder('120', { exact: true }).fill(antal);
+    await nytt.getByPlaceholder('248,50').fill(gav);
+    await nytt.getByLabel('Konto', { exact: true }).selectOption({ label: 'Testbanken · Mitt ISK' });
+  };
+
+  // Ett innehav utan insättning: det sägs vad som fattas, aldrig minus.
+  await page.getByRole('tab', { name: 'Portfölj' }).click();
+  await page.getByRole('button', { name: 'Lägg till första innehavet' }).click();
+  await fyll('Gamla fonden', '10', '500');
+  await nytt.getByRole('button', { name: 'Spara', exact: true }).click();
+  await page.getByRole('tab', { name: 'Konton' }).click();
+  await expect(konto).toContainText(/insättningar på 5\s000\skr saknas/);
+  await page.getByRole('button', { name: /^Lägg in 5\s000\skr som tidigare insatt/ }).click();
+  const a = ark(page, 'Ny insättning');
+  await expect(a.getByLabel('Konto', { exact: true })).not.toHaveValue('');
+  await a.getByLabel('Belopp, kr').fill('35 000');
+  await a.getByLabel('Datum').fill(manad(1));
+  await expect(a.getByText(/Cash på Mitt ISK blir 30\s000\skr/)).toBeVisible();
+  await a.getByRole('button', { name: 'Spara', exact: true }).click();
+  await expect(konto).toContainText(/cash 30\s000\skr/);
+  await bild(page, 'cash-uträknad');
+
+  // Ett köp drar antal gånger GAV, utan fråga om varifrån pengarna kom.
+  await page.getByRole('tab', { name: 'Portfölj' }).click();
+  await page.getByRole('button', { name: 'Lägg till innehav' }).click();
+  await fyll('Nya fonden', '80', '250,50');
+  await expect(nytt.getByLabel('Hur kom det dit?')).toHaveCount(0);
+  await expect(nytt.getByText(/30\s000\skr blir 9\s960\skr/)).toBeVisible();
+  await nytt.getByRole('button', { name: 'Spara', exact: true }).click();
+  await expect(page.getByText(/Varav cash 9\s960\skr/)).toBeVisible();
+
+  // Sälj det som aldrig bokfördes som köp: hela beloppet når kontot, en gång.
+  await page.getByRole('button', { name: /^Gamla fonden/ }).click();
+  await ark(page, 'Ändra innehav').getByRole('button', { name: 'Sälj', exact: true }).click();
+  const salj = ark(page, 'Sälj Gamla fonden');
+  await salj.getByRole('button', { name: 'Sälj allt' }).click();
+  await salj.getByLabel('Belopp, kr').fill('6 000');
+  await expect(salj.getByText(/9\s960\skr blir 15\s960\skr/)).toBeVisible();
+  await salj.getByRole('button', { name: 'Bokför försäljningen' }).click();
+  await expect(page.getByText(/Varav cash 15\s960\skr/)).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Konton' }).click();
+  await konto.click();
+  await expect(ark(page, 'Ändra konto').getByText(/Cash 15\s960\skr, uträknat av det du satt in/)).toBeVisible();
+  await expect(ark(page, 'Ändra konto').getByLabel('Cash enligt banken')).toHaveCount(0);
+  await bild(page, 'cash-konto');
 });

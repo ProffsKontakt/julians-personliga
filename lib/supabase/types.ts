@@ -293,6 +293,15 @@ export type MalRow = {
   created_at: string;
 }
 
+export type TankeRow = {
+  id: string;
+  user_id: string;
+  rubrik: string;
+  anteckning: string | null;
+  lage: 'ide' | 'pagar' | 'klar';
+  created_at: string;
+}
+
 /*
  * Insert och Update hålls avsiktligt lösa (Record<string, unknown>).
  * Raderna vi bygger för insert konstrueras för hand i lib/repo.ts och
@@ -364,6 +373,7 @@ export type Database = {
       deals: Table<DealRow>;
       fixed_costs: Table<FixedCostRow>;
       mal: Table<MalRow>;
+      tankar: Table<TankeRow>;
     };
     Views: { [_ in never]: never };
     Functions: {

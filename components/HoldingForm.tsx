@@ -10,7 +10,7 @@ import { Hinder, SparFel } from '@/components/sparning';
 import { toSek } from '@/lib/analytics';
 import { arFond, kortnamn } from '@/lib/exponering';
 import type { Soktraff } from '@/lib/fonder/kallor';
-import { efterSaldot } from '@/lib/konton';
+import { efterSaldot, medBelopp } from '@/lib/konton';
 import { VALUTOR, type Kurssvar } from '@/lib/kurstolk';
 import { useStore } from '@/lib/store';
 import { talTillText, tolkaTal } from '@/lib/tal';
@@ -231,13 +231,14 @@ export default function HoldingForm({
   const lastPrice = tolkaTal(form.lastPrice);
 
   const konto = konton.find((k) => k.id === form.kontoId);
-  // Frågan ställs bara när det finns cash som köpet kan ha betalats med.
-  const fragaKop = !initial && (konto?.cash ?? 0) > 0;
+  const harCash = !initial && (konto?.cash ?? 0) > 0;
+  // Bara ett inskrivet belopp kan ha innehavet inräknat redan. Annars är det ett köp.
+  const fragaKop = harCash && konto?.saldo !== undefined;
   const kostar =
     quantity !== undefined && avgCost !== undefined
       ? Math.round(toSek(quantity * avgCost, form.currency, valutor.kurser) * 100) / 100
       : undefined;
-  const kop = fragaKop && betalat === 'cash';
+  const kop = harCash && (!fragaKop || betalat === 'cash');
 
   const otolkat = (falt: string, text: string) =>
     `${falt} "${text}" går inte att tolka. Skriv till exempel 1 250 eller 248,50.`;
@@ -487,18 +488,20 @@ export default function HoldingForm({
             value={form.kontoId}
             onChange={(id) => set('kontoId', id)}
           />
-          {fragaKop && (
+          {harCash && (
             <div className="mt-3 space-y-3">
-              <Valj
-                label="Hur kom det dit?"
-                value={betalat}
-                onChange={(v) => setBetalat(v as typeof betalat)}
-                options={[
-                  ['', 'Välj'],
-                  ['cash', 'Köpt för cashen på kontot'],
-                  ['fanns', 'Låg där redan, rör inte cashen'],
-                ]}
-              />
+              {fragaKop && (
+                <Valj
+                  label="Hur kom det dit?"
+                  value={betalat}
+                  onChange={(v) => setBetalat(v as typeof betalat)}
+                  options={[
+                    ['', 'Välj'],
+                    ['cash', 'Köpt för cashen på kontot'],
+                    ['fanns', 'Låg där redan, rör inte cashen'],
+                  ]}
+                />
+              )}
               {kop && <Falt label="Köpdag" typ="date" value={kopdag} onChange={setKopdag} />}
               {kop && kostar !== undefined && kopdag && (
                 <p className="text-[13px] leading-relaxed text-[var(--ink-2)]">
@@ -529,7 +532,7 @@ export default function HoldingForm({
 
 function koptext(konto: Konto, kostar: number, dag: string): string {
   const raknas = efterSaldot({ date: dag, skapad: new Date().toISOString() }, konto);
-  return cashtext({ ...konto, cash: raknas ? konto.cash! - kostar : konto.cash }, konto, raknas);
+  return cashtext(raknas ? medBelopp(konto, konto.cash! - kostar) : konto, konto, raknas);
 }
 
 function Traffrad({

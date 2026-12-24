@@ -31,7 +31,7 @@ test('siffrorna finns redan i det servern skickar, och webbläsaren läser dem i
   page.on('pageerror', (e) => fel.push(e.message));
   page.on('request', (r) => r.url().includes('/rest/v1/') && lasningar.push(r.url()));
 
-  for (const vag of ['/', '/foretag', '/kapital', '/kvitton', '/kraft', '/konto']) {
+  for (const vag of ['/', '/foretag', '/kapital', '/kvitton', '/kraft', '/tankar', '/konto']) {
     const svar = await page.goto(vag);
     if (vag === '/foretag') expect(await svar.text()).toMatch(/1 affärer/);
     expect(svar.headers()['cache-control']).toContain('no-store');

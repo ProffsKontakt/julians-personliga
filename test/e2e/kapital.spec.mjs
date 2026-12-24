@@ -174,9 +174,11 @@ test('cash: lägg in på ett sparkonto, se totalen och andelen, och ta bort den 
   await nytt.getByLabel('Kontotyp').selectOption({ label: 'Spar- eller bankkonto' });
   await nytt.getByLabel('Kontots namn').fill('Buffert');
   await expect(nytt.getByLabel('Gäller per')).toHaveCount(0);
-  await nytt.getByLabel('Cash, kr').fill('3.000');
+  await expect(nytt.getByText('Cashen räknas ut av det du satt in, tagit ut, köpt och sålt.')).toBeVisible();
+  await nytt.getByRole('button', { name: 'Det finns redan pengar där' }).click();
+  await nytt.getByLabel('Cash enligt banken').fill('3.000');
   await expect(nytt.getByText(/går inte att läsa/)).toBeVisible();
-  await nytt.getByLabel('Cash, kr').fill('3 000');
+  await nytt.getByLabel('Cash enligt banken').fill('3 000');
   if (process.env.BILD) await page.screenshot({ path: `${process.env.BILD}/cash-ark.png` });
   await nytt.getByRole('button', { name: 'Skapa konto' }).click();
   const rad = page.getByRole('button', { name: /^Buffert/ });
@@ -194,14 +196,17 @@ test('cash: lägg in på ett sparkonto, se totalen och andelen, och ta bort den 
   await page.goto('/');
   await expect(page.getByText(/1 innehav · cash 3\s000\skr/)).toBeVisible();
 
-  // Tomt betyder okänt, inte noll.
+  // Rättningen går att ta bort. Då räknas cashen ut, och här är inget insatt.
   await page.goto('/kapital');
   await page.getByRole('tab', { name: 'Konton' }).click();
   await rad.click();
-  await expect(ark(page, 'Ändra konto').getByLabel('Cash, kr')).toHaveValue('3000');
-  await ark(page, 'Ändra konto').getByLabel('Cash, kr').fill('');
-  await ark(page, 'Ändra konto').getByRole('button', { name: 'Spara konto' }).click();
-  await expect(rad).toContainText('cash okänd');
+  const andra = ark(page, 'Ändra konto');
+  await expect(andra.getByText(/Cash 3\s000\skr, räknat från 3\s000\skr som skrevs in/)).toBeVisible();
+  await andra.getByRole('button', { name: 'Räkna ut den i stället' }).click();
+  await expect(andra.getByText(/tas det inskrivna beloppet bort/)).toBeVisible();
+  await andra.getByRole('button', { name: 'Spara konto' }).click();
+  await expect(rad).toContainText(/cash 0\skr/);
+  await expect(rad).not.toContainText('per 20');
 });
 
 test('lägesbilden ligger kvar, och en bruten anslutning går att följa upp', async ({ page }) => {

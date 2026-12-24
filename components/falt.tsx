@@ -31,6 +31,32 @@ export function Falt({
   );
 }
 
+/** Fritext som växer med innehållet. */
+export function Textfalt({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+}) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1.5">
+      <span className="micro">{label}</span>
+      <textarea
+        rows={5}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        className="field field-sizing-content max-h-[45vh] min-h-32 resize-none px-3.5 py-2.5 text-[16px] leading-relaxed"
+      />
+    </label>
+  );
+}
+
 export function Valj({
   label,
   value,

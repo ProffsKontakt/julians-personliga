@@ -468,7 +468,7 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
 
   // Bygg de andra formerna i förväg, så att första flikbytet inte väntar på dem.
   const forvarm = setTimeout(() => {
-    for (const f of ['klot', 'torn', 'mynt', 'kvitto', 'hantel'] as const) form(f);
+    for (const f of ['klot', 'torn', 'mynt', 'kvitto', 'hantel', 'lampa'] as const) form(f);
   }, 800);
 
   matt();

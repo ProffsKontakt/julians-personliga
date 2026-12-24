@@ -129,7 +129,7 @@ export function Kassaflodesark({
 }
 
 function Formular({ start, onClose }: { start: CashFlow | Utkast | null; onClose: () => void }) {
-  const { state, saveCashflow } = useStore();
+  const { state, saveCashflow, valutor } = useStore();
   const { konton } = state;
   const utkast = start && 'utkast' in start ? start : null;
   const rad = start && 'utkast' in start ? null : start;
@@ -195,7 +195,7 @@ function Formular({ start, onClose }: { start: CashFlow | Utkast | null; onClose
 
   const foljd =
     hinder === null
-      ? medCash(konton, [...state.cashflows.filter((c) => c.id !== f.id), nyRad()])
+      ? medCash(konton, [...state.cashflows.filter((c) => c.id !== f.id), nyRad()], state.holdings, valutor.kurser)
           .filter((k) => k.id === f.kontoId || (overforing && k.id === f.tillKontoId))
           .map((k) => cashtext(k, konton.find((x) => x.id === k.id)!, efterSaldot(f, k)))
       : [];
@@ -286,13 +286,14 @@ function Formular({ start, onClose }: { start: CashFlow | Utkast | null; onClose
 
 /** Vad raden gör med cashen på kontot, i klartext innan man sparar. */
 export function cashtext(efter: Konto, fore: Konto, raknas: boolean): string {
-  if (efter.cash === undefined) {
-    return `Cashen på ${efter.namn} är okänd. Skriv in den på kontot, så följer den med härefter.`;
-  }
   if (!raknas) {
     return `Cashen på ${efter.namn} ändras inte: den skrevs in ${efter.saldoPer}, och det här är redan med i det beloppet.`;
   }
-  return `Cash på ${efter.namn}: ${kr(fore.cash!)} blir ${kr(efter.cash)}.${
+  if (efter.cash === undefined) {
+    return `Då saknas insättningar på ${kr(efter.saknas!)} på ${efter.namn}. Lägg in dem, så räknas cashen ut.`;
+  }
+  if (fore.cash === undefined) return `Cash på ${efter.namn} blir ${kr(efter.cash)}.`;
+  return `Cash på ${efter.namn}: ${kr(fore.cash)} blir ${kr(efter.cash)}.${
     efter.cash < 0 ? ' Under noll: en insättning eller försäljning saknas.' : ''
   }`;
 }

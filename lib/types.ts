@@ -97,14 +97,18 @@ export interface Konto {
   bankId: string;
   namn: string;
   typ: AccountType;
-  /** Cashen som den skrevs in för hand. Saknas när den är okänd. */
+  /** En rättning mot banken, inskriven för hand. Saknas den räknas allt ur raderna och innehaven. */
   saldo?: number;
   /** Dagen beloppet gällde. Finns alltid när `saldo` finns. */
   saldoPer?: ISODate;
   /** När beloppet skrevs in. Skiljer rader från samma dag åt. */
   saldoSatt?: ISODateTime;
-  /** Cashen i dag: det inskrivna plus det som hänt efteråt. Räknas fram av `medCash()`. */
+  /** Cashen i dag, framräknad av `medCash()`. Saknas när det köpts för mer än som satts in. */
   cash?: number;
+  /** Så mycket mer än insättningarna har köpen kostat. Bara när `cash` saknas. */
+  saknas?: number;
+  /** Ett köp i utländsk valuta utan bokfört kronbelopp är räknat på dagens kurs. */
+  ungefar?: boolean;
 }
 
 export type Currency = 'SEK' | 'USD' | 'EUR' | 'NOK' | 'DKK';
@@ -168,6 +172,8 @@ export interface CashFlow {
   holdingId?: string;
   papper?: string;
   antal?: number;
+  /** Vad andelarna kostade, i papperets egen valuta. */
+  anskaffning?: number;
   /** Kronor, bara på en försäljning. */
   vinst?: number;
 }
@@ -471,6 +477,19 @@ export interface Mal {
   marginal?: number;
 }
 
+/** Hur långt en tanke har kommit, i den ordning den vandrar över boarden. */
+export const TANKELAGEN = ['ide', 'pagar', 'klar'] as const;
+export type Tankelage = (typeof TANKELAGEN)[number];
+
+/** En idé på tankeboarden. */
+export interface Tanke {
+  id: string;
+  rubrik: string;
+  anteckning?: string;
+  lage: Tankelage;
+  createdAt: ISODateTime;
+}
+
 /* ------------------------------------------------------------------ */
 /* Hela databasen                                                      */
 /* ------------------------------------------------------------------ */
@@ -490,6 +509,7 @@ export interface HubState {
   deals: Deal[];
   fixedCosts: FixedCost[];
   mal: Mal[];
+  tankar: Tanke[];
   /** Schemaversion — gör migrering möjlig när modellen ändras. */
   version: number;
 }
@@ -511,5 +531,6 @@ export const EMPTY_STATE: HubState = {
   deals: [],
   fixedCosts: [],
   mal: [],
+  tankar: [],
   version: SCHEMA_VERSION,
 };

@@ -108,7 +108,7 @@ function Formular({ typ, holding: h, onClose }: Handelsval & { onClose: () => vo
   if (hinder === null) {
     const rad: CashFlow = { id, skapad, date: dag, type: typ, amount: kronor!, account: 'ANNAT', kontoId };
     const fore = konton.find((k) => k.id === kontoId)!;
-    const efter = medCash([fore], [...cashflows, rad])[0];
+    const efter = medCash([fore], [...cashflows, rad], state.holdings, valutor.kurser)[0];
     const kvar = kop ? h.quantity + st! : h.quantity - st!;
     const kostnad = st! * h.avgCost * vaxelkurs;
     foljd = [

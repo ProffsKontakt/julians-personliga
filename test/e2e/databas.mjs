@@ -48,7 +48,10 @@ function bokforHandel(db, { vaxelkurs, ...f }, nytt) {
     anskaffning = f.antal * h.avg_cost;
     vinst = f.amount - anskaffning * vaxelkurs;
     h.quantity -= f.antal;
-    if (h.quantity === 0) db.holdings = db.holdings.filter((r) => r !== h);
+    if (h.quantity === 0) {
+      db.holdings = db.holdings.filter((r) => r !== h);
+      for (const c of db.cashflows) if (c.holding_id === h.id) c.holding_id = null;
+    }
   }
   db.cashflows.unshift({ ...f, note: null, till_konto_id: null, papper: h.name, holding_id: h.quantity ? h.id : null, anskaffning, vinst });
   return null;

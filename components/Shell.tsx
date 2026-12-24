@@ -6,7 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '@/lib/store';
 import { arAktiv, FLIKAR, type TronAccent } from './flikar';
-import { IconWarning } from './icons';
+import { IconBulb, IconWarning } from './icons';
 import { GlassCard } from './ui';
 
 interface ShellProps {
@@ -226,8 +226,20 @@ function Rail({ pathname }: { pathname: string }) {
       </nav>
 
       <Link
+        href="/tankar"
+        prefetch
+        aria-current={pathname === '/tankar' ? 'page' : undefined}
+        className={`mt-auto flex w-full flex-col items-center gap-1.5 py-3 transition-opacity hover:opacity-100 ${
+          pathname === '/tankar' ? 'text-[var(--accent)]' : 'text-white opacity-45'
+        }`}
+      >
+        <IconBulb className="h-[22px] w-[22px]" />
+        <span className="text-[10px] font-semibold tracking-[0.1em] uppercase">Tankar</span>
+      </Link>
+
+      <Link
         href="/konto"
-        className="mt-auto flex flex-col items-center gap-1.5 py-3 opacity-45 transition-opacity hover:opacity-100"
+        className="flex flex-col items-center gap-1.5 py-3 opacity-45 transition-opacity hover:opacity-100"
         aria-label="Konto"
       >
         <span className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--hair)] text-[12px] font-semibold text-white">

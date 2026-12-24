@@ -246,6 +246,19 @@ do $$ begin
     raise exception 'en marginal på 100 procent godtogs' using errcode = 'P0001';
   exception when check_violation then null; end;
 end $$;
+-- Tankar: en rubrik krävs, och läget är ett av tre.
+insert into tankar (user_id, rubrik) values (auth.uid(), 'En tanke');
+do $$ begin
+  assert (select lage from tankar) = 'ide', 'en ny tanke är inte en idé';
+  begin
+    insert into tankar (user_id, rubrik) values (auth.uid(), ' ');
+    raise exception 'en tanke utan rubrik godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+  begin
+    update tankar set lage = 'annat';
+    raise exception 'ett okänt läge godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+end $$;
 create temp table bolag_a as select id from companies;
 grant select on bolag_a to authenticated;
 
@@ -259,6 +272,7 @@ do $$ begin
   assert (select count(*) from companies) = 0, 'B ser A:s bolag';
   assert (select count(*) from banker) = 0, 'B ser A:s banker';
   assert (select count(*) from mal) = 0, 'B ser A:s mål';
+  assert (select count(*) from tankar) = 0, 'B ser A:s tankar';
   assert (select count(*) from storage.objects) = 0, 'B ser A:s kvittobilder';
   begin
     insert into companies (user_id, namn) values ('00000000-0000-0000-0000-00000000000a', 'X');

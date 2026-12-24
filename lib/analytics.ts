@@ -251,7 +251,7 @@ export function buildInsights(receipts: Receipt[]): Insight[] {
 /* KAPITAL                                                             */
 /* ================================================================== */
 
-type Vaxelkurser = Record<Currency, number>;
+export type Vaxelkurser = Record<Currency, number>;
 
 export function toSek(amount: number, currency: Currency, fx: Vaxelkurser): number {
   return amount * fx[currency];

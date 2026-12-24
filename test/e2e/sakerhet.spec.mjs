@@ -44,7 +44,7 @@ test('varje sida har CSP och fungerar under den', async ({ page }) => {
   page.on('console', (m) => /Content Security Policy/i.test(m.text()) && brott.push(m.text()));
   await loggaIn(page, `${randomUUID()}@example.com`);
   await page.waitForURL('/');
-  for (const sida of ['/', '/foretag', '/kapital', '/kvitton', '/kraft', '/konto']) {
+  for (const sida of ['/', '/foretag', '/kapital', '/kvitton', '/kraft', '/tankar', '/konto']) {
     const svar = await page.goto(sida);
     const h = svar.headers();
     expect(h['content-security-policy']).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic';/);

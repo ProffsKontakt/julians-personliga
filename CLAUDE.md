@@ -345,12 +345,14 @@ på `till_konto_id`. Raderas ett konto eller en bank ligger raderna kvar utan ko
 
 - Kolumnen `account` (kontotyp) gäller bara när `konto_id` saknas. Visa alltid
   kontot med `kontotext()` i `lib/konton.ts`.
-- **Cash = det inskrivna beloppet plus allt som hänt efter det.** `saldo` + `saldo_per`
-  är ankaret; rader före det är redan med, och samma dag avgör `skapad` mot `saldo_satt`
-  (`efterSaldot()`). Räknas en gång, i `useStore()` (`medCash()`). Vyer läser `konto.cash`,
-  aldrig `konto.saldo`. Beloppet får bara ett nytt ankare när någon ändrat det i formuläret.
-- Utan inskrivet belopp är cashen okänd, inte noll, och ingen insättning gör den känd:
-  `cashPaKonton()` säger hur många konton som saknar belopp.
+- **Cashen räknas ut, den skrivs inte in**: insatt och sålt minus uttaget och det köpen
+  kostat (`medCash()`, en gång, i `useStore()`). Ett innehav som bara är inlagt med antal och
+  GAV räknas också som köpt för pengar på kontot. Vyer läser `konto.cash`, aldrig `konto.saldo`.
+- Har köpen kostat mer än det som satts in är cashen okänd och `konto.saknas` säger hur mycket
+  insättningar som fattas. Den visas aldrig som minus.
+- `saldo` + `saldo_per` är en frivillig rättning mot banken. Då utgår räkningen från den: rader
+  och innehav före är redan med, och samma dag avgör `skapad` mot `saldo_satt` (`efterSaldot()`).
+  Den får bara ett nytt värde när någon ändrat beloppet i formuläret.
 - Cash ingår i totalen och i exponeringen per slag, bank, konto och valuta, aldrig i
   marknadsvärde, vinst, sektor eller land. Den skickas inte till omvärldsbilden.
 - `Kontoval` skapar bank och konto på plats, så att ett halvfyllt formulär överlever.
@@ -361,6 +363,14 @@ på `till_konto_id`. Raderas ett konto eller en bank ligger raderna kvar utan ko
   förklarar det som ägs. Annars visas glappet. En insättning skapas aldrig av appen själv.
 - `kapital_historik` får en rad per dag appen är öppen. Det insatta sparas inte där, det
   räknas ur raderna, så att en insättning i efterhand syns bakåt i kurvan.
+
+### Tankeboarden
+
+`tankar` (`/tankar`, `components/Tankar.tsx`) är ägarens idéer: rubrik, anteckning och ett av
+tre lägen. Sidan har ingen flik; man når den från Hem och från sidoraden på dator.
+
+- `Snabbtanke` på Hem ska gå att använda med ett fält och ett tryck. Lägg inget krav till där.
+- Tankarna är privata och finns bara i databasen, aldrig som exempel i repot eller testerna.
 
 ### Säkerhetsregler som inte får brytas
 
