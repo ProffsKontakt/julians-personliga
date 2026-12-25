@@ -273,14 +273,15 @@ const Kallor = ({ kallor }: { kallor: { titel: string; url: string }[] }) => (
 
 function Besluten({ omgangar, poster }: { omgangar: Omgang[]; poster: Post[] }) {
   const [antal, setAntal] = useState(3);
-  const kopta = (o: Omgang) => poster.filter((p) => p.omgang === o.id).map((p) => p.namn);
+  const kop = (o: Omgang, struket: boolean) => poster.filter((p) => p.omgang === o.id && (p.status === 'struken') === struket);
   return (
     <>
       <SectionTitle>Besluten</SectionTitle>
       <div className="space-y-3">
         {omgangar.slice(0, antal).map((o) => {
           const { laget, lardom, avstod, stoppade, missade } = o.innehall;
-          const nya = kopta(o);
+          const nya = kop(o, false).map((p) => p.namn);
+          const strukna = kop(o, true).map((p) => ({ namn: p.namn, varfor: p.saljMotiv ?? 'Pengarna räckte inte vid öppningen.' }));
           return (
             <GlassCard key={o.id} className="space-y-2.5">
               <h3 className="flex items-baseline justify-between gap-3 text-[15px] font-semibold text-white">
@@ -290,6 +291,7 @@ function Besluten({ omgangar, poster }: { omgangar: Omgang[]; poster: Post[] }) 
               <p className="text-[14px] leading-relaxed text-[var(--ink-2)]">{laget}</p>
               {lardom && <p className="text-[14px] leading-relaxed text-[var(--ink-2)]"><span className="text-white">Lärdom:</span> {lardom}</p>}
               <Lista rubrik="Avstod" rader={avstod} />
+              <Lista rubrik="Strukna köp" rader={strukna} />
               <Lista rubrik="Stoppades av reglerna" rader={stoppade} />
               {missade.length > 0 && <p className="text-[12px] text-[var(--ink-3)]">Sökningar som inte gav något: {missade.join(', ').toLowerCase()}.</p>}
             </GlassCard>

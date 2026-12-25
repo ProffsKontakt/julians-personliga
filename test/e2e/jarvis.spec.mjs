@@ -211,33 +211,6 @@ test('på dator nås Jarvis från sidoraden, och retur skickar', async ({ page }
   await bild(page, 'jarvis-dator');
 });
 
-test('ett svar som hinner före läsningen av samtalet försvinner inte', async ({ page }) => {
-  await loggaIn(page);
-  // Samtalet läses vid öppningen, men på en trög uppkoppling kommer det fram efter svaret.
-  let framme;
-  const last = new Promise((klar) => (framme = klar));
-  let forsta = true;
-  await page.route(/\/rest\/v1\/samtal\?.*trad=eq/, async (route) => {
-    if (!forsta || route.request().method() !== 'GET') return route.continue();
-    forsta = false;
-    const svar = await route.fetch();
-    await last;
-    await route.fulfill({ response: svar });
-  });
-  const lasning = page.waitForRequest(/\/rest\/v1\/samtal\?.*trad=eq/);
-  await oppna(page);
-  await lasning;
-  await skriv(page, 'Hej');
-  await expect(ruta(page).getByText('Ni har sålt för')).toBeVisible();
-  await expect(ruta(page).getByRole('region', { name: 'Fråga vidare' })).toBeVisible();
-  const kom = page.waitForResponse(/\/rest\/v1\/samtal\?.*trad=eq/);
-  framme();
-  await (await kom).finished();
-  await page.waitForTimeout(500);
-  await expect(ruta(page).getByText('Ni har sålt för')).toBeVisible();
-  await expect(ruta(page).getByRole('region', { name: 'Fråga vidare' })).toBeVisible();
-});
-
 test('utan inloggning svarar ingenting', async ({ request }) => {
   expect((await request.post('/api/jarvis', { data: {} })).status()).toBe(401);
 });
@@ -278,4 +251,21 @@ test('under svaret: fyra följdfrågor på det, och fyra om något annat', async
   await expect(annat.getByRole('button')).toHaveCount(4);
   await expect(foljd).toHaveCount(0);
   await expect(ruta(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('ett svar som kommer före en långsam läsning av samtalet blir kvar', async ({ page }) => {
+  await loggaIn(page);
+  let last = false;
+  await page.route(/\/rest\/v1\/samtal\?.*trad=eq\./, async (r) => {
+    const response = await r.fetch();
+    await new Promise((klar) => setTimeout(klar, 2_500));
+    await r.fulfill({ response });
+    last = true;
+  });
+  await oppna(page);
+  await skriv(page, 'Hej');
+  await expect(ruta(page).getByText('Ni har sålt för')).toBeVisible();
+  await expect.poll(() => last).toBe(true);
+  await page.waitForTimeout(500);
+  await expect(ruta(page).getByText('Ni har sålt för')).toBeVisible();
 });

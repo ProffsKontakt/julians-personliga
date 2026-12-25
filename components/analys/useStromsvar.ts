@@ -93,27 +93,24 @@ export function useStromsvar<R extends { id: string; forslag: Forslag | null }>(
     };
   }, []);
 
-  /** Svaren som den här sidan själv tagit emot i samtalet. */
-  const egna = useRef<R[]>([]);
-
   // Ett svar som blir klart efter att man bytt samtal sparas, men visas inte i det nya.
   const galler = useCallback(() => kvar.current && nu.current === plats, [plats]);
   useEffect(() => {
     if (nu.current === plats) return;
     nu.current = plats;
-    egna.current = [];
     setRader(null);
     setPagar(null);
     setFel(null);
     setForslagTill(null);
   }, [plats]);
 
+  /** När svaren blev klara. En läsning som började före vet inte om dem och får inte ta bort dem. */
+  const klara = useRef(new Map<string, number>());
   const lasOm = useCallback(async () => {
-    const fore = egna.current;
+    const start = performance.now();
     const r = await las();
-    // Rader som kommit till medan läsningen pågick finns inte i den, och får inte försvinna.
-    const nyare = egna.current.filter((x) => !fore.includes(x));
-    if (galler()) setRader([...r.filter((x) => !nyare.some((n) => n.id === x.id)), ...nyare]);
+    const nyare = (x: R) => (klara.current.get(x.id) ?? 0) >= start && !r.some((y) => y.id === x.id);
+    if (galler()) setRader((fore) => [...r, ...(fore ?? []).filter(nyare)]);
     return r;
   }, [las, galler]);
 
@@ -211,7 +208,6 @@ export function useStromsvar<R extends { id: string; forslag: Forslag | null }>(
         } else if (rad.t === 'forslag') {
           sparad = false;
           if (!galler()) return;
-          egna.current = egna.current.map((x) => (x.id === id ? { ...x, forslag: rad.v } : x));
           setRader((r) => r && r.map((x) => (x.id === id ? { ...x, forslag: rad.v } : x)));
           slapp(id);
         } else if (rad.t === 'fel') {
@@ -222,9 +218,8 @@ export function useStromsvar<R extends { id: string; forslag: Forslag | null }>(
           glom(nyckel, id);
           vidKlar?.();
           if (!galler()) return;
-          const ny = tillRad(id, text, rad, belopp, kropp.trad);
-          egna.current = [...egna.current, ny];
-          setRader((r) => [...(r ?? []).filter((x) => x.id !== id), ny]);
+          klara.current.set(id, performance.now());
+          setRader((r) => [...(r ?? []).filter((x) => x.id !== id), tillRad(id, text, rad, belopp, kropp.trad)]);
           setPagar(null);
           setForslagTill(id);
           if (rad.avkortad) setFel('Tiden tog slut innan hela svaret var skrivet.');
