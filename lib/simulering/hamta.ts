@@ -1,5 +1,4 @@
 import 'server-only';
-import { unstable_cache } from 'next/cache';
 import { tolkaEcb } from '../kurstolk';
 import { FONDER, marknaden, REGEL, simulera, tolkaKurser, type Dagskurs, type Simulering } from './regel.ts';
 
@@ -26,15 +25,15 @@ const kurser = async (id: string): Promise<Dagskurs[]> =>
     `${REGEL.hamtas.slice(0, 7)}-31`,
   );
 
-/** Räknas om två gånger om dygnet. Då räcker gratiskontots femtio frågor i timmen långt. */
-export const simuleringen = unstable_cache(
-  async (): Promise<Simulering> => {
-    const [usd, ...fonder] = await Promise.all([
-      text(`${ECB}/stats/eurofxref/eurofxref-hist.xml`).then((x) => tolkaEcb(x).map((v): Dagskurs => [v.datum, v.kurser.USD])),
-      ...FONDER.map((f) => kurser(f.id)),
-    ]);
-    return simulera(marknaden(fonder, usd));
-  },
-  ['simulering-1', TIINGO, JSON.stringify([REGEL, FONDER])],
-  { revalidate: 12 * 3600 },
-);
+/**
+ * Räknas om varje gång sidan öppnas. Gratisplanens villkor (Tiingo ToS 1.6 a) tillåter bara att
+ * kurserna och det som räknats ur dem ligger i minnet under själva räkningen. Spara dem aldrig,
+ * varken i databasen, i Nexts cache eller i loggen.
+ */
+export async function simuleringen(): Promise<Simulering> {
+  const [usd, ...fonder] = await Promise.all([
+    text(`${ECB}/stats/eurofxref/eurofxref-hist.xml`).then((x) => tolkaEcb(x).map((v): Dagskurs => [v.datum, v.kurser.USD])),
+    ...FONDER.map((f) => kurser(f.id)),
+  ]);
+  return simulera(marknaden(fonder, usd));
+}

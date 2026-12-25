@@ -504,6 +504,7 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
     En ny regel är ett nytt test med ett nytt slutprov, inte en justering av den här.
   - Beskedet räknas på månadsslutet och affären görs dagen efter. `test/simulering.test.mjs` fäller en regel som ser framtiden.
   - Tiingos villkor gäller eget bruk: bara kontot i `TIINGO_ANVANDARE` når kurserna, och de får aldrig in i repot.
+    Gratisplanen tillåter inte att kurser eller resultat sparas, inte ens i en cache. Därför räknas testet om varje gång.
   - En lucka eller ett orimligt hopp i kurserna stoppar testet. Yahoo förbjuder automatisk hämtning och används inte.
   - Appen lägger aldrig en order.
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
