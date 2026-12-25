@@ -17,18 +17,17 @@ const AKTIE: Record<Upplosning, string> = {
   manad: 'timePeriod=infinity&resolution=month',
 };
 
-export const avanzaljus = unstable_cache(
-  async (fond: boolean, id: string, u: Upplosning) => {
-    const vag = fond ? `/fund-guide/chart/${id}/${u === 'dag' ? 'one_year' : 'infinity'}` : `/price-chart/stock/${id}?${AKTIE[u]}`;
-    const res = await fetch(AVANZA + vag, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
-    if (!res.ok) throw new Error(`Avanza svarade ${res.status} på grafen.`);
-    const svar = await res.json();
-    if (!fond) return tolkaLjus(svar, u !== '10m' && u !== 'timme');
-    return u === 'manad' ? samla(tolkaFondljus(svar), 'manad') : tolkaFondljus(svar);
-  },
-  ['graf-1', AVANZA],
-  { revalidate: 10 * 60 },
-);
+/** Direkt från källan. För den som ska spara ett värde och inte får läsa en gammal kopia. */
+export async function farskaljus(fond: boolean, id: string, u: Upplosning) {
+  const vag = fond ? `/fund-guide/chart/${id}/${u === 'dag' ? 'one_year' : 'infinity'}` : `/price-chart/stock/${id}?${AKTIE[u]}`;
+  const res = await fetch(AVANZA + vag, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`Avanza svarade ${res.status} på grafen.`);
+  const svar = await res.json();
+  if (!fond) return tolkaLjus(svar, u !== '10m' && u !== 'timme');
+  return u === 'manad' ? samla(tolkaFondljus(svar), 'manad') : tolkaFondljus(svar);
+}
+
+export const avanzaljus = unstable_cache(farskaljus, ['graf-1', AVANZA], { revalidate: 10 * 60 });
 
 export async function grafen(typ: Graftyp, id: string, u: Upplosning): Promise<Graf> {
   if (typ === 'krypto') {

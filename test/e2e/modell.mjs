@@ -121,11 +121,15 @@ export function modell(fraga, res) {
     const agt = fick.match(/^- id (\d+) · .* av kontot/m)?.[1];
     const aktier = [...fick.matchAll(/^- id (\d+) · .* poäng/gm)].map((m) => m[1]);
     const aktie = aktier[0];
+    const stammas = [...(fick.split('# Att stämma av\n')[1]?.split('\n# ')[0] ?? '').matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1]));
     const kop = (id, o) => ({
       id, andel: 15, stopp: 12, tes: 'Marknaden underskattar hur länge efterfrågan håller i sig efter rapporten.', skal: ['Ordrarna växte.', 'Marginalen steg.'],
       fel: 'Om ordrarna krymper i nästa rapport.', dagar: 90, overtygelse: 'medel', kallor: [1], ...o,
     });
     const ut = {
+      // Den sista aktien får inget betyg, och ett papper som inte finns får ett.
+      betyg: [...aktier.slice(0, -1).map((id, i) => ({ id, sannolikhet: 70 - i, skal: i % 2 ? 'rapport' : 'trend' })), { id: '123456789', sannolikhet: 90, skal: 'nyhet' }],
+      facit: stammas.map((nr) => ({ nr, utfall: 'slog_in', varfor: 'Ordrarna växte som väntat.', lardom: 'Köp först när ordrarna är bekräftade.' })),
       laget: 'Räntorna faller och börserna stiger.', lardom: null, avstod: [{ namn: 'Guld', varfor: 'Har redan stigit.' }],
       salj: agt ? [{ id: agt, varfor: 'Tesen har slagit in.' }] : [],
       kop: agt ? [kop(aktier.at(-1))] : [kop(aktie), kop('384747', { andel: 50 }), kop('BTC', { kallor: [] }), kop('123456789')],

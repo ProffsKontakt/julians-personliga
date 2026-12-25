@@ -1,8 +1,10 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { BeslutSchema, granska, kontotext, kortCitat, SYSTEM, turochretur, VERSION, type Kandidat } from '@/lib/algoritm/beslut';
+import { affarsfacit, attStamma, BeslutSchema, betygen, granska, kontotext, kortCitat, stamtext, SYSTEM, turochretur, VERSION, type Kandidat } from '@/lib/algoritm/beslut';
 import { dagsljus, KORTID, lasAlgoritmen } from '@/lib/algoritm/hamta';
-import { TAK, type Valuta } from '@/lib/algoritm/konto';
-import { FONDER, KRYPTO } from '@/lib/algoritm/utbud';
+import type { Post, Valuta } from '@/lib/algoritm/konto';
+import { aktietaket, borsdag, larandet, larandetext, motIndex } from '@/lib/algoritm/larande';
+import { lasLarandet } from '@/lib/algoritm/larhamta';
+import { FONDER, INDEX, KRYPTO } from '@/lib/algoritm/utbud';
 import { BESLUT, client, errorResponse, SNABB } from '@/lib/anthropic';
 import { marknadsfakta } from '@/lib/avanza';
 import { ForLangTid, sammanstall, sokAlla, type Uppdrag } from '@/lib/forskning';
@@ -35,6 +37,8 @@ export async function POST(request: Request) {
     const auth = await requireUser();
     if (!auth.ok) return auth.response;
     const auto = ((await request.json().catch(() => null)) as { auto?: unknown } | null)?.auto === true;
+    // Är alla börser stängda finns inget nytt att besluta om. Den som trycker själv får ändå.
+    if (auto && !borsdag(today())) return Response.json({ kord: false });
     const db = await supabaseServer();
     const anthropic = client();
 
@@ -84,9 +88,16 @@ async function omgang(db: Db, anthropic: Anthropic): Promise<object> {
   if (lista.error) throw new Error('Databasen svarade inte. Försök igen om en stund.');
   if (lista.data.length === 0) throw new ForLangTid('Aktierna är inte inlästa än. Öppna Köptips och vänta tills listan är klar.');
 
+  // Betygen mäts innan något beslutas, så att taket och det modellen läser om sig själv är dagens.
+  const [{ betyg, facit }, index] = await Promise.all([lasLarandet(db, nu.vaxel), dagsljus('etf', INDEX)]);
+  const larande = larandet(betyg);
+  const tak = aktietaket(larande);
+  const mot = (p: Post) => motIndex(p, index, nu.vaxel);
+  const stammas = attStamma(nu.poster, facit, idag);
+
   const pris = (p: Papper) => p.kurs * nu.vaxel(p.valuta as Valuta, idag);
   // En aktie som är dyrare än taket går inte att köpa. Hälften väljs på poäng, resten på styrka i kursen.
-  const mojliga = (lista.data as Papper[]).filter((p) => pris(p) <= TAK.aktie * nu.lage.varde * 0.95);
+  const mojliga = (lista.data as Papper[]).filter((p) => pris(p) <= tak.tak * nu.lage.varde * 0.95);
   const basta = kortlista(mojliga, 2, 14);
   const starka = mojliga
     .filter((p) => p.poang! >= 50 && p.tal.m3 > 0 && !basta.includes(p))
@@ -173,6 +184,10 @@ ${nu.lage.innehav.map(({ post: p }) => `- ${p.namn}, köpt ${p.kopDag}. Tes: ${p
 ${kontot}
 ${agda.map((p) => `- ${p.namn}:${extra(p.papper)}`).join('\n')}
 
+# Ditt facit
+${larandetext(larande, facit.slice(-8).map((f) => f.lardom))}
+Högst ${tak.tak * 100} % av kontot i en aktie. ${tak.varfor}
+${stammas.length ? `\n# Att stämma av\n${stamtext(stammas, mot)}\n` : ''}
 # Aktier att välja mellan
 Poängen är bolagets plats bland sina likar, 0 till 100.
 ${aktierader}
@@ -189,19 +204,24 @@ ${saknas.length ? `\nSökningen ${saknas.join(' och ')} gav inget. Den här omg�
 ${kallor.map((k, i) => `[${i + 1}] ${k.titel}${citat[i] ? `\n  Källans ord: ${kortCitat(citat[i])}` : ''}`).join('\n')}`;
   const svar = await sammanstall(anthropic, { system: SYSTEM, schema: BeslutSchema, underlag, tid: kvar(), mat, modell: BESLUT });
 
-  const { kop, salj, stoppade } = granska(svar, kandidater, nu.poster, nu.lage, kallor.map((k, i) => ({ ...k, citat: citat[i] })), idag, saknas);
+  const { kop, salj, stoppade } = granska(svar, kandidater, nu.poster, nu.lage, kallor.map((k, i) => ({ ...k, citat: citat[i] })), idag, saknas, tak.tak);
+  // Betyg satta utan nyheter eller bolagssökningar mäter något annat än modellen, och sparas inte.
+  const satta = saknas.length ? { rader: [], utan: [] } : betygen(svar, aktier);
+  const stamda = affarsfacit(svar, stammas, mot);
   const kostnader = summera(steg);
   const kostnad = kostnader.reduce((a, s) => a + s.kostnad, 0);
   const { error } = await db.rpc('skriv_algoritmomgang', {
     p_omgang: {
       version: VERSION, modell: BESLUT, underlag, kostnad: Math.round(kostnad * 10_000) / 10_000,
-      innehall: { laget: svar.laget, lardom: svar.lardom, avstod: svar.avstod.slice(0, 4), stoppade, kallor, missade, kostnader },
+      innehall: { laget: svar.laget, lardom: svar.lardom, avstod: svar.avstod.slice(0, 4), stoppade, kallor, missade, kostnader, aktietak: tak, utanBetyg: satta.utan },
     },
     p_kop: kop,
     p_salj: salj,
     p_dag: idag,
+    p_betyg: satta.rader,
+    p_facit: stamda.map(({ motIndex: mot_index, ...f }) => ({ ...f, mot_index })),
   });
   if (error) throw new Error(`Omgången gick inte att spara: ${error.message}`);
-  console.info('algoritm', { kop: kop.length, salj: salj.length, stoppade: stoppade.length, missade, kostnad, steg: JSON.stringify(kostnader), sekunder: Math.round((Date.now() - start) / 1000) });
+  console.info('algoritm', { kop: kop.length, salj: salj.length, stoppade: stoppade.length, betyg: satta.rader.length, facit: stamda.length, missade, kostnad, steg: JSON.stringify(kostnader), sekunder: Math.round((Date.now() - start) / 1000) });
   return { kord: true, kop: kop.length, salj: salj.length };
 }

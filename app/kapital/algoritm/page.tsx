@@ -3,6 +3,7 @@
 import { Block, Button } from 'konsta/react';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import Larande from '@/components/algoritm/Larande';
 import { LineChart } from '@/components/charts';
 import Shell from '@/components/Shell';
 import { Chip, GlassCard, Row, SectionTitle, StatTile, Tabs } from '@/components/ui';
@@ -97,13 +98,14 @@ export default function AlgoritmPage() {
               <Tabs
                 value={svar.konto.pausad ? 'paus' : svar.konto.takt === 1 ? '1' : '7'}
                 onChange={(v) => void fraga(v === 'paus' ? { gor: 'andra', pausad: true } : { gor: 'andra', pausad: false, takt: Number(v) })}
-                options={[['7', 'Varje vecka'], ['1', 'Varje dag'], ['paus', 'Pausad']] as const}
+                options={[['7', 'Varje vecka'], ['1', 'Börsdagar'], ['paus', 'Pausad']] as const}
               />
               <p className="text-[12px] leading-relaxed text-[var(--ink-3)]">
-                Nya beslut tas när appen öppnas. Stopp och beställda affärer räknas till rätt dag även om den varit stängd.
+                Nya beslut tas när appen varit öppen i 15 sekunder, de dagar en börs är öppen. Stopp och beställda affärer räknas till rätt dag även om appen varit stängd.
               </p>
             </GlassCard>
             <Innehaven s={svar} />
+            <Larande nyckel={svar.omgangar[0]?.id ?? ''} />
             {svar.omgangar.length > 0 && <Besluten omgangar={svar.omgangar} poster={svar.poster} />}
             <Avslutade poster={svar.poster} />
             <Regler />
@@ -125,7 +127,7 @@ function Start({ starta }: { starta: (takt: 1 | 7) => Promise<void> }) {
           Jarvis läser nyheterna, siffrorna och graferna, och köper det den tror stiger mest. Varje köp måste ha en tes, skäl med källor och något
           som visar att den hade fel. Du ser allt, och ingenting går att ändra i efterhand.
         </p>
-        <Tabs value={takt} onChange={setTakt} options={[['7', 'Varje vecka'], ['1', 'Varje dag']] as const} />
+        <Tabs value={takt} onChange={setTakt} options={[['7', 'Varje vecka'], ['1', 'Börsdagar']] as const} />
         <p className="text-[13px] leading-relaxed text-[var(--ink-3)]">
           Varje omgång kostar riktiga pengar hos Anthropic. På ett så litet konto är det mycket, och därför är varje vecka förvalet. Kostnaden visas här.
         </p>
@@ -386,6 +388,7 @@ function Regler() {
             Aktier och fonder kostar {num(AVGIFT.courtage, 2)} % i courtage, minst {AVGIFT.minst} i papprets valuta, och {num(AVGIFT.vaxling, 2)} % i
             växling utanför dollar. Krypto kostar {num(AVGIFT.krypto, 1)} %. Därtill {num(AVGIFT.spread, 1)} % i spread. Det är antaganden om vad en vanlig kund betalar.
           </li>
+          <li>Aktier köps bara om modellen själv gett dem mer än 50 % chans att slå index. Håller inte betygen sänker koden taket för en aktie, vad modellen än tycker.</li>
           <li className="tnum">
             Högst {TAK.aktie * 100} % i en aktie, {TAK.etf * 100} % i en börshandlad fond, {TAK.krypto * 100} % i en kryptovaluta och {KRYPTOTAK * 100} % i krypto totalt.
             Minst {MINSTA_AFFAR} dollar per köp, högst {HOGST_NYA} köp per omgång och {HOGST_INNEHAV} innehav. Bara hela aktier.
