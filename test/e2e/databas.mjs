@@ -12,6 +12,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { avanza, fragaMarknad, gammaltTips } from './avanza.mjs';
+import { vision } from './vision.mjs';
 import { modell, tillJarvis } from './modell.mjs';
 
 const PORT = Number(process.env.STUB_PORT ?? 54999);
@@ -43,6 +44,7 @@ const FORVAL = {
   tips: () => TIPSFORVAL(),
   fragor: () => ({ skapad: new Date().toISOString(), trad: randomUUID(), forslag: null }),
   samtal: () => ({ skapad: new Date().toISOString(), trad: randomUUID(), forslag: null }),
+  algoritmkonton: () => ({ skapad: new Date().toISOString(), start: 2000, takt: 7, pausad: false, senaste: null, kors_sedan: null }),
   konton: () => ({ saldo_satt: new Date().toISOString() }),
 };
 /** Som databasens funktion med samma namn, för det testerna behöver. */
@@ -194,6 +196,19 @@ http
         return svara({});
       }
 
+      // Flyttar det simulerade kontot tio dagar bakåt, så att beställda köp får en kurs.
+      const algoritm = url.pathname.match(/^\/algoritm\/(.+)$/);
+      if (algoritm) {
+        const db = databas(idFor(decodeURIComponent(algoritm[1])));
+        const bak = (d) => new Date(Date.parse(d) - 10 * 86_400_000).toISOString();
+        for (const k of db.algoritmkonton ?? []) Object.assign(k, { skapad: bak(k.skapad), senaste: k.senaste && bak(k.senaste).slice(0, 10) });
+        for (const p of db.algoritmposter ?? []) {
+          p.beslutad = bak(p.beslutad).slice(0, 10);
+          if (p.salj_beslutad) p.salj_beslutad = new Date(Date.parse(p.salj_beslutad) - 5 * 86_400_000).toISOString().slice(0, 10);
+        }
+        return svara({ omgangar: db.algoritmomgangar ?? [], poster: db.algoritmposter ?? [] });
+      }
+
       const aldre = url.pathname.match(/^\/aldre\/(.+)$/);
       if (aldre) {
         const db = databas(idFor(decodeURIComponent(aldre[1])));
@@ -255,8 +270,13 @@ http
         );
       }
 
+      if (url.pathname.startsWith('/vision')) {
+        const fil = vision(url.pathname);
+        return fil ? res.end(fil) : svara({}, 404);
+      }
+
       if (url.pathname.startsWith('/avanza')) {
-        const svar = avanza(url.pathname.slice(7), kropp);
+        const svar = avanza(url.pathname.slice(7), kropp, url.searchParams);
         return svara(svar ?? {}, svar ? 200 : 404);
       }
 
@@ -313,6 +333,16 @@ http
         return fel ? svara({ message: fel }, 400) : svara(null);
       }
       if (tabell === 'angra_handel') return svara(angraHandel(db, kropp.p_id) ?? null);
+      if (tabell === 'skriv_algoritmomgang') {
+        const omgang = randomUUID();
+        const skapad = new Date().toISOString();
+        (db.algoritmomgangar ??= []).unshift({ id: omgang, skapad, ...kropp.p_omgang });
+        const tomt = Object.fromEntries(['kop_dag', 'kop_kurs', 'kop_vaxel', 'kop_avgift', 'antal', 'salj_beslutad', 'salj_motiv', 'salj_dag', 'salj_kurs', 'salj_vaxel', 'salj_avgift', 'salj_orsak'].map((k) => [k, null]));
+        for (const k of kropp.p_kop) (db.algoritmposter ??= []).push({ id: randomUUID(), omgang, skapad, beslutad: kropp.p_dag, status: 'vantar', ...tomt, ...k });
+        for (const s of kropp.p_salj) Object.assign(db.algoritmposter.find((p) => p.id === s.id), { status: 'saljs', salj_beslutad: kropp.p_dag, salj_motiv: s.motiv });
+        Object.assign(db.algoritmkonton[0], { senaste: kropp.p_dag, kors_sedan: null });
+        return svara(omgang);
+      }
       if (tabell === 'skriv_marknad') {
         db.marknad = (db.marknad ?? []).filter((r) => r.slag !== kropp.p_slag);
         for (const r of kropp.p_rader) db.marknad.push({ ...r, slag: kropp.p_slag, uppdaterad: new Date().toISOString() });
@@ -399,6 +429,13 @@ http
           else rader.push(ny);
         }
         return svara(ettObjekt ? nya[0] : nya, 201);
+      }
+      if (req.method === 'PATCH' && tabell === 'algoritmkonton') {
+        // Låset tas bara om dagens omgång inte är körd.
+        const far = !kropp.kors_sedan || rader.filter((r) => !r.kors_sedan && r.senaste !== iDag);
+        const mina = far === true ? rader : far;
+        for (const r of mina) Object.assign(r, kropp);
+        return svara(mina);
       }
       if (req.method === 'PATCH') {
         for (const r of rader) if (r.id === id) Object.assign(r, kropp);

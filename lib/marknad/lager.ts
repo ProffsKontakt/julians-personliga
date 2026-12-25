@@ -23,6 +23,13 @@ export interface Sokning {
   grupp: string;
   text: string;
   sortering: Sortering;
+  /** Gränser för källans siffror. Ett papper som saknar siffran faller bort. */
+  granser?: Grans[];
+}
+export interface Grans {
+  nyckel: string;
+  minst?: number;
+  hogst?: number;
 }
 
 /** Kolumn och om störst ska stå först. `tal->` är källans siffror. */
@@ -34,6 +41,15 @@ export const SORTERING = {
   pe: ['tal->pe', true],
   utdelning: ['tal->utdelning', false],
   agare: ['tal->agare', false],
+  m1: ['tal->m1', false],
+  ar5: ['tal->ar5', false],
+  roe: ['tal->roe', false],
+  roce: ['tal->roce', false],
+  svangning: ['tal->svangning', true],
+  sharpe: ['tal->sharpe', false],
+  borsvarde: ['tal->borsvarde', false],
+  formogenhet: ['tal->formogenhet', false],
+  blankning: ['tal->blankning', false],
 } as const;
 export type Sortering = keyof typeof SORTERING;
 
@@ -102,6 +118,10 @@ export async function sok(db: Db, s: Sokning, fran: number): Promise<Papper[]> {
   if (s.text.trim()) fraga = fraga.ilike('namn', `%${s.text.trim().replace(/[\\%_]/g, '\\$&')}%`);
   // Ett negativt P/E är en förlust, inte en billig aktie.
   if (s.sortering === 'pe') fraga = fraga.gt('tal->pe', 0);
+  for (const { nyckel, minst, hogst } of s.granser ?? []) {
+    if (minst !== undefined) fraga = fraga.gte(`tal->${nyckel}`, minst);
+    if (hogst !== undefined) fraga = fraga.lte(`tal->${nyckel}`, hogst);
+  }
   const { data, error } = await fraga
     .order(kolumn, { ascending: stigande, nullsFirst: false })
     .order('id')

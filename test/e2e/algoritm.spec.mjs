@@ -1,0 +1,73 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+
+const DB = 'http://localhost:54999';
+async function loggaIn(page) {
+  const mejl = `${randomUUID()}@example.com`;
+  await page.goto('/login');
+  await page.fill('input[type=email]', mejl);
+  await page.fill('input[type=password]', 'hemligt');
+  await page.getByRole('button', { name: 'Logga in' }).click();
+  await page.waitForURL('/');
+  return mejl;
+}
+const bild = async (page, namn) => {
+  if (!process.env.BILD) return;
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: `${process.env.BILD}/${namn}.png`, fullPage: true });
+};
+
+test('det simulerade kontot: start, beslut, köp till nästa öppning och försäljning', async ({ page, request }) => {
+  test.slow();
+  const mejl = await loggaIn(page);
+  await page.goto('/kapital/tips');
+  await expect(page.getByText(/Listorna inlästa/).first()).toBeVisible();
+  await page.goto('/kapital');
+  await page.getByRole('link', { name: /^Algoritmen/ }).click();
+  await bild(page, 'algoritm-start');
+  await page.getByRole('button', { name: 'Starta kontot' }).click();
+  await expect(page.getByText('Ingen är körd än.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Kör en omgång nu' }).click();
+  await expect(page.getByText('Beställt')).toHaveCount(2, { timeout: 20_000 });
+  // Koden fällde köpet utan källa och pappret som inte finns.
+  await expect(page.getByText('Bitcoin: Tesen saknade källa.')).toBeVisible();
+  await expect(page.getByText(/123456789: Finns inte/)).toBeVisible();
+  // En till samma dag går inte.
+  await page.getByRole('button', { name: 'Kör en omgång nu' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'redan körd' })).toBeVisible();
+
+  const { omgangar } = await (await request.get(`${DB}/algoritm/${encodeURIComponent(mejl)}`)).json();
+  const { underlag } = omgangar[0];
+  expect(underlag).toContain('id BTC · Bitcoin\n');
+  expect(underlag).toContain('RSI 14');
+
+  await page.reload();
+  await expect(page.getByText(/^Köpt /)).toHaveCount(2);
+  await expect(page.getByText('iShares Core MSCI World').first()).toBeVisible();
+  await page.getByText('Visa skälen').first().click();
+  await expect(page.getByText('Om ordrarna krymper i nästa rapport.').first()).toBeVisible();
+  await bild(page, 'algoritm');
+
+  await page.getByRole('button', { name: 'Kör en omgång nu' }).click();
+  await expect(page.getByText(/^Säljs vid nästa öppning/)).toBeVisible({ timeout: 20_000 });
+  await request.get(`${DB}/algoritm/${encodeURIComponent(mejl)}`);
+  await page.getByRole('tab', { name: 'Pausad' }).click();
+  await expect(page.getByText('Avslutade affärer')).toBeVisible();
+  await expect(page.getByText(/Tesen har slagit in/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'Pausad' })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('en automatisk omgång händer bara när kontot är startat och inte pausat', async ({ page, request }) => {
+  expect((await request.post('/api/kapital/algoritm/omgang', { data: { auto: true } })).status()).toBe(401);
+  await loggaIn(page);
+  const skicka = (vag, kropp) =>
+    page.evaluate(async ([v, k]) => (await fetch(v, { method: 'POST', body: JSON.stringify(k) })).json(), [vag, kropp]);
+  expect(await skicka('/api/kapital/algoritm', { gor: 'las' })).toBeNull();
+  expect(await skicka('/api/kapital/algoritm/omgang', { auto: true })).toEqual({ kord: false });
+  const svar = await skicka('/api/kapital/algoritm', { gor: 'starta', takt: 1 });
+  expect(svar.konto).toMatchObject({ start: 2000, takt: 1, pausad: false });
+  await skicka('/api/kapital/algoritm', { gor: 'andra', pausad: true });
+  expect(await skicka('/api/kapital/algoritm/omgang', { auto: true })).toEqual({ kord: false });
+});

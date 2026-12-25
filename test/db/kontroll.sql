@@ -433,6 +433,68 @@ end $$;
 
 reset test.uid;
 reset test.aal;
+-- Det simulerade kontot: ett per person, och det som hänt går inte att skriva om.
+set role authenticated;
+set test.uid = '00000000-0000-0000-0000-00000000000a';
+set test.aal = 'aal2';
+insert into algoritmkonton (user_id) values (auth.uid());
+do $$
+declare
+  v_kop jsonb := '[{"papper":"5269","typ":"aktie","namn":"X","valuta":"SEK","belopp":300,"stopp":12,"motiv":{"tes":"t"}}]';
+  v_omgang jsonb := '{"version":1,"modell":"m","innehall":{},"underlag":"u","kostnad":1.5}';
+  v_id uuid;
+  v_fel text;
+  v_sql text;
+begin
+  perform skriv_algoritmomgang(v_omgang, v_kop, '[]', '2026-12-25');
+  assert (select senaste from algoritmkonton) = '2026-12-25', 'omgången märkte inte kontot';
+  select id into v_id from algoritmposter;
+  update algoritmposter set status = 'oppen', kop_dag = '2026-12-28', kop_kurs = 100, kop_vaxel = 0.1, kop_avgift = 1, antal = 20;
+  foreach v_sql in array array[
+    'insert into algoritmkonton (user_id) values (auth.uid())',
+    'update algoritmkonton set start = 5000',
+    'update algoritmposter set kop_kurs = 50',
+    'update algoritmposter set antal = 40',
+    'update algoritmposter set stopp = 50',
+    'update algoritmposter set motiv = ''{}''',
+    'update algoritmposter set status = ''vantar'', kop_dag = null, kop_kurs = null, kop_vaxel = null, kop_avgift = null, antal = null',
+    'update algoritmposter set status = ''stangd''',
+    'update algoritmomgangar set kostnad = 0',
+    'delete from algoritmposter',
+    'delete from algoritmomgangar',
+    'delete from algoritmkonton'
+  ] loop
+    begin
+      execute v_sql;
+      v_fel := v_sql;
+    exception when others then v_fel := null;
+    end;
+    assert v_fel is null, format('gick igenom: %s', v_fel);
+  end loop;
+  -- Samma papper kan inte köpas två gånger, och en omgång som faller lämnar inget efter sig.
+  begin
+    perform skriv_algoritmomgang(v_omgang, v_kop, '[]', '2026-12-29');
+    v_fel := 'dubbelt innehav';
+  exception when unique_violation then v_fel := null;
+  end;
+  assert v_fel is null and (select count(*) from algoritmomgangar) = 1, 'dubbelt innehav eller halv omgång';
+  perform skriv_algoritmomgang(v_omgang, '[]', jsonb_build_array(jsonb_build_object('id', v_id, 'motiv', 'Klar.')), '2026-12-29');
+  update algoritmposter set status = 'stangd', salj_dag = '2026-12-30', salj_kurs = 110, salj_vaxel = 0.1, salj_avgift = 1, salj_orsak = 'beslut';
+  begin
+    update algoritmposter set salj_kurs = 200;
+    v_fel := 'såld';
+  exception when others then v_fel := null;
+  end;
+  assert v_fel is null, 'en såld affär gick att ändra';
+end $$;
+set test.uid = '00000000-0000-0000-0000-00000000000b';
+do $$ begin
+  assert (select count(*) from algoritmposter) + (select count(*) from algoritmkonton) + (select count(*) from algoritmomgangar) = 0, 'B ser A:s simulerade konto';
+end $$;
+reset test.aal;
+reset test.uid;
+reset role;
+
 set role anon;
 do $$ begin
   assert vaken(), 'pingen fungerar inte';
@@ -442,6 +504,7 @@ do $$ begin
   assert not has_function_privilege('angra_handel(uuid)', 'execute'), 'anonym får ångra köp';
   assert not has_function_privilege('skriv_marknad(papper_slag, jsonb)', 'execute'), 'anonym får skriva marknaden';
   assert not has_function_privilege('poangens_facit(date)', 'execute'), 'anonym får läsa facit';
+  assert not has_function_privilege('skriv_algoritmomgang(jsonb, jsonb, jsonb, date)', 'execute'), 'anonym får skriva omgångar';
   assert not has_function_privilege('samtalslista(text, timestamptz, integer)', 'execute'), 'anonym får läsa biblioteket';
   assert not has_function_privilege('samtalsminne(text, uuid)', 'execute'), 'anonym får läsa minnet';
   begin

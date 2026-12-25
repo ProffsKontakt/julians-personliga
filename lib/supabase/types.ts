@@ -6,6 +6,8 @@
  * per tabell. Regeneras schemat ska den här filen följa med.
  */
 
+import type { Omgangsinnehall } from '../algoritm/beslut';
+import type { Motiv, Post } from '../algoritm/konto';
 import type { Forslag } from '../jarvis/forslag';
 import type { Innehall, Kostnad } from '../types';
 
@@ -219,6 +221,56 @@ export type SamtalRow = {
   forslag: Forslag | null;
 }
 
+export type AlgoritmkontoRow = {
+  id: string;
+  user_id: string;
+  skapad: string;
+  start: number;
+  takt: number;
+  pausad: boolean;
+  senaste: string | null;
+  kors_sedan: string | null;
+}
+
+export type AlgoritmomgangRow = {
+  id: string;
+  user_id: string;
+  skapad: string;
+  version: number;
+  modell: string;
+  innehall: Omgangsinnehall;
+  underlag: string;
+  kostnad: number;
+}
+
+export type AlgoritmpostRow = {
+  id: string;
+  user_id: string;
+  omgang: string;
+  skapad: string;
+  beslutad: string;
+  papper: string;
+  typ: Post['typ'];
+  namn: string;
+  valuta: Post['valuta'];
+  belopp: number;
+  stopp: number;
+  motiv: Motiv;
+  status: Post['status'];
+  kop_dag: string | null;
+  kop_kurs: number | null;
+  kop_vaxel: number | null;
+  kop_avgift: number | null;
+  antal: number | null;
+  salj_beslutad: string | null;
+  salj_motiv: string | null;
+  salj_dag: string | null;
+  salj_kurs: number | null;
+  salj_vaxel: number | null;
+  salj_avgift: number | null;
+  salj_orsak: Post['saljOrsak'];
+}
+
 export type ExerciseRow = {
   id: string;
   user_id: string;
@@ -398,6 +450,9 @@ export type Database = {
       tips: Table<TipsRow>;
       fragor: Table<FragaRow>;
       samtal: Table<SamtalRow>;
+      algoritmkonton: Table<AlgoritmkontoRow>;
+      algoritmomgangar: Table<AlgoritmomgangRow>;
+      algoritmposter: Table<AlgoritmpostRow>;
       exercises: Table<ExerciseRow>;
       programs: Table<ProgramRow>;
       workouts: Table<WorkoutRow, WorkoutRels>;
@@ -432,6 +487,10 @@ export type Database = {
       samtalsminne: {
         Args: { p_fraga: string; p_trad: string };
         Returns: { skapad: string; namn: string | null; fraga: string; svar: string }[];
+      };
+      skriv_algoritmomgang: {
+        Args: { p_omgang: Record<string, unknown>; p_kop: Record<string, unknown>[]; p_salj: Record<string, unknown>[]; p_dag: string };
+        Returns: string;
       };
       facitveckor: { Args: Record<never, never>; Returns: string[] };
       poangens_facit: {

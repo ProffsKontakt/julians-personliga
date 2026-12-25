@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { cookies, headers } from 'next/headers';
 import { connection } from 'next/server';
 import Flikrad from '@/components/Flikrad';
+import Algoritmvakt from '@/components/Algoritmvakt';
 import Infallning from '@/components/Infallning';
 import { JarvisProvider } from '@/components/jarvis/Jarvis';
 import Rymd from '@/components/Rymd';
@@ -67,6 +68,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             ärva skärmens accentfärg. */}
         <StoreProvider forsta={forsta} forstaBolag={bolag}>
           <JarvisProvider>{children}</JarvisProvider>
+          <Algoritmvakt />
         </StoreProvider>
         {/* Utanför sidorna: raden ska leva kvar mellan dem, annars har linsen
             ingenstans att glida ifrån. */}

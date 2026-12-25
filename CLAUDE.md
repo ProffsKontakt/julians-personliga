@@ -197,6 +197,8 @@ Reglerna står i `components/charts.tsx` och gäller varje nytt diagram:
 - Varje stapel och segment är alltid direktmärkt med text.
 - Ingen paj/donut. Vågräta staplar, sorterade fallande.
 - En skala per diagram. Aldrig två y-axlar.
+- Diagrammen är egen SVG och ritas i sin riktiga bredd. Ett utdraget `viewBox` gör punkten till en ellips.
+  Enda undantaget från "inget bibliotek" är handelsgrafen (se nedan).
 - Text bär textfärg, aldrig seriefärgen.
 - **Negativa värden ritas nedåt från en nollinje, i `#ff6b4a`.** Ett diagram som
   klampar alla staplar uppåt får en förlustmånad att se ut som en liten vinst.
@@ -483,6 +485,8 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
   - Hämtningen från FRED behöver en egen `User-Agent`; Nodes förval får 503.
   - Tidsramen är ett spann i år (`Reglage` i `components/falt.tsx`). Den styr modellens val, inte kortlistan.
   - `RIKSBANK_URL` och `ECB_URL` pekar testerna mot låtsasdatabasen, där Riksbanken alltid nekar.
+  - `VISION_URL` pekar testerna mot `test/e2e/vision.mjs`. Svaren cachas i `.next/cache/fetch-cache`: ändras en låtsaskurs ska den
+    mappen bort innan testerna körs om.
   - `AVANZA_URL` pekar testerna mot `test/e2e/avanza.mjs`, och `test/e2e/modell.mjs` svarar
     i modellens ställe. Riktiga anrop görs aldrig i ett test.
 - **Analysen** (`/kapital/analys`, `lib/analys/`) visar en aktie, fond eller börshandlad fond och
@@ -498,6 +502,19 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
   - En fråga och dess följdfrågor delar `fragor.trad` och ligger i samma kort. Tidigare frågor om samma papper
     följer med, de fem senaste, och tråden som följs upp sist (`minnesordning()`). Underlaget ligger först, så att det
     kan läsas ur modellens minne. Lägg aldrig något som ändras per fråga före det.
+- **Grafen** (`/kapital/graf/[typ]/[id]`, `components/graf/`) är TradingViews Lightweight Charts, som hämtas först när sidan öppnas.
+  Texten och länken till TradingView under grafen är ett licenskrav och får inte tas bort. Deras egen logga stoppas av CSP:n.
+  - **Verktygen** ligger i `lib/teknik/verktyg.ts`, en lista där varje verktyg bär namn, fält, linjer och sin räkning. Grafen,
+    fönstertestet, Jarvis (`teknikrader()`) och en framtida algoritm läser samma funktioner. Räkna aldrig ett eget RSI någon annanstans.
+  - Ett värde får bara bygga på staplar som redan stängt. `test/teknik.test.mjs` fäller ett verktyg som ser framtiden, även nya.
+  - Högst tre verktyg på kursen och tre i egna rutor. En fjärde färg klarade inte provet, se `components/graf/farger.ts`.
+  - **Fönstertestet** (`soka()` i `lib/teknik/provning.ts`) väljer på de första 65 procenten av tiden och visar resten som prov.
+    Visa aldrig bara det bästa urvalet, och säg inget om en regel med färre än tio affärer i provet.
+  - Utseende, verktyg och egna streck är vyval och ligger i `localStorage`. De läses först när kurserna kommit.
+- **Krypto** (`lib/krypto/`): Binance Vision, öppna dagsfiler i UTC mot USDT. Villkoren tillåter eget bruk och lagring men
+  kräver att en modell inte behåller datan. **Kryptokurser skickas därför aldrig till modellen**, inte heller som RSI eller procent.
+  Dagens kurs finns inte förrän i morgon. Coinbase, Kraken och CoinGecko har villkor som inte passar och används inte.
+- **Sållningen** på Analysera (`Screener`) läser `marknad` med `granser` i `sok()`. Ett papper som saknar siffran faller bort.
 - **Handelstestet** (`/kapital/simulering`, `lib/simulering/`) provar en trendregel bakåt till 1999. `regel.ts` är ren
   och testad, bara `hamta.ts` pratar med Tiingo och ECB.
   - **Regeln ändras aldrig efter resultatet.** Slutprovet är åren från 2017, och utslaget på sidan räknas bara på dem.
@@ -507,6 +524,17 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
     Gratisplanen tillåter inte att kurser eller resultat sparas, inte ens i en cache. Därför räknas testet om varje gång.
   - En lucka eller ett orimligt hopp i kurserna stoppar testet. Yahoo förbjuder automatisk hämtning och används inte.
   - Appen lägger aldrig en order.
+- **Algoritmen** (`/kapital/algoritm`, `lib/algoritm/`) är ett simulerat konto på 2 000 dollar. Modellen föreslår, koden avgör.
+  - `konto.ts` är ren bokföring: kurs, avgift, stopp och värde. `granska()` i `beslut.ts` stoppar köp utan tes, skäl, motbevis eller
+    källa, och allt över taken. Lägg aldrig en gräns bara i instruktionen till modellen.
+  - Ett köp får öppningen en senare dag än beslutet. Stoppet prövas bara på dagar som är slut. `test/algoritm.test.mjs` räknar dag för
+    dag och allt på en gång, och svaren ska bli lika.
+  - **Det som hänt skrivs aldrig om.** En trigger låser beslutet och köpet, rättigheterna saknar delete, och kontot går inte att börja om.
+    Ändras reglerna eller instruktionen höjs `VERSION`, så att utfallet går att dela upp.
+  - Nya omgångar körs när appen är öppen (`Algoritmvakt`, `takt`), eftersom det inte finns någon secret-nyckel. Raden i `algoritmkonton`
+    är låset. En automatisk omgång som misslyckas provas inte om samma dag, annars kostar ett fel pengar varje gång appen öppnas.
+  - Vad omgångarna kostar hos Anthropic räknas och visas. `PRIS` i rutten ska följa med om `MODEL` byts.
+  - Krypto visas för modellen utan kurs och utan utveckling, se `kontotext()`.
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
   webbläsaren, och där ligger bara Supabase-URL och den publika nyckeln.
 

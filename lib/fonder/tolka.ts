@@ -103,7 +103,7 @@ const plus = (o: Record<string, number>, k: string, v: number) => {
 export function* zipfiler(buf: Buffer): Generator<{ namn: string; las: () => string }> {
   let slut = buf.length - 22;
   while (slut >= 0 && buf.readUInt32LE(slut) !== 0x06054b50) slut--;
-  if (slut < 0) throw new Error('Filen från Finansinspektionen är inte en zip.');
+  if (slut < 0) throw new Error('Filen är inte en zip.');
   const antal = buf.readUInt16LE(slut + 10);
   let p = buf.readUInt32LE(slut + 16);
   for (let i = 0; i < antal; i++) {

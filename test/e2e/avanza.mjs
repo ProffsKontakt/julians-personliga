@@ -5,7 +5,7 @@
  */
 const DAG = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' });
 
-export function avanza(vag, kropp) {
+export function avanza(vag, kropp, sok) {
   if (vag === '/fund-guide/list') {
     const alla = Array.from({ length: 60 }, (_, i) => ({
       orderbookId: String(1000 + i), name: i === 0 ? 'Global Indexfond' : `Fond ${i + 1}`,
@@ -28,7 +28,7 @@ export function avanza(vag, kropp) {
       })),
     };
   }
-  return pappret(vag, kropp);
+  return pappret(vag, kropp, sok);
 }
 
 /*
@@ -37,7 +37,7 @@ export function avanza(vag, kropp) {
  */
 const dagar = (n) => Date.now() - n * 86_400_000;
 const iso = (n) => new Date(dagar(n)).toISOString().slice(0, 10);
-function pappret(vag, kropp) {
+function pappret(vag, kropp, sok) {
   if (vag === '/search/filtered-search') {
     const q = kropp.query.toLowerCase();
     const alla = [
@@ -121,7 +121,16 @@ function pappret(vag, kropp) {
   }
   if (vag.startsWith('/fund-guide/chart/')) return { dataSerie: Array.from({ length: 50 }, (_, d) => ({ x: dagar(350 - d * 7), y: d / 5 })) };
   if (vag.startsWith('/price-chart/stock/')) {
-    return { ohlc: Array.from({ length: 50 }, (_, d) => ({ timestamp: dagar(350 - d * 7), close: 40 + d / 5 })) };
+    // Grafen ber om en upplösning och får dagar som svänger kring en stigande linje.
+    const n = sok?.get('resolution') ? 700 : 50;
+    const steg = n === 700 ? 1 : 7;
+    return {
+      ohlc: Array.from({ length: n }, (_, d) => {
+        const kurs = (x) => 40 + x / (n / 10) + (n === 700 ? 4 * Math.sin(x / 9) : 0);
+        const [open, close] = [kurs(d - 1), kurs(d)];
+        return { timestamp: dagar((n - d) * steg), open, close, high: Math.max(open, close) + 0.1, low: Math.min(open, close) - 0.1, totalVolumeTraded: 1000 + (d % 7) * 300 };
+      }),
+    };
   }
   return null;
 }
@@ -146,12 +155,21 @@ export function fragaMarknad(rader, q) {
   const [kolumn, riktning] = (q.get('order') ?? 'id.asc').split(',')[0].split('.');
   const text = q.get('namn')?.replace(/^ilike\.%|%$/g, '').toLowerCase();
   const ur = q.get('id')?.match(/^in\.\((.*)\)$/)?.[1].split(',');
+  const valutor = q.get('valuta')?.match(/^in\.\((.*)\)$/)?.[1].split(',');
   const start = Number(q.get('offset') ?? 0);
   return rader
+    .filter((r) => !valutor || valutor.includes(r.valuta))
     .filter((r) => ['slag', 'grupp', 'isin'].every((k) => !vill(k) || r[k] === vill(k)))
     .filter((r) => (!text || r.namn.toLowerCase().includes(text)) && (!ur || ur.includes(r.id)))
     .filter((r) => q.get('poang') !== 'not.is.null' || r.poang !== null)
-    .filter((r) => !q.get('tal->pe') || r.tal.pe > 0)
+    .filter((r) =>
+      [...q].every(([k, v]) => {
+        const [, jamfor, grans] = (k.startsWith('tal->') && v.match(/^(gte?|lte)\.(.+)$/)) || [];
+        if (!jamfor) return true;
+        const x = varde(r, k);
+        return x !== null && (jamfor === 'gt' ? x > Number(grans) : jamfor === 'gte' ? x >= Number(grans) : x <= Number(grans));
+      }),
+    )
     .sort((a, b) => {
       const [x, y] = [varde(a, kolumn), varde(b, kolumn)];
       if (x === null || y === null) return (x === null) - (y === null);

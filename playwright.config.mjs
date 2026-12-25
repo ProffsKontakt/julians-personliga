@@ -36,6 +36,7 @@ export default defineConfig({
         HUBB_URL: `http://localhost:${DB}/hubb`,
         HUBB_NYCKEL: 'hubbnyckel',
         AVANZA_URL: `http://localhost:${DB}/avanza`,
+        VISION_URL: `http://localhost:${DB}/vision`,
         RIKSBANK_URL: `http://localhost:${DB}/riksbank`,
         TIINGO_URL: `http://localhost:${DB}/tiingo`,
         TIINGO_API_KEY: 'tiingonyckel',
