@@ -8,17 +8,23 @@ import { defineConfig } from '@playwright/test';
  */
 const APP = 3999;
 const DB = 54999;
+/*
+ * GitHubs maskin saknar grafikkort, så rymden bakom sidorna ritas av processorn, för två
+ * webbläsare samtidigt. Sidorna blir rätt men långsamma, och då räcker inte de vanliga gränserna.
+ */
+const LANGSAM = Boolean(process.env.CI);
 
 export default defineConfig({
   testDir: './test/e2e',
   fullyParallel: true,
-  timeout: 20_000,
+  timeout: LANGSAM ? 60_000 : 20_000,
+  expect: { timeout: LANGSAM ? 15_000 : 5_000 },
   reporter: 'list',
   use: {
     baseURL: `http://localhost:${APP}`,
     viewport: { width: 393, height: 852 },
     locale: 'sv-SE',
-    actionTimeout: 5_000,
+    actionTimeout: LANGSAM ? 15_000 : 5_000,
   },
   webServer: [
     {
