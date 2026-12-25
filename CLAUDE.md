@@ -492,6 +492,14 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
     rad som inte är Köp, Vänta eller Avstå ger ingen märkning.
   - Tidigare frågor om samma papper följer med, de fem senaste. Underlaget ligger först, så att det
     kan läsas ur modellens minne. Lägg aldrig något som ändras per fråga före det.
+- **Handelstestet** (`/kapital/simulering`, `lib/simulering/`) provar en trendregel bakåt till 1999. `regel.ts` är ren
+  och testad, bara `hamta.ts` pratar med Tiingo och ECB.
+  - **Regeln ändras aldrig efter resultatet.** Slutprovet är åren från 2017, och utslaget på sidan räknas bara på dem.
+    En ny regel är ett nytt test med ett nytt slutprov, inte en justering av den här.
+  - Beskedet räknas på månadsslutet och affären görs dagen efter. `test/simulering.test.mjs` fäller en regel som ser framtiden.
+  - Tiingos villkor gäller eget bruk: bara kontot i `TIINGO_ANVANDARE` når kurserna, och de får aldrig in i repot.
+  - En lucka eller ett orimligt hopp i kurserna stoppar testet. Yahoo förbjuder automatisk hämtning och används inte.
+  - Appen lägger aldrig en order.
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
   webbläsaren, och där ligger bara Supabase-URL och den publika nyckeln.
 
