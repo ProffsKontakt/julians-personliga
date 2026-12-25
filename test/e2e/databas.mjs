@@ -22,6 +22,18 @@ const idFor = (email) => {
   const h = createHash('sha256').update(email).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
+/** Påhittade dagskurser till handelstestet: en våg ovanpå en stadig uppgång, olika för varje fond. */
+const pahittadeKurser = (vag) => {
+  const fas = vag.charCodeAt(vag.length - 8) % 7;
+  const rader = ['date,adjClose'];
+  for (let t = Date.UTC(1997, 9, 1), i = 0; t <= Date.UTC(2026, 11, 23); t += 86_400_000) {
+    const d = new Date(t);
+    if (d.getUTCDay() % 6 === 0 || d.toISOString().includes('-01-01')) continue;
+    rader.push(`${d.toISOString().slice(0, 10)},${(100 * 1.0002 ** i * (1 + 0.15 * Math.sin(i / 160 + fas))).toFixed(4)}`);
+    i++;
+  }
+  return rader.join('\n');
+};
 /** Den enda tvåfaktorskod som godtas. */
 const KOD = '123456';
 const faktorer = new Map();
@@ -228,8 +240,15 @@ http
 
       // Riksbanken nekar alltid i testerna, så reserven är det som provas.
       if (url.pathname.startsWith('/riksbank')) return svara({ message: 'Rate limit is exceeded.' }, 429);
+      if (url.pathname.startsWith('/tiingo/')) {
+        if (req.headers.authorization !== 'Token tiingonyckel') return svara({ detail: 'Invalid token.' }, 401);
+        return res.end(pahittadeKurser(url.pathname));
+      }
       if (url.pathname.startsWith('/ecb')) {
         res.setHeader('content-type', 'text/xml');
+        if (url.pathname.endsWith('-hist.xml')) {
+          return res.end('<Cube time="1999-01-04"><Cube currency="USD" rate="1.1"/><Cube currency="SEK" rate="11"/><Cube currency="NOK" rate="10"/><Cube currency="DKK" rate="7.5"/></Cube>');
+        }
         return res.end(
           '<Cube><Cube time="2026-12-23"><Cube currency="USD" rate="1.1"/><Cube currency="SEK" rate="11"/>' +
             '<Cube currency="NOK" rate="10"/><Cube currency="DKK" rate="7.5"/></Cube></Cube>',

@@ -37,6 +37,10 @@ export default defineConfig({
         HUBB_NYCKEL: 'hubbnyckel',
         AVANZA_URL: `http://localhost:${DB}/avanza`,
         RIKSBANK_URL: `http://localhost:${DB}/riksbank`,
+        TIINGO_URL: `http://localhost:${DB}/tiingo`,
+        TIINGO_API_KEY: 'tiingonyckel',
+        // Låtsasdatabasens id för simulering@example.com.
+        TIINGO_ANVANDARE: 'b77e447a-f15c-435c-8cdf-f64a30db18f5',
         ECB_URL: `http://localhost:${DB}/ecb`,
         ANTHROPIC_BASE_URL: `http://localhost:${DB}/anthropic`,
         ANTHROPIC_API_KEY: 'stub',
