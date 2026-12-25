@@ -22,7 +22,7 @@ All temakonfiguration ligger i `app/globals.css`:
 @plugin 'liquidglass-tailwind';
 @source '../node_modules/konsta/react';   /* annars skakas Konstas klasser bort */
 
-@theme { --color-brand-primary: #6ee2ff; }
+@theme { --color-brand-primary: #5cb8ff; }
 ```
 
 **Konsta omdefinierar `dark`-varianten** till `&:where(.dark, .dark *)`. Därför
@@ -42,7 +42,7 @@ ambient-gradienten och allt glas blir grått. Ambienten renderas av `<Shell>`
    `--color-primary` till ett hexvärde i utvecklingsbygget men lämna det som
    `var(--k-color-primary)` i produktionsbygget. Skriver man bara om det ena
    ledet blir appen rätt lokalt och fel i skarpt läge. Därför sätter
-   `[data-tron='rod']` **både** `--k-color-*` och `--color-*`. En accent som
+   varje `[data-tron]`-block **både** `--k-color-*` och `--color-*`. En accent som
    ska gå att byta får aldrig ligga i `@theme` — den ligger som vanlig custom
    property på en wrapper.
 2. **Skriv aldrig `-webkit-backdrop-filter` efter `backdrop-filter`.**
@@ -64,26 +64,30 @@ ambient-gradienten och allt glas blir grått. Ambienten renderas av `<Shell>`
 
 ## Designspråk — Tron
 
-Två accentfamiljer, aldrig blandade i samma vy. Det är inte en stilgrej: i
+En färg per område, aldrig blandade i samma vy. Det är inte en stilgrej: i
 filmerna äger varje rutnät exakt en färg, och det är det som gör bilderna
 läsbara trots att nästan allt är svart.
 
-| | Hex | Skärmar | Betyder |
-|---|---|---|---|
-| Cyan (Tron Legacy) | `#6ee2ff` | Hem, Företag, Kapital | det som byggs upp |
-| Röd-orange (Ares) | `#ff5a2d` | Kvitton, Kraft | det som förbrukas |
+| `data-tron` | Accent | Fyllning | Skärmar | Betyder |
+|---|---|---|---|---|
+| `bla` | `#5cb8ff` | `#2f8bd8` | Hem, Företag, Konto, Jarvis | bolaget |
+| `gron` | `#45e08f` | `#21b972` | Kapital | egna pengar |
+| `lila` | `#bd8cff` | `#8f3cf0` | Kvitton | det som köps |
+| `rod` | `#ff5257` | `#e5303c` | Kraft | kroppen |
 
-Cyanfamiljen är hämtad ur publicerade Tron Legacy-paletter — `#6ee2ff`
-återfinns i fem oberoende källor. Den röda är förankrad i `#FF410D`, den enda
-belagda röd-orangea färgen från Legacy, och byggd därifrån. **Ares röda är i
-filmen närmare klarröd (nyans 10–14°) än orange.** Paletten här ligger på
-gränsen, mörkt brinnande, så att den aldrig förväxlas med Clus bärnsten
-(nyans 35–45°). Höjer man nyansen över ~20° tappar skärmen sin Ares-känsla.
+De fyra fyllningarna är prövade mot varandra i alla par på `#0d1218`: sämst ΔE 8,3
+(deuteranopi) och 20,1 (normalseende), alltså över golven på 8 och 15. Blått och lila
+är paret som ligger närmast; drar man dem mot varandra faller provet. **Ändras en
+färg ska alla fyra valideras om.** Varje block i `globals.css` sätter samma lista av
+variabler, och `FARG` i `components/Rymd.tsx` ska följa `--accent`.
+
+`--upp` är färgen för något som gått upp. Den är accenten överallt utom på den röda
+skärmen, där den är vit: en ökning i rött hade lästs som ett minus.
 
 Accenten sätts av `<Shell>` via `data-tron` på en wrapper och byts per rutt.
-**Hem är det namngivna undantaget från en-nyans-per-skärm**: sektionerna för
-Kraft och Mat ligger i ett eget `data-tron="rod"`, så varje block bär sin egen
-rutts färg. Två nyanser på den skärmen, aldrig tre.
+**Hem är det namngivna undantaget från en-färg-per-skärm**: sektionerna för Kapital,
+Kraft och Mat ligger i varsitt eget `data-tron`, så att varje block bär sin egen
+rutts färg.
 
 Sidans svarta är blåsvart (`#07090c`), aldrig `#000` — glöden behöver något att
 falla av i.
@@ -159,11 +163,17 @@ bibliotek.
 - **Kärnan betyder ingenting, ringen gör det.** Formerna i `lib/karna/former.ts`
   föreställer skärmen, aldrig en siffra. Nya former ska ha `PUNKTER` punkter
   längs linjer och rymmas inom 1,25.
+- **Den ritas som heldragna linjer, aldrig som prickar.** Prickar i rad ser korniga ut så fort
+  formen vrids. Varje bit har rundade ändar och blandas med `gl.MAX`, så att skarvar aldrig
+  blir dubbelt ljusa. Det som skiljer sig mellan punkter (`ordning()`) måste ändras långsamt längs
+  linjen, annars slits den sönder på vägen till nästa form.
+- **Klockan är motorns egen** och tar högst `LANGST` ms per bild. Är telefonen upptagen
+  saktar rörelsen in i stället för att hoppa.
 - **Starten går före.** Motorn hämtas efter att sidan är klar, första sidan
   animeras inte (`data-byte` sätts först vid ett flikbyte), och inget innehåll
   får vänta på den.
-- **Den ska kosta lite:** högst 30 bilder i sekunden i vila, paus när ett ark är
-  öppet eller appen är dold. Hinner telefonen inte med sänks upplösningen, sedan
+- **Den ska kosta lite:** 60 bilder i sekunden när kärnan syns, 30 när den rullats bort, paus när ett ark är
+  öppet eller appen är dold. Hinner telefonen inte med sänks upplösningen till 1,5, aldrig lägre, sedan
   antalet bilder. Rummet stannar aldrig av sig självt. Har man valt Följ enheten
   och den har Minska rörelse ritas en enda bild. Konto, Prova anslutningarna, säger vilket läge som gäller.
 - Kärnan samlar sig ur dammet när appen öppnas, vajar långsamt i vila, drar med i
@@ -188,7 +198,7 @@ Reglerna står i `components/charts.tsx` och gäller varje nytt diagram:
   på att upprepa det stapellängden redan visar. Femton färger var fel svar på
   rätt fråga. Etiketten (ikon + text) bär identiteten, längden bär storleken.
 - **`TIER_COLORS` är den enda äkta flerseriepaletten.** En divergerande skala
-  med appens två poler och en neutral mitt:
+  med en kall och en varm pol och en neutral mitt:
   `#0aa6c4` (satsa) · `#666b73` (neutralt) · `#ff410d` (skär ner). Validerad
   mot glasytan `#151A21` i mörkt läge — alla tre i ljushetsbandet, kontrast
   ≥ 3:1, sämsta par ΔE 12,5 (protanopi) och 17,9 (normalseende), alltså över
@@ -204,6 +214,8 @@ Reglerna står i `components/charts.tsx` och gäller varje nytt diagram:
   klampar alla staplar uppåt får en förlustmånad att se ut som en liten vinst.
 - 2 px mellanrum mellan intilliggande fyllningar, 4 px rundade dataändar,
   2 px linjer, markörer minst 8 px.
+- Glöd runt en linje i SVG är bredare, svagare linjer under den, aldrig ett suddfilter: telefonens
+  processor räknar om filtret för varje bild medan linjen växer.
 - `Reactor` är nollpunktsmätaren på Hem, runt kärnan: månadens täckningsbidrag mot de fasta
   kostnaderna, där hela varvet är nollpunkten och ett andra varv är vinsten.
   Saknas fasta kostnader ritas ingen mätare — en tom ring hade påstått att

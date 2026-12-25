@@ -18,7 +18,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
  *  - 2 px mellanrum mellan intilliggande fyllningar, 4 px rundade dataändar.
  *
  * TIER_COLORS är den enda äkta flerseriepaletten: en divergerande skala med
- * appens två poler och en neutral mitt. Validerad mot glasytan (#151A21) i
+ * en kall och en varm pol och en neutral mitt. Validerad mot glasytan (#151A21) i
  * mörkt läge — alla tre i ljushetsbandet, kontrast ≥ 3:1, sämsta par
  * ΔE 12.5 (protanopi) och 17.9 (normalseende), alltså över golvet på 15.
  * Ändras den ska den valideras om.
@@ -530,7 +530,6 @@ export function Reactor({
   /** Ligger i ringens mitt. */
   children?: ReactNode;
 }) {
-  const id = useId();
   const SWEEP = 75; // 270° av 360, uttryckt mot pathLength=100
   const har = fasta > 0;
 
@@ -541,8 +540,10 @@ export function Reactor({
   // siffran får bära resten. Bättre en ärlig kapning än en ring som snurrar.
   const overskottVisat = Math.min(overskott, 1);
 
-  const ring = (r: number, frac: number, stroke: string, width: number, klass?: string) => (
+  const ring = (r: number, frac: number, stroke: string, width: number, klass?: string, opacity = 1) => (
     <circle
+      key={width}
+      strokeOpacity={opacity}
       className={klass}
       cx="120"
       cy="120"
@@ -556,6 +557,13 @@ export function Reactor({
       transform="rotate(135 120 120)"
     />
   );
+
+  // Glöden är bredare, svagare varv under det skarpa. Ett suddfilter hade räknats om för varje
+  // bild medan ringen växer, och det gör telefonens processor och inte grafikkretsen.
+  const glod = (r: number, frac: number, stroke: string, width: number, klass: string) => [
+    ...Array.from({ length: 9 }, (_, i) => ring(r, frac, stroke, width + 14 - i * 1.5, klass, 0.012 + i * i * 0.0012)),
+    ring(r, frac, stroke, width, klass),
+  ];
 
   return (
     <div className="flex flex-col items-center">
@@ -571,24 +579,14 @@ export function Reactor({
             : `Täckningsbidrag ${format(tb)}. Inga fasta kostnader inlagda, så nollpunkten är okänd.`
         }
       >
-        <defs>
-          <filter id={`glow-${id}`} x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur stdDeviation="4" result="b" />
-            <feMerge>
-              <feMergeNode in="b" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-
         {/* Spår */}
         {har && ring(112, 1, 'rgb(255 255 255 / 0.1)', 3)}
 
         {har && (
-          <g filter={`url(#glow-${id})`}>
-            {ring(112, primar, 'var(--accent)', 3, 'varv')}
-            {overskottVisat > 0 && ring(104, overskottVisat, 'var(--accent-hot)', 2, 'varv varv-tva')}
-          </g>
+          <>
+            <g>{glod(112, primar, 'var(--accent)', 3, 'varv')}</g>
+            {overskottVisat > 0 && <g>{glod(104, overskottVisat, 'var(--accent-hot)', 2, 'varv varv-tva')}</g>}
+          </>
         )}
 
         {/* Nollpunktsmarkering: slutet av första varvet. */}

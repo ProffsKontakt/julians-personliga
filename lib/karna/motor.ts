@@ -1,59 +1,119 @@
-import { form, PUNKTER, utspritt, type Form } from './former';
+import { form, ordning, PUNKTER, utspritt, type Form } from './former';
 
 /**
  * Rummet bakom appen: ett rutnätsgolv, damm och kärnan. Ren WebGL2 utan
  * bibliotek; three.js hade ensamt vägt mer än halva appen.
  *
+ * Kärnan är heldragna linjer: varje bit är en smal remsa med mjuk kant. Prickar i rad
+ * såg korniga ut så fort formen vreds och de hamnade olika tätt.
+ *
  * Tre saker håller den billig på en telefon:
- *  - i vila ritas högst 30 bilder i sekunden, full takt bara när något händer
+ *  - 60 bilder i sekunden medan kärnan syns, 30 när bara golvet gör det
  *  - den står stilla när fliken är dold eller ett ark täcker den
  *  - hinner telefonen inte med sänks först upplösningen, sedan antalet bilder.
  *    Den stannar aldrig: ett par hackiga bilder vid ett sidbyte hade annars
  *    släckt rörelsen tills appen laddades om
  */
 
-const PUNKT_VS = `#version 300 es
+const LINJE_VS = `#version 300 es
 precision highp float;
-in vec3 a; in vec3 b; in float s;
+// En bit av linjen, från punkt 0 till punkt 1, i formen den lämnar (a) och den den går till (b).
+in vec4 a0, a1, b0, b1;
+in vec2 s;
 uniform vec2 vy, mitten, vrid;
-uniform float m, t, radie, storlek, styrka, svep, hal, energi;
+uniform float m, t, radie, bredd, karna, styrka, svep, hal, energi;
 out float ljus;
-void main() {
-  float k = smoothstep(s * .45, s * .45 + .55, m);
+out vec2 plats2;
+flat out vec3 matt;
+
+float takt(float s) { return smoothstep(s * .45, s * .45 + .55, m); }
+
+vec3 plats(vec4 a, vec4 b, float s) {
+  float k = takt(s);
   float lyft = sin(3.14159 * k);
-  vec3 p = mix(a, b, k);
-  float y0 = p.y;
-  p *= 1. + lyft * (.2 + .5 * s) + .012 * sin(t * 1.3 + s * 40.) + energi * .07 * s;
-  float v = vrid.x + lyft * (s - .5) * 2.4;
+  vec3 p = mix(a.xyz, b.xyz, k);
+  p *= 1. + lyft * (.12 + .3 * s) + .008 * sin(t * 1.1 + s * 6.) + energi * .07 * s;
+  float v = vrid.x + lyft * (s - .5) * 1.6;
   p.xz = mat2(cos(v), sin(v), -sin(v), cos(v)) * p.xz;
   p.yz = mat2(cos(vrid.y), sin(vrid.y), -sin(vrid.y), cos(vrid.y)) * p.yz;
-  float d = 3.4 / (3.4 - p.z);
-  vec2 q = p.xy * d;
-  // Aldrig pow() här: ett negativt tal i pow() är odefinierat, och blir det NaN
-  // på en iPhone försvinner punkten.
-  float avst = (y0 - svep) * 8.;
-  float band = exp(-avst * avst);
-  ljus = styrka * mix(.12, .85, smoothstep(-1., 1., p.z)) * (.65 + .5 * s);
-  ljus += styrka * (band * .7 + energi * .3);
-  // Signaler som löper längs formens linjer. Punkterna ligger i ordning längs dem.
-  float gang = fract(float(gl_VertexID) / 1200. - t * .1);
-  float signal = smoothstep(.93, 1., gang) * step(svep, 8.);
-  ljus += styrka * signal * .95;
-  ljus *= mix(1., smoothstep(.2, .95, length(q * vec2(.72, 1.5))) * .85 + .15, hal);
-  vec2 px = mitten + q * radie;
-  gl_Position = vec4(px / vy * 2. - 1., 0., 1.);
-  gl_PointSize = storlek * d * (.75 + .5 * s) * (1. + band * .45 + signal * .8);
+  return p;
+}
+float djup(vec3 p) { return 3.4 / (3.4 - min(p.z, 2.4)); }
+vec2 skarm(vec3 p) { return mitten + p.xy * djup(p) * radie; }
+
+void main() {
+  bool slut = (gl_VertexID & 1) == 1;
+  float sida = (gl_VertexID & 2) == 2 ? 1. : -1.;
+  vec3 fran = plats(a0, b0, s.x), till = plats(a1, b1, s.y);
+  vec3 p = slut ? till : fran;
+  vec2 q0 = skarm(fran), q1 = skarm(till);
+  vec2 r = q1 - q0;
+  float langd = length(r);
+  r = langd < 1e-4 ? vec2(1., 0.) : r / langd;
+
+  // Samma bredd i båda ändarna, annars syns skarven mot nästa bit.
+  float nara = smoothstep(-1., 1., p.z);
+  matt = vec3(vec2(bredd, karna) * mix(.75, 1.2, smoothstep(-1., 1., fran.z)), langd);
+  // Remsan går lite utanför ändarna, så att varje bit får rundade kanter.
+  float ut = max(matt.x * .4, matt.y * 2.5);
+  plats2 = vec2(slut ? langd + ut : -ut, sida * matt.x);
+  vec2 q = q0 + r * plats2.x + vec2(-r.y, r.x) * plats2.y;
+  gl_Position = vec4(q / vy * 2. - 1., 0., 1.);
+
+  // Biten syns när dess ändar hör ihop. Sträcks den ut på vägen mellan två former tonar den bort.
+  float ihop = mix(a0.w, b0.w, takt(s.x)) * (1. - smoothstep(.07, .2, distance(fran, till)));
+  // På halva vägen är formen ingendera. Då får den lysa svagare.
+  ihop *= 1. - .65 * sin(3.14159 * takt(s.x));
+  float y0 = mix(slut ? a1.y : a0.y, slut ? b1.y : b0.y, m);
+  float avst = (y0 - svep) * 5.;
+  ljus = mix(.12, .85, nara * nara) + exp(-avst * avst) * .35 + energi * .25;
+  // Ljuspulser som löper längs linjerna, med en svans efter sig.
+  float gang = fract((float(gl_InstanceID) + (slut ? 1. : 0.)) / 1200. - t * .1);
+  ljus += smoothstep(.8, .95, gang) * (1. - smoothstep(.95, 1., gang)) * mix(.2, .9, nara);
+  ljus *= mix(1., smoothstep(.2, .95, length(p.xy * djup(p) * vec2(.72, 1.5))) * .8 + .2, hal);
+  ljus *= styrka * ihop;
 }`;
 
-const PUNKT_FS = `#version 300 es
+const LINJE_FS = `#version 300 es
+precision highp float;
+in float ljus;
+in vec2 plats2;
+flat in vec3 matt;
+uniform vec3 farg; out vec4 ut;
+void main() {
+  float utanfor = max(max(-plats2.x, plats2.x - matt.z), 0.);
+  float k = length(vec2(utanfor, plats2.y)) / matt.y;
+  float h = length(vec2(utanfor * 2.5, plats2.y)) / matt.x;
+  float inne = exp(-k * k);
+  // Glöden når noll i kanten, annars syns remsans sida.
+  float sken = max(exp(-h * h * 4.) - .0183, 0.);
+  float a = min((inne + sken * .5) * ljus, 1.);
+  ut = vec4(mix(farg, vec3(1.), inne * .65 * smoothstep(.45, 1.5, ljus)) * a, a);
+}`;
+
+const DAMM_VS = `#version 300 es
+precision highp float;
+in vec4 a;
+uniform vec2 vy, mitten, vrid;
+uniform float radie, storlek;
+out float ljus;
+void main() {
+  vec3 p = a.xyz;
+  p.xz = mat2(cos(vrid.x), sin(vrid.x), -sin(vrid.x), cos(vrid.x)) * p.xz;
+  p.yz = mat2(cos(vrid.y), sin(vrid.y), -sin(vrid.y), cos(vrid.y)) * p.yz;
+  float d = 3.4 / (3.4 - p.z);
+  ljus = mix(.06, .4, smoothstep(-1., 1., p.z)) * (.5 + .5 * a.w);
+  gl_Position = vec4((mitten + p.xy * d * radie) / vy * 2. - 1., 0., 1.);
+  gl_PointSize = storlek * d * (.7 + .6 * a.w);
+}`;
+
+const DAMM_FS = `#version 300 es
 precision mediump float;
 in float ljus; uniform vec3 farg; out vec4 ut;
 void main() {
   float r = length(gl_PointCoord - .5) * 2.;
-  float a = (exp(-r * r * 5.) - .007) * ljus;
-  if (a <= .004) discard;
-  // Ljusast i mitten, dit färgen brinner ut mot vitt.
-  ut = vec4(mix(farg, vec3(1.), exp(-r * r * 14.) * .55) * a, a);
+  float a = max(exp(-r * r * 4.) - .0183, 0.) * ljus;
+  ut = vec4(farg * a, a);
 }`;
 
 const RUM_VS = `#version 300 es
@@ -120,7 +180,11 @@ export interface Motor {
   stang: () => void;
 }
 
-const DAMM = 220;
+const DAMM = 110;
+/** Upplösningen per punkt, bästa först. Aldrig under 1,5: då blir linjerna trappor. */
+const TATHET = [2, 1.5];
+/** Längsta steg klockan tar på en bild, i ms. */
+const LANGST = 50;
 
 function program(gl: WebGL2RenderingContext, vs: string, fs: string) {
   const p = gl.createProgram()!;
@@ -154,37 +218,42 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
   })!;
   if (!gl) throw new Error('WebGL2 saknas.');
 
-  const punkt = program(gl, PUNKT_VS, PUNKT_FS);
+  const linje = program(gl, LINJE_VS, LINJE_FS);
+  const prick = program(gl, DAMM_VS, DAMM_FS);
   const rum = program(gl, RUM_VS, RUM_FS);
 
-  const slump = new Float32Array(PUNKTER);
-  for (let i = 0; i < PUNKTER; i++) slump[i] = Math.abs(Math.sin(i * 127.1) * 43758.5453) % 1;
+  const tur = ordning();
 
-  const attribut = (vao: WebGLVertexArrayObject, namn: string, data: Float32Array, n: number) => {
-    gl.bindVertexArray(vao);
+  const buffert = (data: Float32Array) => {
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
-    const plats = gl.getAttribLocation(punkt.p, namn);
-    gl.enableVertexAttribArray(plats);
-    gl.vertexAttribPointer(plats, n, gl.FLOAT, false, 0, 0);
     return buf;
   };
+  const attribut = (p: WebGLProgram, namn: string, antal: number, steg: number, fran: number, per: number) => {
+    const plats = gl.getAttribLocation(p, namn);
+    gl.enableVertexAttribArray(plats);
+    gl.vertexAttribPointer(plats, antal, gl.FLOAT, false, steg, fran);
+    gl.vertexAttribDivisor(plats, per);
+  };
 
-  // Kärnan samlar sig ur dammet när appen öppnas.
+  // Kärnan samlar sig ur långa slingor när appen öppnas.
   let sikte = form(forst.form);
-  let nu = stilla ? sikte : utspritt(slump);
+  let nu = stilla ? sikte : utspritt();
   const karnVao = gl.createVertexArray()!;
-  const bufA = attribut(karnVao, 'a', nu, 3);
-  const bufB = attribut(karnVao, 'b', sikte, 3);
-  attribut(karnVao, 's', slump, 1);
+  gl.bindVertexArray(karnVao);
+  const bufA = buffert(nu);
+  for (const i of [0, 1]) attribut(linje.p, `a${i}`, 4, 16, i * 16, 1);
+  const bufB = buffert(sikte);
+  for (const i of [0, 1]) attribut(linje.p, `b${i}`, 4, 16, i * 16, 1);
+  buffert(tur);
+  attribut(linje.p, 's', 2, 4, 0, 1);
 
-  const damm = new Float32Array(DAMM * 3);
-  for (let i = 0; i < damm.length; i++) damm[i] = slump[(i * 7) % PUNKTER] * 2 - 1;
+  const slump = (n: number) => Math.abs(Math.sin(n * 127.1 + 3.7) * 43758.5453) % 1;
   const dammVao = gl.createVertexArray()!;
-  attribut(dammVao, 'a', damm, 3);
-  attribut(dammVao, 'b', damm, 3);
-  attribut(dammVao, 's', slump.subarray(0, DAMM), 1);
+  gl.bindVertexArray(dammVao);
+  buffert(Float32Array.from({ length: DAMM * 4 }, (_, i) => (i % 4 === 3 ? slump(i) : slump(i) * 2 - 1)));
+  attribut(prick.p, 'a', 4, 16, 0, 0);
 
   const rumVao = gl.createVertexArray()!;
   gl.bindVertexArray(rumVao);
@@ -199,12 +268,14 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
 
   let lage = forst;
   const farg = [...forst.farg];
-  let bytt = stilla ? -1e9 : performance.now();
-  let bytestid = 2000;
+  // Egen klocka. Är telefonen upptagen saktar rörelsen in i stället för att hoppa.
+  let klocka = 0;
+  let bytt = stilla ? -1e9 : 0;
+  let bytestid = 2200;
   let skala = 1;
   let bredd = 0;
   let hojd = 0;
-  let maxDpr = 2;
+  let niva = 0;
   let sparsam = false;
 
   // Kärnans plats: ankarets mitt plus en rest som fjädrar ut när ankaret byts.
@@ -228,7 +299,6 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
   let slag = { x: 0, y: 0, tid: -1e9 };
   let svavare: [HTMLElement | SVGElement, string][] = [];
   let energi = 0;
-  let aktivTill = 0;
   let ram = 0;
   let forra = 0;
   let ritad = 0;
@@ -238,7 +308,7 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
   let slut = false;
 
   function matt() {
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, TATHET[niva]);
     bredd = canvas.clientWidth;
     hojd = canvas.clientHeight;
     skala = dpr;
@@ -262,9 +332,9 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
   }
 
   /** Hur långt punkterna kommit mot sin nya plats, 0 till 1. */
-  const framme = (tid: number) => (stilla ? 1 : Math.max(0, Math.min((tid - bytt) / bytestid, 1)));
+  const framme = () => (stilla ? 1 : Math.max(0, Math.min((klocka - bytt) / bytestid, 1)));
 
-  function rita(nuTid: number, dt: number) {
+  function rita(dt: number) {
     const mjuk = (takt: number) => 1 - Math.exp(-dt * takt);
     for (let i = 0; i < 3; i++) farg[i] += (lage.farg[i] - farg[i]) * (stilla ? 1 : mjuk(5));
 
@@ -272,11 +342,8 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
     const steg = rull - rullat;
     rullat = rull;
     resa += dt * 0.22 + steg * 0.004;
-    if (Math.abs(steg) > 0.5) {
-      aktivTill = nuTid + 400;
-      // Rullningen drar med sig kärnan, som ett hjul mot sidan.
-      if (!stilla && Math.abs(steg) < 200) fart = Math.max(-5, Math.min(5, fart + steg * 0.012));
-    }
+    // Rullningen drar med sig kärnan, som ett hjul mot sidan.
+    if (!stilla && Math.abs(steg) > 0.5 && Math.abs(steg) < 200) fart = Math.max(-5, Math.min(5, fart + steg * 0.012));
 
     if (ankare?.isConnected) {
       const ruta = ankare.getBoundingClientRect();
@@ -285,7 +352,7 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
       const my = ruta.top + ruta.height / 2 + rull * 0.45;
       const mr = Math.min(ruta.width, ruta.height) / 2;
       const forstaGang = r === 0;
-      const f = stilla || forstaGang ? 1 : mjuk(nuTid - bytt < 1400 ? 5.5 : 14);
+      const f = stilla || forstaGang ? 1 : mjuk(klocka - bytt < 1400 ? 5.5 : 14);
       x += (mx - x) * f;
       y += (my - y) * f;
       r += (mr - r) * f;
@@ -298,7 +365,7 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
     fart *= Math.exp(-dt * 1.6);
     vridX += dt * (0.24 + fart);
     energi *= Math.exp(-dt * 2.6);
-    const t = nuTid / 1000;
+    const t = klocka / 1000;
     if (!stilla) {
       // Den står aldrig helt still: rummet vajar långsamt även när ingen rör det.
       lutaX += (Math.sin(t * 0.52) * 0.42 + malX + gyroX - lutaX) * mjuk(4.5);
@@ -324,38 +391,41 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
     gl.uniform1f(rum.u('horisont'), H * 0.27);
     gl.uniform1f(rum.u('styrka'), synlig * (1 + energi * 0.7));
     gl.uniform1f(rum.u('sida'), lutaX * H * 0.05);
-    gl.uniform3f(rum.u('slag'), slag.x * skala, H - slag.y * skala, Math.min((nuTid - slag.tid) / 1000, 9));
+    gl.uniform3f(rum.u('slag'), slag.x * skala, H - slag.y * skala, Math.min((klocka - slag.tid) / 1000, 9));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    gl.useProgram(punkt.p);
-    gl.uniform2f(punkt.u('vy'), canvas.width, H);
-    gl.uniform3f(punkt.u('farg'), farg[0], farg[1], farg[2]);
-    gl.uniform1f(punkt.u('t'), t);
-
+    gl.useProgram(prick.p);
     gl.bindVertexArray(dammVao);
-    gl.uniform2f(punkt.u('mitten'), canvas.width / 2, H / 2 + rull * 0.12 * skala);
-    gl.uniform2f(punkt.u('vrid'), t * 0.02 + lutaX * 0.12, lutaY * 0.08);
-    gl.uniform1f(punkt.u('m'), 0);
-    gl.uniform1f(punkt.u('radie'), Math.max(bredd, hojd) * 0.62 * skala);
-    gl.uniform1f(punkt.u('storlek'), 3.2 * skala);
-    gl.uniform1f(punkt.u('styrka'), 0.5);
-    gl.uniform1f(punkt.u('svep'), 9);
-    gl.uniform1f(punkt.u('hal'), 0);
-    gl.uniform1f(punkt.u('energi'), 0);
+    gl.uniform2f(prick.u('vy'), canvas.width, H);
+    gl.uniform3f(prick.u('farg'), farg[0], farg[1], farg[2]);
+    gl.uniform2f(prick.u('mitten'), canvas.width / 2, H / 2 + rull * 0.12 * skala);
+    gl.uniform2f(prick.u('vrid'), t * 0.02 + lutaX * 0.12, lutaY * 0.08);
+    gl.uniform1f(prick.u('radie'), Math.max(bredd, hojd) * 0.62 * skala);
+    gl.uniform1f(prick.u('storlek'), 3.6 * skala);
     gl.drawArrays(gl.POINTS, 0, DAMM);
 
     if (synlig > 0.01) {
+      gl.useProgram(linje.p);
       gl.bindVertexArray(karnVao);
-      gl.uniform2f(punkt.u('mitten'), ...mitt);
-      gl.uniform2f(punkt.u('vrid'), vridX + lutaX * 0.3, 0.3 + lutaY * 0.22);
-      gl.uniform1f(punkt.u('m'), framme(nuTid));
-      gl.uniform1f(punkt.u('radie'), r * 0.84 * skala);
-      gl.uniform1f(punkt.u('storlek'), Math.min(4.4, 2 + r * 0.017) * skala);
-      gl.uniform1f(punkt.u('styrka'), synlig * 0.8);
-      gl.uniform1f(punkt.u('svep'), ((t * 0.42) % 2.6) * 1.2 - 1.5);
-      gl.uniform1f(punkt.u('hal'), ankare?.dataset.hal === undefined ? 0 : 1);
-      gl.uniform1f(punkt.u('energi'), energi);
-      gl.drawArrays(gl.POINTS, 0, PUNKTER);
+      gl.uniform2f(linje.u('vy'), canvas.width, H);
+      gl.uniform3f(linje.u('farg'), farg[0], farg[1], farg[2]);
+      gl.uniform1f(linje.u('t'), t);
+      gl.uniform2f(linje.u('mitten'), ...mitt);
+      gl.uniform2f(linje.u('vrid'), vridX + lutaX * 0.3, 0.3 + lutaY * 0.22);
+      gl.uniform1f(linje.u('m'), framme());
+      gl.uniform1f(linje.u('radie'), r * 0.84 * skala);
+      // En stor form får bredare glöd än den lilla i rubriken.
+      gl.uniform1f(linje.u('bredd'), Math.min(8, 3.2 + r * 0.026) * skala);
+      gl.uniform1f(linje.u('karna'), Math.min(1.1, 0.72 + r * 0.0025) * skala);
+      // Tonas in medan den samlar sig.
+      gl.uniform1f(linje.u('styrka'), synlig * (stilla ? 1 : Math.min(klocka / 900, 1)));
+      gl.uniform1f(linje.u('svep'), ((t * 0.42) % 2.6) * 1.2 - 1.5);
+      gl.uniform1f(linje.u('hal'), ankare?.dataset.hal === undefined ? 0 : 1);
+      gl.uniform1f(linje.u('energi'), energi);
+      // Ljusast vinner: där två bitar möts eller viker sig blir det aldrig dubbelt ljus.
+      gl.blendEquation(gl.MAX);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, PUNKTER - 1);
+      gl.blendEquation(gl.FUNC_ADD);
     }
   }
 
@@ -366,21 +436,23 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
     forra = tid;
     if (bilder++ % 12 === 0) hittaAnkare();
 
-    const vantar = tid > aktivTill && tid - bytt > bytestid + 200 && tid - slag.tid > 1300 && energi < 0.03 && Math.abs(fart) < 0.05;
-    if (!dolt && tid - ritad > (sparsam ? 60 : vantar ? 30 : 0)) {
-      rita(tid, Math.min((tid - ritad) / 1000, 0.1));
+    // Tolv millisekunder släpper igenom varje bild på 60 Hz och varannan på 120 Hz.
+    if (!dolt && tid - ritad > (sparsam || (synlig < 0.05 && framme() === 1) ? 30 : 12)) {
+      const steg = Math.min(tid - ritad, LANGST);
+      klocka += steg;
+      rita(steg / 1000);
       ritad = tid;
     }
 
     if (stilla) return;
     // Hinner den inte med: lägre upplösning, därefter färre bilder. Sidbytets
     // egna hack räknas inte, och ett enstaka långt uppehåll väger lagom.
-    if (mellan < 400 && tid - bytt > bytestid + 200) langsam += (Math.min(mellan, 90) - langsam) * 0.03;
+    if (mellan < 400 && framme() === 1) langsam += (Math.min(mellan, 90) - langsam) * 0.03;
     if (!sparsam && langsam > 45 && bilder > 60) {
       langsam = 0;
       bilder = 1;
-      if (maxDpr > 1) {
-        maxDpr = 1;
+      if (niva < TATHET.length - 1) {
+        niva++;
         matt();
       } else {
         sparsam = true;
@@ -413,17 +485,16 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
   let grepp: { id: number; x: number; fran: number; tid: number } | null = null;
   const vidNer = (e: PointerEvent) => {
     energi = Math.min(energi + 0.45, 1);
-    slag = { x: e.clientX, y: e.clientY, tid: performance.now() };
+    slag = { x: e.clientX, y: e.clientY, tid: klocka };
     const pa = e.target instanceof Element && e.target.closest('[data-karnyta]');
     if (pa) {
-      grepp = { id: e.pointerId, x: e.clientX, fran: e.clientX, tid: slag.tid };
+      grepp = { id: e.pointerId, x: e.clientX, fran: e.clientX, tid: performance.now() };
       energi = 1;
     }
   };
   const vidDrag = (e: PointerEvent) => {
     malX = (e.clientX / bredd - 0.5) * 1.6;
     malY = (e.clientY / hojd - 0.5) * 1.2;
-    aktivTill = performance.now() + 300;
     if (grepp?.id !== e.pointerId) return;
     fart = Math.max(-9, Math.min(9, fart + (e.clientX - grepp.x) * 0.045));
     grepp.x = e.clientX;
@@ -432,12 +503,11 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
     const g = grepp;
     if (g?.id === e.pointerId) {
       grepp = null;
-      const nu = performance.now();
       // Ett tryck på kärnan: den far isär och samlar sig igen.
-      if (e.type === 'pointerup' && Math.abs(e.clientX - g.fran) < 8 && nu - g.tid < 400 && framme(nu) === 1) {
+      if (e.type === 'pointerup' && Math.abs(e.clientX - g.fran) < 8 && performance.now() - g.tid < 400 && framme() === 1) {
         lagg(sikte);
         bytestid = 1500;
-        bytt = nu;
+        bytt = klocka;
       }
     }
     // Musen ligger kvar där den är, men fingret har lämnat skärmen.
@@ -451,11 +521,8 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
     vila[0] += (e.gamma - vila[0]) * 0.008;
     vila[1] += (e.beta - vila[1]) * 0.008;
     const klamp = (n: number) => Math.max(-1.3, Math.min(1.3, n / 16));
-    const x1 = klamp(e.gamma - vila[0]);
-    const y1 = klamp(e.beta - vila[1]);
-    if (Math.abs(x1 - gyroX) + Math.abs(y1 - gyroY) > 0.02) aktivTill = performance.now() + 200;
-    gyroX = x1;
-    gyroY = y1;
+    gyroX = klamp(e.gamma - vila[0]);
+    gyroY = klamp(e.beta - vila[1]);
   };
   const passiv = { passive: true } as const;
 
@@ -490,13 +557,13 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
       const nyForm = form(nasta.form);
       if (nyForm !== sikte) {
         // Avbryts ett byte halvvägs börjar nästa där punkterna är just nu.
-        const m = framme(performance.now());
+        const m = framme();
         if (m < 1) {
           const har = new Float32Array(nu.length);
           for (let i = 0; i < PUNKTER; i++) {
-            const k0 = Math.min(Math.max((m - slump[i] * 0.45) / 0.55, 0), 1);
+            const k0 = Math.min(Math.max((m - tur[i] * 0.45) / 0.55, 0), 1);
             const k = k0 * k0 * (3 - 2 * k0);
-            for (let j = i * 3; j < i * 3 + 3; j++) har[j] = nu[j] + (sikte[j] - nu[j]) * k;
+            for (let j = i * 4; j < i * 4 + 4; j++) har[j] = nu[j] + (sikte[j] - nu[j]) * k;
           }
           lagg(har);
         } else {
@@ -506,7 +573,7 @@ export function starta(canvas: HTMLCanvasElement, forst: Lage, { stilla, lutning
         gl.bindBuffer(gl.ARRAY_BUFFER, bufB);
         gl.bufferData(gl.ARRAY_BUFFER, sikte, gl.DYNAMIC_DRAW);
       }
-      bytt = performance.now();
+      bytt = klocka;
       bytestid = 1300;
       lage = nasta;
       bilder = 0;

@@ -6,7 +6,13 @@ import type { Lage, Motor } from '@/lib/karna/motor';
 import { fragaOmLutning, lasLutning, lasRorelse, vidAndrad } from '@/lib/rorelse';
 import { arAktiv, FLIKAR } from './flikar';
 
-const FARG = { bla: [110 / 255, 226 / 255, 1], rod: [1, 90 / 255, 45 / 255] } as const;
+/** Samma som --accent i globals.css. */
+const FARG = {
+  bla: [92 / 255, 184 / 255, 255 / 255],
+  gron: [69 / 255, 224 / 255, 143 / 255],
+  lila: [189 / 255, 140 / 255, 255 / 255],
+  rod: [255 / 255, 82 / 255, 87 / 255],
+} as const;
 const FORM = { '/': 'klot', '/foretag': 'torn', '/kapital': 'mynt', '/kvitton': 'kvitto', '/kraft': 'hantel' } as const;
 /** Öppnas från Hem men har ingen flik. De räknas som egna sidbyten. */
 const TANKAR = '/tankar';

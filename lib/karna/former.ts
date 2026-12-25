@@ -2,8 +2,8 @@
  * Kärnans former, en per skärm. Alla har lika många punkter, så att varje
  * punkt har en plats i nästa form när man byter flik.
  *
- * Punkterna ligger längs linjer (längdgrader, kanter, varv), aldrig strödda på
- * måfå: det är det som gör att de läses som ett föremål och inte som damm.
+ * Punkterna ligger längs linjer (längdgrader, kanter, varv) och motorn drar en
+ * heldragen linje genom dem. Fjärde talet säger om punkten hör ihop med nästa.
  * Formerna är bilder av skärmarna, inte av data. De föreställer aldrig en siffra.
  */
 export const PUNKTER = 3600;
@@ -15,7 +15,7 @@ const TAU = Math.PI * 2;
 
 /** Fördelar punkterna över delarna efter vikt, exakt PUNKTER stycken. */
 function bygg(delar: { vikt: number; punkt: (u: number, i: number, n: number) => P }[]): Float32Array {
-  const ut = new Float32Array(PUNKTER * 3);
+  const ut = new Float32Array(PUNKTER * 4);
   const summa = delar.reduce((a, d) => a + d.vikt, 0);
   let fran = 0;
   let vikt = 0;
@@ -23,7 +23,8 @@ function bygg(delar: { vikt: number; punkt: (u: number, i: number, n: number) =>
     vikt += del.vikt;
     const till = Math.round((vikt / summa) * PUNKTER);
     const n = till - fran;
-    for (let i = 0; i < n; i++) ut.set(del.punkt(i / n, i, n), (fran + i) * 3);
+    // Sista punkten ligger på u = 1, så att varv sluts och kanter möts i hörnen.
+    for (let i = 0; i < n; i++) ut.set([...del.punkt(n > 1 ? i / (n - 1) : 0, i, n), i < n - 1 ? 1 : 0], (fran + i) * 4);
     fran = till;
   }
   return ut;
@@ -127,7 +128,7 @@ function kvitto(): Float32Array {
     return [x, y, vag(x, y)];
   };
   const b = 0.56;
-  const tagg = (u: number) => Math.abs(((u * 9) % 1) - 0.5) * 0.16;
+  const tagg = (u: number) => Math.abs(((u * 5) % 1) - 0.5) * 0.2;
   delar.push({ vikt: 3, punkt: pa((u) => [-b, -0.95 + u * 1.9]) });
   delar.push({ vikt: 3, punkt: pa((u) => [b, -0.95 + u * 1.9]) });
   delar.push({ vikt: 2, punkt: pa((u) => [-b + u * 2 * b, 0.95 + tagg(u)]) });
@@ -220,13 +221,22 @@ export function form(namn: Form): Float32Array {
   return f;
 }
 
-/** Punkterna utspridda långt utanför formen. Där börjar kärnan innan den samlar sig. */
-export function utspritt(slump: Float32Array): Float32Array {
-  const ut = new Float32Array(PUNKTER * 3);
+/**
+ * Var punkt i ordningen ger sig av, 0 till 1. Talet ändras långsamt längs linjen: då flyger
+ * hela strängar till nästa form. Slumpades det skulle linjen slitas i prickar på vägen.
+ */
+export function ordning(): Float32Array {
+  return Float32Array.from({ length: PUNKTER }, (_, i) => 0.5 + 0.5 * Math.sin(i * 0.0071 + 2 * Math.sin(i * 0.0023)));
+}
+
+/** Långa slingor utanför formen. Där börjar kärnan innan den samlar sig. */
+export function utspritt(): Float32Array {
+  const ut = new Float32Array(PUNKTER * 4);
   for (let i = 0; i < PUNKTER; i++) {
-    const v = slump[i] * TAU;
-    const r = 1.7 + slump[(i * 13 + 5) % PUNKTER] * 1.9;
-    ut.set([Math.cos(v) * r, (slump[(i * 29 + 11) % PUNKTER] - 0.5) * 3.4, Math.sin(v) * r * 0.55], i * 3);
+    const u = i / PUNKTER;
+    const v = u * TAU * 11;
+    const r = 2 + 0.7 * Math.sin(u * TAU * 3 + 1);
+    ut.set([Math.cos(v) * r, 1.3 * Math.sin(u * TAU * 2.5) + 0.5 * Math.sin(v * 0.5), Math.sin(v) * r * 0.6, 1], i * 4);
   }
   return ut;
 }

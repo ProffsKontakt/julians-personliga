@@ -290,50 +290,52 @@ export default function HomePage() {
         </Grid>
 
         {/* ── Kapital + Kraft ─────────────────────────────────────── */}
-        <RuleHeading action={<Pil href="/kapital" />}>Kapital</RuleHeading>
-        <Grid>
-          <StatTile
-            label={cash.kanda > 0 ? 'Innehav och cash' : 'Marknadsvärde'}
-            value={state.holdings.length > 0 || cash.kanda > 0 ? kr(portfolj.marketValue + cash.summa) : '–'}
-            hint={
-              cash.kanda > 0
-                ? `${state.holdings.length} innehav · cash ${kr(cash.summa)}`
-                : state.holdings.length > 0
-                ? `${state.holdings.length} innehav · anskaffat ${kr(portfolj.costBasis)}`
-                : 'Inga innehav inlagda'
-            }
-            emphasis="stor"
-            className="col-span-2 sm:col-span-2 lg:col-span-4"
-          />
-          <StatTile
-            label="Orealiserat"
-            value={state.holdings.length > 0 ? kr(portfolj.gain) : '–'}
-            delta={state.holdings.length > 0 ? pct(portfolj.gainPct) : undefined}
-            tone={portfolj.gain >= 0 ? 'up' : 'down'}
-            hint={
-              portfolj.unpricedCount > 0
-                ? `${portfolj.unpricedCount} innehav saknar kurs och räknas till anskaffningsvärde`
-                : undefined
-            }
-            emphasis="stor"
-            className="col-span-2 sm:col-span-2 lg:col-span-4"
-          />
-          <StatTile
-            label={egna.stammer ? 'Vinst på insatta pengar' : 'Insatt'}
-            value={egna.stammer ? kr(egna.vinst) : portfolj.deposited > 0 ? kr(egna.insatt) : '–'}
-            delta={egna.stammer && egna.procent !== undefined ? pct(egna.procent) : undefined}
-            tone={egna.stammer ? (egna.vinst >= 0 ? 'up' : 'down') : undefined}
-            hint={
-              egna.stammer
-                ? `${kr(egna.insatt)} insatt`
-                : portfolj.deposited > 0
-                  ? 'Alla insättningar är inte inlagda'
-                  : 'Inga insättningar inlagda'
-            }
-            emphasis="stor"
-            className="col-span-2 sm:col-span-4 lg:col-span-4"
-          />
-        </Grid>
+        <div data-tron="gron">
+          <RuleHeading action={<Pil href="/kapital" />}>Kapital</RuleHeading>
+          <Grid>
+            <StatTile
+              label={cash.kanda > 0 ? 'Innehav och cash' : 'Marknadsvärde'}
+              value={state.holdings.length > 0 || cash.kanda > 0 ? kr(portfolj.marketValue + cash.summa) : '–'}
+              hint={
+                cash.kanda > 0
+                  ? `${state.holdings.length} innehav · cash ${kr(cash.summa)}`
+                  : state.holdings.length > 0
+                  ? `${state.holdings.length} innehav · anskaffat ${kr(portfolj.costBasis)}`
+                  : 'Inga innehav inlagda'
+              }
+              emphasis="stor"
+              className="col-span-2 sm:col-span-2 lg:col-span-4"
+            />
+            <StatTile
+              label="Orealiserat"
+              value={state.holdings.length > 0 ? kr(portfolj.gain) : '–'}
+              delta={state.holdings.length > 0 ? pct(portfolj.gainPct) : undefined}
+              tone={portfolj.gain >= 0 ? 'up' : 'down'}
+              hint={
+                portfolj.unpricedCount > 0
+                  ? `${portfolj.unpricedCount} innehav saknar kurs och räknas till anskaffningsvärde`
+                  : undefined
+              }
+              emphasis="stor"
+              className="col-span-2 sm:col-span-2 lg:col-span-4"
+            />
+            <StatTile
+              label={egna.stammer ? 'Vinst på insatta pengar' : 'Insatt'}
+              value={egna.stammer ? kr(egna.vinst) : portfolj.deposited > 0 ? kr(egna.insatt) : '–'}
+              delta={egna.stammer && egna.procent !== undefined ? pct(egna.procent) : undefined}
+              tone={egna.stammer ? (egna.vinst >= 0 ? 'up' : 'down') : undefined}
+              hint={
+                egna.stammer
+                  ? `${kr(egna.insatt)} insatt`
+                  : portfolj.deposited > 0
+                    ? 'Alla insättningar är inte inlagda'
+                    : 'Inga insättningar inlagda'
+              }
+              emphasis="stor"
+              className="col-span-2 sm:col-span-4 lg:col-span-4"
+            />
+          </Grid>
+        </div>
 
         <div data-tron="rod">
           <RuleHeading action={<Pil href="/kraft" />}>Kraft · fyra veckor</RuleHeading>
@@ -374,7 +376,7 @@ export default function HomePage() {
         </div>
 
         {/* ── Mat ─────────────────────────────────────────────────── */}
-        <div data-tron="rod">
+        <div data-tron="lila">
           <RuleHeading action={<Pil href="/kvitton" />}>Mat · 30 dagar</RuleHeading>
           <Grid>
             <StatTile
