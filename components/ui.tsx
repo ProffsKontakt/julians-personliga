@@ -84,7 +84,7 @@ export function StatTile({
   emphasis?: 'normal' | 'stor' | 'hero';
   className?: string;
 }) {
-  const toneColor = tone === 'up' ? 'var(--accent)' : tone === 'down' ? '#ff6b4a' : 'var(--ink-2)';
+  const toneColor = tone === 'up' ? 'var(--upp)' : tone === 'down' ? '#ff6b4a' : 'var(--ink-2)';
 
   /*
    * Storlekarna är responsiva med flit. "1 726 000 kr" är tolv tecken, och

@@ -94,7 +94,7 @@ export default function Graf({
         fontSize: 11,
         // Loggan sätter en egen stil som säkerhetsreglerna stoppar. Länken och texten står under grafen.
         attributionLogo: false,
-        panes: { separatorColor: 'rgba(255,255,255,0.1)', separatorHoverColor: 'rgba(110,226,255,0.2)' },
+        panes: { separatorColor: 'rgba(255,255,255,0.1)', separatorHoverColor: 'rgba(69,224,143,0.2)' },
       },
       grid: { vertLines: { color: RUTNAT }, horzLines: { color: RUTNAT } },
       rightPriceScale: { borderVisible: false },
@@ -141,7 +141,7 @@ export default function Graf({
     } else {
       kurs = lagg(
         slag === 'yta' && !mot
-          ? graf.addSeries(AreaSeries, { lineColor: KURS, topColor: 'rgba(10,166,196,0.32)', bottomColor: 'rgba(10,166,196,0)', lineWidth: 2, priceLineColor: MOT })
+          ? graf.addSeries(AreaSeries, { lineColor: KURS, topColor: 'rgba(33,185,114,0.32)', bottomColor: 'rgba(33,185,114,0)', lineWidth: 2, priceLineColor: MOT })
           : graf.addSeries(LineSeries, { color: KURS, lineWidth: 2, priceLineColor: MOT }),
       );
       kurs.setData(punkter(ljus.map((x) => x.c)));

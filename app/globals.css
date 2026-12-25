@@ -8,24 +8,22 @@
 /*
  * FÄRGSPRÅK — TRON
  *
- * Två familjer, aldrig blandade i samma vy. Det är inte en stilgrej: i filmen
- * äger varje rutnät exakt en färg (Flynns blå, Dillingers röda), och det är
- * det som gör bilderna läsbara trots att nästan allt är svart.
+ * En färg per område, aldrig blandade i samma vy. Det är inte en stilgrej: i filmen
+ * äger varje rutnät exakt en färg, och det är det som gör bilderna läsbara trots att
+ * nästan allt är svart.
  *
- *   Cyan  = det som byggs upp  → Hem, Kapital, Företag
- *   Röd   = det som förbrukas  → Kvitton, Kraft
+ *   Blå   = bolaget            → Hem, Företag
+ *   Grön  = egna pengar        → Kapital
+ *   Lila  = det som köps       → Kvitton
+ *   Röd   = kroppen            → Kraft
  *
- * Hexvärdena i cyanfamiljen är hämtade ur publicerade Tron Legacy-paletter
- * (#6EE2FF återfinns i fem oberoende källor). Den röda familjen är förankrad
- * i #FF410D — den enda röd-orangea färg som faktiskt är belagd från Legacy —
- * och byggd därifrån. Ares röda är i filmen närmare klarröd än orange; den
- * här paletten ligger på gränsen, mörkt brinnande snarare än gyllene, så att
- * den aldrig förväxlas med Clus bärnsten (nyans 35–45°).
+ * Fyllnadsfärgerna (--accent-fill) är prövade mot varandra i alla par på #0d1218,
+ * även för färgblinda. Siffrorna står i CLAUDE.md. Ändras en ska alla prövas om.
  */
 
 @theme {
   /* Konsta härleder hela sitt färgsystem (--k-color-*) ur denna. */
-  --color-brand-primary: #6ee2ff;
+  --color-brand-primary: #5cb8ff;
 
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Inter',
@@ -75,15 +73,17 @@
   --r-well: 12px;
   --r-control: 12px;
 
-  /* Cyan är standard. Skärmar som ska brinna sätter [data-tron="rod"]. */
-  --accent: #6ee2ff;
-  --accent-hot: #0ef8f8;
-  --accent-deep: #267fb5;
-  --accent-fill: #0aa6c4;
-  --accent-rgb: 110 226 255;
-  --glow-a: 0.2;
+  /* Blått är standard. Skärmarna byter med [data-tron]. */
+  --accent: #5cb8ff;
+  --accent-hot: #8fe4ff;
+  --accent-deep: #1f62a8;
+  --accent-fill: #2f8bd8;
+  --accent-rgb: 92 184 255;
+  --glow-a: 0.19;
   /* Hur mycket accent kortets överkant bär. */
   --pane-tint: 0.13;
+  /* Något har gått upp. */
+  --upp: var(--accent);
 }
 
 @supports (transition-timing-function: linear(0, 1)) {
@@ -99,31 +99,95 @@
  * aktiv tabb, länkar. Alternativet hade varit att sätta en klass på varje
  * enskild <Button>, och att missa en.
  */
-[data-tron='rod'] {
-  /* Båda leden sätts med flit. I produktionsbygget är --color-primary ett
-     var()-led vidare till --k-color-primary, men i utvecklingsbygget bakar
-     Tailwind in den som en literal — att bara skriva om det ena ledet ger
-     då en app som är rätt lokalt och fel i skarpt läge, eller tvärtom. */
-  --k-color-primary: #ff5a2d;
-  --k-color-ios-primary: #ff5a2d;
-  --k-color-ios-primary-shade: #e64a1f;
-  --k-color-ios-primary-tint: #ff7a52;
-  --color-primary: #ff5a2d;
-  --color-ios-primary: #ff5a2d;
-  --color-ios-primary-shade: #e64a1f;
-  --color-ios-primary-tint: #ff7a52;
+/* Båda leden sätts med flit. I produktionsbygget är --color-primary ett var()-led vidare
+   till --k-color-primary, men i utvecklingsbygget bakar Tailwind in den som en literal.
+   Skrivs bara det ena om blir appen rätt lokalt och fel i skarpt läge, eller tvärtom.
 
-  --accent: #ff5a2d;
-  --accent-hot: #ff7a4a;
-  --accent-deep: #8e1f05;
-  --accent-fill: #ff410d;
-  --accent-rgb: 255 90 45;
-  /* Varmt blommar mer perceptuellt — samma alfa skulle skrika, och samma
-     toning i kortets överkant drar mot brunt i stället för mot glöd. */
+   Grönt och rött blommar mer än blått och lila: samma alfa skulle skrika. */
+[data-tron='bla'] {
+  --k-color-primary: #5cb8ff;
+  --k-color-ios-primary: #5cb8ff;
+  --k-color-ios-primary-shade: #3a9fee;
+  --k-color-ios-primary-tint: #86cbff;
+  --color-primary: #5cb8ff;
+  --color-ios-primary: #5cb8ff;
+  --color-ios-primary-shade: #3a9fee;
+  --color-ios-primary-tint: #86cbff;
+
+  --accent: #5cb8ff;
+  --accent-hot: #8fe4ff;
+  --accent-deep: #1f62a8;
+  --accent-fill: #2f8bd8;
+  --accent-rgb: 92 184 255;
+  --glow-a: 0.19;
+  --pane-tint: 0.13;
+  --page: #07090c;
+  --page-deep: #040507;
+}
+
+[data-tron='gron'] {
+  --k-color-primary: #45e08f;
+  --k-color-ios-primary: #45e08f;
+  --k-color-ios-primary-shade: #2bc777;
+  --k-color-ios-primary-tint: #74eaac;
+  --color-primary: #45e08f;
+  --color-ios-primary: #45e08f;
+  --color-ios-primary-shade: #2bc777;
+  --color-ios-primary-tint: #74eaac;
+
+  --accent: #45e08f;
+  --accent-hot: #9dffc4;
+  --accent-deep: #12704a;
+  --accent-fill: #21b972;
+  --accent-rgb: 69 224 143;
+  --glow-a: 0.14;
+  --pane-tint: 0.1;
+  --page: #070b0a;
+  --page-deep: #040605;
+}
+
+[data-tron='lila'] {
+  --k-color-primary: #bd8cff;
+  --k-color-ios-primary: #bd8cff;
+  --k-color-ios-primary-shade: #a56ef5;
+  --k-color-ios-primary-tint: #d0adff;
+  --color-primary: #bd8cff;
+  --color-ios-primary: #bd8cff;
+  --color-ios-primary-shade: #a56ef5;
+  --color-ios-primary-tint: #d0adff;
+
+  --accent: #bd8cff;
+  --accent-hot: #e2c4ff;
+  --accent-deep: #5b2ea6;
+  --accent-fill: #8f3cf0;
+  --accent-rgb: 189 140 255;
+  --glow-a: 0.19;
+  --pane-tint: 0.13;
+  --page: #0a080d;
+  --page-deep: #060408;
+}
+
+[data-tron='rod'] {
+  --k-color-primary: #ff5257;
+  --k-color-ios-primary: #ff5257;
+  --k-color-ios-primary-shade: #e63a40;
+  --k-color-ios-primary-tint: #ff7b7f;
+  --color-primary: #ff5257;
+  --color-ios-primary: #ff5257;
+  --color-ios-primary-shade: #e63a40;
+  --color-ios-primary-tint: #ff7b7f;
+
+  --accent: #ff5257;
+  --accent-hot: #ff8a7a;
+  --accent-deep: #8e1218;
+  --accent-fill: #e5303c;
+  --accent-rgb: 255 82 87;
   --glow-a: 0.15;
   --pane-tint: 0.1;
   --page: #0b0709;
   --page-deep: #070406;
+  /* Uppåt ska inte läsas som minus när hela skärmen är röd. */
+  --upp: var(--ink);
 }
 
 @layer base {
