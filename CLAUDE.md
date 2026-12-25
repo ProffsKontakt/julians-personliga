@@ -547,6 +547,9 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
     dag och allt på en gång, och svaren ska bli lika.
   - **Det som hänt skrivs aldrig om.** En trigger låser beslutet och köpet, rättigheterna saknar delete, och kontot går inte att börja om.
     Ändras reglerna eller instruktionen höjs `VERSION`, så att utfallet går att dela upp.
+  - Enda undantaget är ett tekniskt fel som upptäcks innan något av omgångens köp fått en kurs. Då får köpen strykas direkt i databasen,
+    med skälet i `salj_motiv`, och en ny omgång köras. Omgången står kvar. Gör aldrig det till en knapp i appen, och aldrig efter att
+    en kurs är känd: då väljer man bort det som gick dåligt.
   - Nya omgångar körs när appen är öppen (`Algoritmvakt`, `takt`), eftersom det inte finns någon secret-nyckel. Raden i `algoritmkonton`
     är låset. En automatisk omgång som misslyckas provas inte om samma dag, annars kostar ett fel pengar varje gång appen öppnas.
   - Vad omgångarna kostar hos Anthropic räknas och visas. `PRIS` i rutten ska följa med om `MODEL` byts.

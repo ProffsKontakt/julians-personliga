@@ -8,6 +8,7 @@
  * POST /tips/<adress> lägger in ett köptips och en mätpunkt från i somras.
  * POST /aldre/<adress> lägger in 45 samtal från förra året och en fråga om ett papper.
  * POST /gammal/<adress> gör hämtningen från hubben gammal.
+ * POST /stryk/<adress> stryker algoritmens väntande köp, så att en ny omgång går att köra samma dag.
  * POST /tyst/nyheterna låter algoritmens nyhetssökning svara utan källor från och med då.
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -198,6 +199,12 @@ http
       }
 
       // Flyttar det simulerade kontot tio dagar bakåt, så att beställda köp får en kurs.
+      if (url.pathname.startsWith('/stryk/')) {
+        const db = databas(idFor(decodeURIComponent(url.pathname.slice(7))));
+        for (const p of db.algoritmposter) if (p.status === 'vantar') Object.assign(p, { status: 'struken', salj_motiv: 'Nyhetssökningen var trasig.' });
+        db.algoritmkonton[0].senaste = null;
+        return svara({});
+      }
       const algoritm = url.pathname.match(/^\/algoritm\/(.+)$/);
       if (algoritm) {
         const db = databas(idFor(decodeURIComponent(algoritm[1])));
