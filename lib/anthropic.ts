@@ -2,6 +2,8 @@ import Anthropic from '@anthropic-ai/sdk';
 
 /** Modellen hela hubben använder. Ett ställe att byta på. */
 export const MODEL = 'claude-opus-5';
+/** Den billigaste, för små sysslor där ett fel bara blir ett sämre förslag. */
+export const SNABB = 'claude-haiku-5-5';
 
 export class MissingKeyError extends Error {
   constructor() {

@@ -15,7 +15,9 @@ export async function GET() {
   }
   if (!harNyckel()) return nej(503, 'nyckel_saknas', 'TIINGO_API_KEY saknas på servern. Lägg in den i Vercel och publicera om.');
   try {
-    return Response.json(await simuleringen(), { headers: { 'Cache-Control': 'private, no-store' } });
+    const svar = await simuleringen();
+    console.info('simulering klar');
+    return Response.json(svar, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (e) {
     console.error('simulering', e);
     return nej(502, 'kalla', 'Kurserna gick inte att hämta just nu. Försök igen om en stund.');

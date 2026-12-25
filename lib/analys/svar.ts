@@ -1,3 +1,4 @@
+import type { Forslag } from '../jarvis/forslag';
 import type { Kalla } from '../types';
 
 /**
@@ -14,6 +15,8 @@ export type Strangrad =
   /** Kronorna som svaret får hänvisa till. De går bara till telefonen, aldrig till modellen. */
   | { t: 'belopp'; v: Record<string, number> }
   | { t: 'klar'; svar: string; bedomning: Bedomning | null; kallor: Kalla[]; sparad: boolean; avkortad: boolean }
+  /** Kommer efter `klar`, och bara om de gick att skriva. */
+  | { t: 'forslag'; v: Forslag }
   | { t: 'fel'; message: string };
 
 export type Bedomning = 'kop' | 'vanta' | 'avsta';

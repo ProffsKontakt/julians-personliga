@@ -41,8 +41,8 @@ const nere = new Set();
 /** Det databasen själv fyller i. */
 const FORVAL = {
   tips: () => TIPSFORVAL(),
-  fragor: () => ({ skapad: new Date().toISOString() }),
-  samtal: () => ({ skapad: new Date().toISOString(), trad: randomUUID() }),
+  fragor: () => ({ skapad: new Date().toISOString(), trad: randomUUID(), forslag: null }),
+  samtal: () => ({ skapad: new Date().toISOString(), trad: randomUUID(), forslag: null }),
   konton: () => ({ saldo_satt: new Date().toISOString() }),
 };
 /** Som databasens funktion med samma namn, för det testerna behöver. */
@@ -379,7 +379,8 @@ http
         if (tabell === 'marknad') return svara(fragaMarknad(rader, url.searchParams));
         if (tabell === 'fragor') {
           const papper = url.searchParams.get('papper')?.slice(3);
-          return svara(rader.filter((r) => !papper || r.papper === papper).toReversed());
+          const trad = url.searchParams.get('trad')?.slice(3);
+          return svara(rader.filter((r) => (!papper || r.papper === papper) && (!trad || r.trad === trad)).toReversed().slice(0, Number(url.searchParams.get('limit') ?? 1000)));
         }
         if (tabell === 'samtal') {
           const trad = url.searchParams.get('trad')?.slice(3);

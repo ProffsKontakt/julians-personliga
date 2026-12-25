@@ -6,6 +6,7 @@
  * per tabell. Regeneras schemat ska den här filen följa med.
  */
 
+import type { Forslag } from '../jarvis/forslag';
 import type { Innehall, Kostnad } from '../types';
 
 export type AccountType = 'ISK' | 'KF' | 'AF' | 'PENSION' | 'SPAR' | 'ANNAT';
@@ -201,6 +202,9 @@ export type FragaRow = {
   kurs: number;
   valuta: string;
   kallor: { titel: string; url: string }[];
+  /** Frågan och dess följdfrågor delar tråd. */
+  trad: string;
+  forslag: Forslag | null;
 }
 
 export type SamtalRow = {
@@ -212,6 +216,7 @@ export type SamtalRow = {
   svar: string;
   belopp: Record<string, number>;
   kallor: { titel: string; url: string }[];
+  forslag: Forslag | null;
 }
 
 export type ExerciseRow = {

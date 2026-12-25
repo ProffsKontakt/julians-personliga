@@ -256,6 +256,15 @@ do $$ begin
     raise exception 'en okänd bedömning godtogs' using errcode = 'P0001';
   exception when check_violation then null; end;
 end $$;
+-- En fråga får en egen tråd, och förslagen är ett objekt.
+do $$ begin
+  assert (select trad is not null and forslag is null from fragor), 'frågan saknar tråd';
+  update fragor set forslag = '{"amne": "kapital", "fragor": ["Varför?"]}';
+  begin
+    update fragor set forslag = '["Varför?"]';
+    raise exception 'förslag i fel form godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+end $$;
 -- Samtalet med Jarvis: en tom fråga är ingen fråga.
 insert into samtal (user_id, fraga, svar) values (auth.uid(), 'Hur går det?', 'Bra.');
 do $$ begin

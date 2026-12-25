@@ -210,6 +210,8 @@ Reglerna står i `components/charts.tsx` och gäller varje nytt diagram:
 ## Anthropic-anrop
 
 - Modell: `claude-opus-5` (konstanten `MODEL` i `lib/anthropic.ts`).
+- Följdfrågorna under ett svar skrivs av `SNABB` (`claude-haiku-5-5`), den billigaste modellen,
+  i `lib/foljdfragor.ts`. Den får frågan och svaret, aldrig underlaget, och beloppen är utbytta.
 - Strukturerad utdata via `messages.parse()` + `zodOutputFormat`, i
   `output_config.format`. Inte det utfasade `output_format`.
 - Zod-scheman använder `.nullable()`, aldrig `.optional()` — strikta JSON-scheman
@@ -393,6 +395,9 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
   varje ord måste finnas i samma samtal. Namnen på belopp ger aldrig träffar.
 - Jarvis får med sig de tre äldre svar som ligger närmast frågan (`samtalsminne()`). Ett svar från en annan dag går
   alltid genom `utanBelopp()`: `{{innehav.3.varde}}` kan vara ett annat innehav i dag.
+- **Förslagen under ett svar är två uppsättningar om fyra** (`lib/jarvis/forslag.ts`): följdfrågor på svaret, och fyra
+  om något annat. Följdfrågorna skrivs efter att svaret visats och sparats, och strömmas som `forslag`. Går det fel blir
+  det inga, och svaret står kvar. De allmänna är fasta och väljs i kod, utifrån `amne` och vad som finns inlagt.
 - `<JarvisProvider>` ligger i layouten så att ett svar överlever ett flikbyte. `Ruta` hämtas först när den öppnas.
 - `lib/modellstrom.ts` och `useStromsvar()` delas med frågorna om ett papper.
 
@@ -490,7 +495,8 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
     sidan läses svaret ur `fragor` med det id telefonen själv valt. Bara andelar skickas med.
   - Svaret ritas med `dela()` i `svar.ts`, aldrig som HTML. Bedömningen är första raden, och en
     rad som inte är Köp, Vänta eller Avstå ger ingen märkning.
-  - Tidigare frågor om samma papper följer med, de fem senaste. Underlaget ligger först, så att det
+  - En fråga och dess följdfrågor delar `fragor.trad` och ligger i samma kort. Tidigare frågor om samma papper
+    följer med, de fem senaste, och tråden som följs upp sist (`minnesordning()`). Underlaget ligger först, så att det
     kan läsas ur modellens minne. Lägg aldrig något som ändras per fråga före det.
 - **Handelstestet** (`/kapital/simulering`, `lib/simulering/`) provar en trendregel bakåt till 1999. `regel.ts` är ren
   och testad, bara `hamta.ts` pratar med Tiingo och ECB.
@@ -498,6 +504,7 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
     En ny regel är ett nytt test med ett nytt slutprov, inte en justering av den här.
   - Beskedet räknas på månadsslutet och affären görs dagen efter. `test/simulering.test.mjs` fäller en regel som ser framtiden.
   - Tiingos villkor gäller eget bruk: bara kontot i `TIINGO_ANVANDARE` når kurserna, och de får aldrig in i repot.
+    Gratisplanen tillåter inte att kurser eller resultat sparas, inte ens i en cache. Därför räknas testet om varje gång.
   - En lucka eller ett orimligt hopp i kurserna stoppar testet. Yahoo förbjuder automatisk hämtning och används inte.
   - Appen lägger aldrig en order.
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når

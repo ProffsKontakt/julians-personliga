@@ -13,24 +13,26 @@ export function useSamtal(a: Analys) {
   const { ready, marknad } = useStore();
   const { fragor: las, raderaFraga } = marknad;
   const { varden, svar: fondsvar, placerat, andelar } = usePortfolj();
-  const { rader, setRader, pagar, fel, skicka } = useStromsvar<Fraga>({
+  const { rader, setRader, pagar, forslagTill, fel, skicka } = useStromsvar<Fraga>({
     nyckel: 'jarvis.fraga',
     plats: a.id,
     url: '/api/analys/fraga',
     redo: ready,
     las: useCallback(() => las(a.id), [las, a.id]),
-    tillRad: (id, fraga, { svar, bedomning, kallor }) => ({
+    tillRad: (id, fraga, { svar, bedomning, kallor }, _, trad) => ({
       id, skapad: new Date().toISOString(), papper: a.id, typ: a.typ, namn: a.namn, fraga,
-      svar, bedomning, kurs: a.kurs.senast, valuta: a.valuta, kallor,
+      svar, bedomning, kurs: a.kurs.senast, valuta: a.valuta, kallor, trad: trad ?? id, forslag: null,
     }),
   });
 
-  function fraga(text: string, horisont: [number, number]) {
+  /** `trad` är tråden en följdfråga hör till. */
+  function fraga(text: string, horisont: [number, number], trad?: string) {
     const agd = agande(varden, fondsvar, a);
     return skicka(text, {
       typ: a.typ,
       papper: a.id,
       horisont,
+      trad,
       ...andelar(),
       agd: placerat > 0 ? { direkt: agd.direkt / placerat, fonder: agd.fonder / placerat } : {},
     });
@@ -46,5 +48,5 @@ export function useSamtal(a: Analys) {
     }
   }
 
-  return { fragor: rader, pagar, fel, fraga, radera };
+  return { fragor: rader, pagar, forslagTill, fel, fraga, radera };
 }

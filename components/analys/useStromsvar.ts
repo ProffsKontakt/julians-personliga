@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Strangrad } from '@/lib/analys/svar';
+import type { Forslag } from '@/lib/jarvis/forslag';
 
 /** Servern ger upp före det här. */
 const LANGST = 5 * 60_000;
@@ -11,6 +12,8 @@ export interface Pagar {
   id: string;
   /** `null` när sidan öppnats på nytt: frågan står inte i telefonen. */
   fraga: string | null;
+  /** Tråden den följer upp, om den gör det. */
+  trad?: string;
   svar: string;
   lage: 'tanker' | 'soker' | 'skriver' | 'vantar';
   /** Kronorna som svaret får hänvisa till, när rutten skickar dem. */
@@ -18,8 +21,14 @@ export interface Pagar {
 }
 export type Klar = Extract<Strangrad, { t: 'klar' }>;
 
+interface Vantar {
+  id: string;
+  plats: string;
+  start: number;
+  trad?: string;
+}
 /** Vilken fråga som väntar på svar, om sidan lämnas medan det skrivs. */
-function minns(nyckel: string, v: { id: string; plats: string; start: number }) {
+function minns(nyckel: string, v: Vantar) {
   try {
     window.localStorage.setItem(nyckel, JSON.stringify(v));
   } catch {
@@ -34,7 +43,7 @@ function glom(nyckel: string, id: string) {
     /* privat läge */
   }
 }
-export function vantande(nyckel: string): { id: string; plats: string; start: number } | null {
+export function vantande(nyckel: string): Vantar | null {
   try {
     const m = JSON.parse(window.localStorage.getItem(nyckel) ?? 'null');
     return m && Date.now() - m.start < LANGST ? m : null;
@@ -47,7 +56,7 @@ export function vantande(nyckel: string): { id: string; plats: string; start: nu
  * Frågor vars svar strömmas och sparas på servern. Bryts strömmen, eller lämnas
  * sidan, läses det sparade svaret i stället.
  */
-export function useStromsvar<R extends { id: string }>({
+export function useStromsvar<R extends { id: string; forslag: Forslag | null }>({
   nyckel,
   plats,
   url,
@@ -64,13 +73,15 @@ export function useStromsvar<R extends { id: string }>({
   redo: boolean;
   /** Det sparade samtalet, äldst först. Måste vara stabil mellan renderingar. */
   las: () => Promise<R[]>;
-  tillRad: (id: string, fraga: string, klar: Klar, belopp: Record<string, number>) => R;
+  tillRad: (id: string, fraga: string, klar: Klar, belopp: Record<string, number>, trad?: string) => R;
   /** Ett svar är sparat, även om man hunnit byta samtal. Måste vara stabil. */
   vidKlar?: () => void;
 }) {
   const [rader, setRader] = useState<R[] | null>(null);
   const [pagar, setPagar] = useState<Pagar | null>(null);
   const [fel, setFel] = useState<string | null>(null);
+  /** Svaret som följdfrågorna just nu skrivs till. */
+  const [forslagTill, setForslagTill] = useState<string | null>(null);
   const kvar = useRef(true);
   const nu = useRef(plats);
   /** Frågan som den här sidan själv väntar på, så att den aldrig bevakas två gånger. */
@@ -90,6 +101,7 @@ export function useStromsvar<R extends { id: string }>({
     setRader(null);
     setPagar(null);
     setFel(null);
+    setForslagTill(null);
   }, [plats]);
 
   const lasOm = useCallback(async () => {
@@ -98,15 +110,30 @@ export function useStromsvar<R extends { id: string }>({
     return r;
   }, [las, galler]);
 
+  const slapp = useCallback((id: string) => setForslagTill((f) => (f === id ? null : f)), []);
+  /** Svaret finns men inte följdfrågorna. De sparas någon sekund senare, så läs om en gång. */
+  const vantaForslag = useCallback(
+    async (id: string) => {
+      setForslagTill(id);
+      await new Promise((klar) => setTimeout(klar, PAUS));
+      if (galler()) await lasOm().catch(() => null);
+      slapp(id);
+    },
+    [lasOm, galler, slapp],
+  );
+
   /** Strömmen bröts, men servern skriver klart. Titta tills svaret ligger där. */
   const vanta = useCallback(
     async (id: string, start: number) => {
       while (galler() && Date.now() - start < LANGST) {
         const r = await lasOm().catch(() => null);
-        if (r?.some((x) => x.id === id)) {
+        const rad = r?.find((x) => x.id === id);
+        if (rad) {
           glom(nyckel, id);
           vidKlar?.();
-          if (galler()) setPagar(null);
+          if (!galler()) return;
+          setPagar(null);
+          if (!rad.forslag) await vantaForslag(id);
           return;
         }
         await new Promise((klar) => setTimeout(klar, PAUS));
@@ -116,7 +143,7 @@ export function useStromsvar<R extends { id: string }>({
       setPagar(null);
       setFel('Svaret blev aldrig klart. Ställ frågan igen.');
     },
-    [lasOm, nyckel, galler, vidKlar],
+    [lasOm, nyckel, galler, vidKlar, vantaForslag],
   );
 
   useEffect(() => {
@@ -127,7 +154,7 @@ export function useStromsvar<R extends { id: string }>({
         if (!m || m.plats !== plats || !galler()) return;
         if (r.some((x) => x.id === m.id)) return glom(nyckel, m.id);
         const redan = egen.current?.id === m.id ? egen.current : null;
-        setPagar((p) => p ?? { id: m.id, fraga: redan?.fraga ?? null, svar: '', lage: 'vantar' });
+        setPagar((p) => p ?? { id: m.id, fraga: redan?.fraga ?? null, trad: m.trad, svar: '', lage: 'vantar' });
         if (redan) return;
         egen.current = { id: m.id, fraga: null };
         void vanta(m.id, m.start);
@@ -135,12 +162,12 @@ export function useStromsvar<R extends { id: string }>({
       .catch((e) => galler() && setFel(e instanceof Error ? e.message : 'Frågorna gick inte att läsa.'));
   }, [redo, lasOm, vanta, nyckel, plats, galler]);
 
-  async function skicka(text: string, kropp: object) {
+  async function skicka(text: string, kropp: { trad?: string; [falt: string]: unknown }) {
     const id = crypto.randomUUID();
     const start = Date.now();
     setFel(null);
-    setPagar({ id, fraga: text, svar: '', lage: 'tanker' });
-    minns(nyckel, { id, plats, start });
+    setPagar({ id, fraga: text, trad: kropp.trad, svar: '', lage: 'tanker' });
+    minns(nyckel, { id, plats, start, trad: kropp.trad });
     egen.current = { id, fraga: text };
     const andra = (del: Partial<Pagar>) => galler() && setPagar((p) => p && { ...p, ...del });
     const avbryt = (message: string) => {
@@ -153,6 +180,7 @@ export function useStromsvar<R extends { id: string }>({
     let skrivet = '';
     let belopp = {};
     let klar = false;
+    let sparad = false;
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -173,28 +201,38 @@ export function useStromsvar<R extends { id: string }>({
         } else if (rad.t === 'text') {
           skrivet += rad.v;
           andra({ svar: skrivet, lage: 'skriver' });
+        } else if (rad.t === 'forslag') {
+          sparad = false;
+          if (!galler()) return;
+          setRader((r) => r && r.map((x) => (x.id === id ? { ...x, forslag: rad.v } : x)));
+          slapp(id);
         } else if (rad.t === 'fel') {
           return avbryt(rad.message);
         } else if (rad.t === 'klar') {
           klar = true;
+          sparad = rad.sparad;
           glom(nyckel, id);
           vidKlar?.();
           if (!galler()) return;
-          setRader((r) => [...(r ?? []).filter((x) => x.id !== id), tillRad(id, text, rad, belopp)]);
+          setRader((r) => [...(r ?? []).filter((x) => x.id !== id), tillRad(id, text, rad, belopp, kropp.trad)]);
           setPagar(null);
+          setForslagTill(id);
           if (rad.avkortad) setFel('Tiden tog slut innan hela svaret var skrivet.');
           else if (!rad.sparad) setFel('Svaret gick inte att spara. Det försvinner när du lämnar sidan.');
         }
       }
+      sparad = false;
     } catch {
       // Låst telefon eller tappad täckning. Svaret görs klart på servern.
     }
-    if (klar || !galler()) return;
+    // Bröts strömmen mellan svaret och följdfrågorna ligger de snart i databasen.
+    if (klar) return void (sparad && galler() ? await vantaForslag(id) : slapp(id));
+    if (!galler()) return;
     andra({ lage: 'vantar' });
     await vanta(id, start);
   }
 
-  return { rader, setRader, pagar, fel, skicka };
+  return { rader, setRader, pagar, forslagTill, fel, skicka };
 }
 
 /** Strömmen som rader. En rad kan komma delad mitt i ett tecken. */
