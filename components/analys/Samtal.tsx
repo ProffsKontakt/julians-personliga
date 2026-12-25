@@ -14,7 +14,8 @@ import { HOGST_TECKEN } from '@/lib/analys/underlag';
 import { HORISONT_MAX } from '@/lib/marknad/tipsfraga';
 import { num, pct, today } from '@/lib/utils';
 import Svarstext from './Svarstext';
-import type { Pagar, useSamtal } from './useSamtal';
+import type { useSamtal } from './useSamtal';
+import type { Pagar } from './useStromsvar';
 
 export const BEDOMNING: Record<Bedomning, [string, string]> = {
   kop: ['Köp', 'var(--accent)'],

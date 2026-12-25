@@ -39,18 +39,9 @@ const rad = (v: unknown, langd = 80): string | null =>
   typeof v === 'string' && v.trim() ? v.replace(/\s+/g, ' ').trim().slice(0, langd) : null;
 const procent = (v: number) => `${(v * 100).toFixed(1).replace('.', ',')} %`;
 
-/**
- * Portföljen i andelar, färdig att visa för modellen. Kroppen kommer från
- * webbläsaren, så bara kända fält går vidare. `null` när det inte är en lista.
- */
-export function portfoljtext(kropp: unknown, tom: string): string | null {
-  const k = kropp as { innehav?: unknown; sektorer?: unknown; lander?: unknown; bolag?: unknown } | null;
-  if (!Array.isArray(k?.innehav)) return null;
-  const innehav = k.innehav.slice(0, 40).flatMap((h) => {
-    const namn = rad(h?.namn);
-    const a = andel(h?.andel);
-    return namn && a !== null ? [`- ${namn} · ${rad(h.sort, 10) ?? 'okänt'} · ${procent(a)} · ${rad(h.valuta, 3) ?? ''}`] : [];
-  });
+/** Vad fonderna innehåller, i andelar av portföljen. */
+export function genomlysningstext(kropp: unknown): string[] {
+  const k = kropp as { sektorer?: unknown; lander?: unknown; bolag?: unknown } | null;
   const fordelning = (v: unknown) =>
     (Array.isArray(v) ? v : [])
       .slice(0, 12)
@@ -60,12 +51,29 @@ export function portfoljtext(kropp: unknown, tom: string): string | null {
         return namn && a !== null ? [`${namn} ${procent(a)}`] : [];
       })
       .join(', ');
-  const [sektorer, lander, bolag] = [k.sektorer, k.lander, k.bolag].map(fordelning);
+  const [sektorer, lander, bolag] = [k?.sektorer, k?.lander, k?.bolag].map(fordelning);
   return [
-    innehav.length ? `Portföljen, i andelar:\n${innehav.join('\n')}` : tom,
     ...(sektorer ? [`Sektorer genom fonderna: ${sektorer}`] : []),
     ...(lander ? [`Länder genom fonderna: ${lander}`] : []),
     ...(bolag ? [`Största bolagen genom fonderna, minst: ${bolag}`] : []),
+  ];
+}
+
+/**
+ * Portföljen i andelar, färdig att visa för modellen. Kroppen kommer från
+ * webbläsaren, så bara kända fält går vidare. `null` när det inte är en lista.
+ */
+export function portfoljtext(kropp: unknown, tom: string): string | null {
+  const k = kropp as { innehav?: unknown } | null;
+  if (!Array.isArray(k?.innehav)) return null;
+  const innehav = k.innehav.slice(0, 40).flatMap((h) => {
+    const namn = rad(h?.namn);
+    const a = andel(h?.andel);
+    return namn && a !== null ? [`- ${namn} · ${rad(h.sort, 10) ?? 'okänt'} · ${procent(a)} · ${rad(h.valuta, 3) ?? ''}`] : [];
+  });
+  return [
+    innehav.length ? `Portföljen, i andelar:\n${innehav.join('\n')}` : tom,
+    ...genomlysningstext(kropp),
   ].join('\n');
 }
 

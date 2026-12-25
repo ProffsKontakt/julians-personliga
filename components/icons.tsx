@@ -64,6 +64,14 @@ export const IconSparkle = ({ className, style }: P) => (
   </svg>
 );
 
+/** Jarvis: en kärna med ett varv runt, som reaktorn på Hem. */
+export const IconJarvis = ({ className, style }: P) => (
+  <svg {...base(className, style)}>
+    <circle cx="12" cy="12" r="3.1" />
+    <path d="M5.2 8.1a7.8 7.8 0 0 1 5.4-3.75M13.4 4.35a7.8 7.8 0 0 1 5.4 3.75M19.6 10.3a7.8 7.8 0 0 1-1.9 6.9M15.4 19a7.8 7.8 0 0 1-6.8 0M6.3 17.2a7.8 7.8 0 0 1-1.9-6.9" />
+  </svg>
+);
+
 export const IconBulb = ({ className, style }: P) => (
   <svg {...base(className, style)}>
     <path d="M9 17.25h6M10 20.5h4" />

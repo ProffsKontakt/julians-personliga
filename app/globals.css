@@ -871,6 +871,14 @@ body:has(.k-sheet.-translate-y-full) .glas {
     inset 1px 0 0 rgb(255 255 255 / 0.2),
     -30px 0 80px rgb(0 0 0 / 0.55);
 }
+/* Rubriken och foten som panelen rullar under. Utan panelens sken, annars syns skarven. */
+.sidopanel:has(.panelkant) {
+  background: #0e1116;
+}
+.panelkant {
+  background: #0e1116;
+  box-shadow: inset 1px 0 0 rgb(255 255 255 / 0.2);
+}
 .sidopanel[open] {
   animation: fran-hoger 420ms cubic-bezier(0.32, 0.72, 0, 1);
 }

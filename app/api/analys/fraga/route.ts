@@ -1,9 +1,9 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { after } from 'next/server';
 import { analysen, gruppFor } from '@/lib/analys/hamta';
-import { delaBedomning, Svarssamlare, type Strangrad } from '@/lib/analys/svar';
+import { delaBedomning } from '@/lib/analys/svar';
 import { pappersunderlag, tolkaPapperfraga, type Papperfraga } from '@/lib/analys/underlag';
-import { client, errorResponse, MODEL } from '@/lib/anthropic';
+import { client, errorResponse } from '@/lib/anthropic';
+import { fragaModellen, stromsvar, type Las } from '@/lib/modellstrom';
 import { supabaseServer, requireUser } from '@/lib/supabase/server';
 import { today } from '@/lib/utils';
 
@@ -52,8 +52,6 @@ SVARET
 - Bara rubriker med ##, punktlistor med - och **fetstil**. Inga tabeller, länkar eller tankstreck.
 - Inga brasklappar om att tala med en rådgivare.`;
 
-type Las = (rad: Strangrad) => void;
-
 export async function POST(request: Request) {
   try {
     const auth = await requireUser();
@@ -65,49 +63,10 @@ export async function POST(request: Request) {
     const anthropic = client();
     const db = await supabaseServer();
 
-    let ut: Las = () => {};
-    const jobb = svara(anthropic, db, auth.userId, fraga, (rad) => ut(rad)).catch(async (e): Promise<void> => {
-      const { message } = (await errorResponse(e).json()) as { message: string };
-      ut({ t: 'fel', message });
-    });
-    // Svaret görs klart och sparas även om telefonen låses.
-    after(jobb);
-    return new Response(
-      strom((las) => (ut = las), jobb),
-      { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' } },
-    );
+    return stromsvar((ut) => svara(anthropic, db, auth.userId, fraga, ut));
   } catch (error) {
     return errorResponse(error);
   }
-}
-
-/** En rad JSON i taget. Pulsen håller Safari kvar medan modellen tänker. */
-function strom(lyssna: (las: Las) => void, jobb: Promise<void>): ReadableStream<Uint8Array> {
-  const kod = new TextEncoder();
-  let puls: ReturnType<typeof setInterval>;
-  return new ReadableStream({
-    start(c) {
-      const las: Las = (rad) => {
-        try {
-          c.enqueue(kod.encode(`${JSON.stringify(rad)}\n`));
-        } catch {
-          // Mottagaren är borta. Svaret sparas ändå.
-        }
-      };
-      lyssna(las);
-      las({ t: 'puls' });
-      puls = setInterval(() => las({ t: 'puls' }), 10_000);
-      void jobb.then(() => {
-        clearInterval(puls);
-        try {
-          c.close();
-        } catch {
-          // Redan stängd.
-        }
-      });
-    },
-    cancel: () => clearInterval(puls),
-  });
 }
 
 async function svara(
@@ -140,41 +99,13 @@ async function svara(
     { role: 'user', content: `${f.person}\n\nFrågan: ${f.fraga}` },
   ];
 
-  const samlare = new Svarssamlare();
-  let sokt = 0;
-  let avkortad = false;
-  const slut = start + BUDGET;
-  for (;;) {
-    const signal = AbortSignal.timeout(Math.max(slut - Date.now(), 1));
-    const strom = anthropic.messages.stream(
-      {
-        model: MODEL,
-        max_tokens: 16_000,
-        system: SYSTEM,
-        output_config: { effort: 'medium' },
-        tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: Math.max(SOKNINGAR - sokt, 1) }],
-        messages,
-      },
-      { signal, maxRetries: 1 },
-    );
-    try {
-      for await (const h of strom) for (const rad of samlare.ta(h)) ut(rad);
-      const svar = await strom.finalMessage();
-      if (svar.stop_reason === 'refusal') throw new Error('Modellen avböjde att svara på den här frågan.');
-      avkortad = svar.stop_reason === 'max_tokens';
-      sokt += svar.usage.server_tool_use?.web_search_requests ?? 0;
-      if (svar.stop_reason !== 'pause_turn') break;
-      messages.push({ role: 'assistant', content: svar.content });
-    } catch (e) {
-      if (!signal.aborted) throw e;
-      // Tiden tog slut. Det som hann skrivas är riktigt och visas, om det är något att läsa.
-      if (samlare.text.length < 400) throw new Error('Svaret tog för lång tid och avbröts. Försök igen.');
-      avkortad = true;
-      break;
-    }
-  }
+  const { text: allt, kallor, sokt, avkortad } = await fragaModellen(
+    anthropic,
+    { system: SYSTEM, messages, effort: 'medium', sokningar: SOKNINGAR, slut: start + BUDGET, minst: 400 },
+    ut,
+  );
 
-  const { bedomning, text } = delaBedomning(samlare.text);
+  const { bedomning, text } = delaBedomning(allt);
   if (!text) throw new Error('Svaret blev tomt. Försök igen.');
   const { error } = await db.from('fragor').insert({
     id: f.id,
@@ -187,9 +118,9 @@ async function svara(
     bedomning,
     kurs: analys.kurs.senast,
     valuta: analys.valuta,
-    kallor: samlare.kallor,
+    kallor,
   });
   if (error) console.error('fragor', error.code, error.message);
   console.info('fraga', { typ: f.typ, sokt, avkortad, sekunder: Math.round((Date.now() - start) / 1000) });
-  ut({ t: 'klar', svar: text, bedomning, kallor: samlare.kallor, sparad: !error, avkortad });
+  ut({ t: 'klar', svar: text, bedomning, kallor, sparad: !error, avkortad });
 }

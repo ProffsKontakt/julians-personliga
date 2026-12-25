@@ -11,7 +11,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { avanza, fragaMarknad, gammaltTips } from './avanza.mjs';
-import { modell } from './modell.mjs';
+import { modell, tillJarvis } from './modell.mjs';
 
 const PORT = Number(process.env.STUB_PORT ?? 54999);
 const databaser = new Map();
@@ -29,6 +29,7 @@ const nere = new Set();
 const FORVAL = {
   tips: () => TIPSFORVAL(),
   fragor: () => ({ skapad: new Date().toISOString() }),
+  samtal: () => ({ skapad: new Date().toISOString() }),
   konton: () => ({ saldo_satt: new Date().toISOString() }),
 };
 /** Som databasens funktion med samma namn, för det testerna behöver. */
@@ -208,6 +209,8 @@ http
       }
 
       if (url.pathname.startsWith('/anthropic')) return modell(kropp, res);
+      // Det Jarvis fick läsa, per fråga, så att testerna kan leta efter det som inte får vara med.
+      if (url.pathname.startsWith('/jarvis/')) return svara(tillJarvis.get(decodeURIComponent(url.pathname.slice(8))) ?? null);
 
       // Riksbanken nekar alltid i testerna, så reserven är det som provas.
       if (url.pathname.startsWith('/riksbank')) return svara({ message: 'Rate limit is exceeded.' }, 429);
@@ -321,6 +324,7 @@ http
           const papper = url.searchParams.get('papper')?.slice(3);
           return svara(rader.filter((r) => !papper || r.papper === papper).toReversed());
         }
+        if (tabell === 'samtal') return svara(rader.toReversed().slice(0, Number(url.searchParams.get('limit'))));
         // Som databasen: högst 1 000 rader, utan att säga till.
         const fran = Number(url.searchParams.get('offset') ?? 0);
         return svara(rader.slice(fran, fran + 1000));
@@ -340,6 +344,10 @@ http
         return svara([]);
       }
       if (req.method === 'DELETE') {
+        if (tabell === 'samtal' && id === 'not.is.null') {
+          db.samtal = [];
+          return svara([]);
+        }
         // Frånkoppling: company_id=eq.X&ursprung=eq.crm
         if (url.searchParams.get('ursprung') === 'eq.crm') {
           db[tabell] = rader.filter((r) => r.ursprung !== 'crm');

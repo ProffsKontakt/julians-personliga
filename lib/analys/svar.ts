@@ -11,6 +11,8 @@ export type Strangrad =
   /** Modellen söker. Det som skrevs före var inte svaret. */
   | { t: 'sok' }
   | { t: 'text'; v: string }
+  /** Kronorna som svaret får hänvisa till. De går bara till telefonen, aldrig till modellen. */
+  | { t: 'belopp'; v: Record<string, number> }
   | { t: 'klar'; svar: string; bedomning: Bedomning | null; kallor: Kalla[]; sparad: boolean; avkortad: boolean }
   | { t: 'fel'; message: string };
 

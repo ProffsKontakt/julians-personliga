@@ -59,6 +59,26 @@ async function pappersvar(fraga, res, e, svar) {
   res.end();
 }
 
+export const tillJarvis = new Map();
+
+/** Jarvis svarar med ett belopp som inte finns och ett som delas mitt i namnet. */
+async function jarvissvar(fraga, res, e, svar) {
+  const sist = fraga.messages.at(-1).content.split('\n\n').at(-1);
+  tillJarvis.set(sist, { system: fraga.system, messages: fraga.messages });
+  e('message_start', { message: { ...svar, content: [], stop_reason: null } });
+  e('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+  const manad = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit' }).format();
+  const delar = [`Ni har sålt för {{bolag.${manad}`, '.ordervarde}} den här månaden.\n\n- **Trenden** är', ' för kort.\n- Påhittat: {{mal.hittepa}}'];
+  for (const text of delar) {
+    e('content_block_delta', { index: 0, delta: { type: 'text_delta', text } });
+    await new Promise((klar) => setTimeout(klar, sist.includes('långsamt') ? 900 : 30));
+  }
+  e('content_block_stop', { index: 0 });
+  e('message_delta', { delta: { stop_reason: 'end_turn' }, usage });
+  e('message_stop', {});
+  res.end();
+}
+
 export function modell(fraga, res) {
   const svar = { id: 'm', type: 'message', role: 'assistant', model: 'x', usage };
   if (fraga.stream) {
@@ -66,6 +86,7 @@ export function modell(fraga, res) {
     const e = (type, o) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`);
     const kalla = { type: 'web_search_result_location', url: 'https://example.com/a', title: 'En källa', cited_text: 'x', encrypted_index: 'y' };
     if (String(fraga.system).includes('BEDÖMNING')) return void pappersvar(fraga, res, e, svar);
+    if (String(fraga.system).startsWith('Du är Jarvis')) return void jarvissvar(fraga, res, e, svar);
     e('message_start', { message: { ...svar, content: [], stop_reason: null } });
     e('content_block_start', { index: 0, content_block: { type: 'text', text: '', citations: [] } });
     e('content_block_delta', { index: 0, delta: { type: 'text_delta', text: UNDERLAG } });

@@ -14,11 +14,17 @@ export default function Sidopanel({
   onClose,
   etikett,
   children,
+  rubrik,
+  fot,
 }: {
   opened: boolean;
   onClose: () => void;
   etikett: string;
   children: ReactNode;
+  /** Till vänster om krysset. */
+  rubrik?: ReactNode;
+  /** Ligger kvar i underkanten, ovanför tangentbordet. */
+  fot?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const start = useRef<{ x: number; y: number } | null>(null);
@@ -42,6 +48,27 @@ export default function Sidopanel({
     }, 260);
     return () => clearTimeout(id);
   }, [opened]);
+
+  // Tangentbordet på iPhone lägger sig över sidan utan att ändra dess höjd.
+  // Panelen följer därför den del av skärmen som faktiskt syns.
+  const harFot = fot !== undefined;
+  useEffect(() => {
+    const syns = window.visualViewport;
+    if (!harFot || !opened || !syns) return;
+    const el = ref.current!;
+    const passa = () => {
+      const tangentbord = window.innerHeight - syns.height > 80 && syns.scale === 1;
+      el.style.height = tangentbord ? `${syns.height}px` : '';
+      el.style.top = tangentbord ? `${syns.offsetTop}px` : '';
+    };
+    passa();
+    syns.addEventListener('resize', passa);
+    syns.addEventListener('scroll', passa);
+    return () => {
+      syns.removeEventListener('resize', passa);
+      syns.removeEventListener('scroll', passa);
+    };
+  }, [harFot, opened]);
 
   return (
     <dialog
@@ -67,8 +94,13 @@ export default function Sidopanel({
         if (dx > 80 && dx > dy * 2) onClose();
       }}
     >
-      <div className="px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
-        <div className="flex justify-end">
+      <div
+        className={`px-5 ${harFot ? 'flex min-h-full flex-col' : 'pt-[max(1rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]'}`}
+      >
+        <div
+          className={`flex items-center justify-between ${harFot ? 'panelkant sticky top-0 z-10 -mx-5 px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1' : ''}`}
+        >
+          <div className="min-w-0">{rubrik}</div>
           <button
             type="button"
             onClick={onClose}
@@ -80,7 +112,10 @@ export default function Sidopanel({
             </svg>
           </button>
         </div>
-        {children}
+        {harFot ? <div className="flex flex-1 flex-col justify-end">{children}</div> : children}
+        {harFot && (
+          <div className="panelkant sticky bottom-0 z-10 -mx-5 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{fot}</div>
+        )}
       </div>
     </dialog>
   );

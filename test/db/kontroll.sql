@@ -256,6 +256,14 @@ do $$ begin
     raise exception 'en okänd bedömning godtogs' using errcode = 'P0001';
   exception when check_violation then null; end;
 end $$;
+-- Samtalet med Jarvis: en tom fråga är ingen fråga.
+insert into samtal (user_id, fraga, svar) values (auth.uid(), 'Hur går det?', 'Bra.');
+do $$ begin
+  begin
+    insert into samtal (user_id, fraga, svar) values (auth.uid(), ' ', 'Bra.');
+    raise exception 'en tom fråga godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+end $$;
 -- Tankar: en rubrik krävs, och läget är ett av tre.
 insert into tankar (user_id, rubrik) values (auth.uid(), 'En tanke');
 do $$ begin
@@ -296,6 +304,7 @@ do $$ begin
   assert (select count(*) from mal) = 0, 'B ser A:s mål';
   assert (select count(*) from tankar) = 0, 'B ser A:s tankar';
   assert (select count(*) from fragor) = 0, 'B ser A:s frågor';
+  assert (select count(*) from samtal) = 0, 'B ser A:s samtal med Jarvis';
   assert (select count(*) from storage.objects) = 0, 'B ser A:s kvittobilder';
   begin
     insert into companies (user_id, namn) values ('00000000-0000-0000-0000-00000000000a', 'X');

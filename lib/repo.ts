@@ -72,6 +72,7 @@ const TABELLER = [
   'kapital_historik',
   'tips',
   'fragor',
+  'samtal',
   'omvarldsbilder',
   'receipts',
   'receipt_items',

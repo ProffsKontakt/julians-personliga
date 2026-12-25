@@ -203,6 +203,16 @@ export type FragaRow = {
   kallor: { titel: string; url: string }[];
 }
 
+export type SamtalRow = {
+  id: string;
+  user_id: string;
+  skapad: string;
+  fraga: string;
+  svar: string;
+  belopp: Record<string, number>;
+  kallor: { titel: string; url: string }[];
+}
+
 export type ExerciseRow = {
   id: string;
   user_id: string;
@@ -381,6 +391,7 @@ export type Database = {
       marknad: Table<MarknadRow>;
       tips: Table<TipsRow>;
       fragor: Table<FragaRow>;
+      samtal: Table<SamtalRow>;
       exercises: Table<ExerciseRow>;
       programs: Table<ProgramRow>;
       workouts: Table<WorkoutRow, WorkoutRels>;
