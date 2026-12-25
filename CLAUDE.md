@@ -221,8 +221,10 @@ Reglerna står i `components/charts.tsx` och gäller varje nytt diagram:
 
 ## Datalagret
 
-**Supabase (Postgres), eu-north-1.** Inloggning med mejl och lösenord, ett enda
-konto. En trigger på `auth.users` avvisar registrering med annan adress.
+**Supabase (Postgres), eu-north-1.** Inloggning med mejl och lösenord, några få
+konton som inte ser varandras data. En trigger på `auth.users` avvisar varje adress som inte står i
+`private.tillatna`. Rätten att nå hubben är skild från kontot och ligger i `private.hubbehorig`;
+både rutten och `synka_hubben()` kräver den. Ett nytt konto får den aldrig av sig självt.
 
 - `lib/repo.ts` äger varje anrop mot databasen och all kartläggning mellan
   databasens snake_case och domänmodellens camelCase. Vyer pratar aldrig med
@@ -233,8 +235,8 @@ konto. En trigger på `auth.users` avvisar registrering med annan adress.
   migration följa med — enum-värdena finns på båda ställena.
 - Filnamnet börjar med samma versionsnummer som i databasens migrationshistorik.
   Körs något mot databasen ska filen med samma nummer in i repot samtidigt.
-- Ägarens mejladress står bara i databasen. Repot har en platshållare som
-  stänger registreringen helt; skriv aldrig in den riktiga adressen här.
+- Mejladresser står bara i databasen. I en ny databas är listan tom och registreringen
+  stängd; skriv aldrig in en riktig adress här.
 
 ### Fart
 

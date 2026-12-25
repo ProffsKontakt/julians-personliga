@@ -377,6 +377,7 @@ export type Database = {
     };
     Views: { [_ in never]: never };
     Functions: {
+      far_hubben: { Args: Record<never, never>; Returns: boolean };
       synka_hubben: {
         Args: { p_bolag: string; p_affarer: Record<string, unknown>[]; p_kostnader: Record<string, unknown>[] };
         Returns: undefined;

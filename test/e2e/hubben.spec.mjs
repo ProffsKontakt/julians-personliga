@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
-async function loggaIn(page, { kod = true } = {}) {
+async function loggaIn(page, { kod = true, namn = '' } = {}) {
   await page.goto('/login');
-  const email = `${randomUUID()}@example.com`;
+  const email = `${namn}${randomUUID()}@example.com`;
   await page.fill('input[type=email]', email);
   await page.fill('input[type=password]', 'hemligt');
   await page.getByRole('button', { name: 'Logga in' }).click();
@@ -130,4 +130,11 @@ test('bara lösenordet räcker inte för att nå hubben', async ({ page }) => {
   await expect(page.getByRole('alert').filter({ hasText: 'Slå på tvåfaktor under Konto först.' })).toBeVisible();
   const svar = await page.request.post('/api/crm/synk', { data: { bolag: randomUUID() } });
   expect(svar.status()).toBe(403);
+});
+
+test('ett annat konto når inte hubben, inte ens med tvåfaktorskod', async ({ page }) => {
+  await loggaIn(page, { namn: 'kollega' });
+  await page.getByRole('button', { name: 'Koppla', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Ditt konto har inte tillgång till hubben.' })).toBeVisible();
+  await expect(page.getByText('Kopplad till hubben')).toHaveCount(0);
 });

@@ -17,8 +17,13 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { affarer, kostnader } = await hamtaHubben(auth);
+    // Ett eget konto ger inte rätt till bolagets siffror. Frågan ställs innan
+    // hubben kontaktas, och databasen ställer den igen när raderna skrivs.
     const db = await supabaseServer();
+    const { data: far, error: okant } = await db.rpc('far_hubben');
+    if (okant) console.error('far_hubben', okant.code);
+    if (far !== true) throw new HubbFel('Ditt konto har inte tillgång till hubben.', 403);
+    const { affarer, kostnader } = await hamtaHubben(auth);
     const { error } = await db.rpc('synka_hubben', {
       p_bolag: bolag,
       p_affarer: affarer,

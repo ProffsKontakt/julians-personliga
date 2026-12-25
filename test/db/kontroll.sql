@@ -41,11 +41,12 @@ begin
   raise exception 'främmande adress gick att registrera';
 end $$;
 
-alter table auth.users disable trigger endast_tillaten_agare;
+-- En adress i listan går att registrera, oavsett stora bokstäver. Bara A får nå hubben.
+insert into private.tillatna values ('a@example.com'), ('b@example.com');
 insert into auth.users values
-  ('00000000-0000-0000-0000-00000000000a', 'a@example.com'),
+  ('00000000-0000-0000-0000-00000000000a', 'A@example.com'),
   ('00000000-0000-0000-0000-00000000000b', 'b@example.com');
-alter table auth.users enable trigger endast_tillaten_agare;
+insert into private.hubbehorig values ('00000000-0000-0000-0000-00000000000a');
 
 -- A skriver, B och en anonym ser ingenting och kan inte skriva i A:s namn.
 set role authenticated;
@@ -266,8 +267,20 @@ set test.uid = '00000000-0000-0000-0000-00000000000b';
 do $$ begin
   begin
     perform synka_hubben((select id from bolag_a), '[{}]', '[{}]');
-    raise exception 'B kunde synka A:s bolag' using errcode = 'P0002';
-  exception when raise_exception then null; end;
+    raise exception 'B kunde synka utan rätt till hubben' using errcode = 'P0002';
+  exception when insufficient_privilege then null; end;
+  assert not far_hubben(), 'B får nå hubben';
+  begin
+    insert into private.hubbehorig values (auth.uid());
+    raise exception 'B kunde ge sig själv rätt till hubben' using errcode = 'P0002';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform from private.tillatna;
+    raise exception 'B kunde läsa adresslistan' using errcode = 'P0002';
+  exception when insufficient_privilege then null; end;
+  assert (select count(*) from holdings) + (select count(*) from cashflows) + (select count(*) from konton)
+       + (select count(*) from kapital_historik) + (select count(*) from tips) + (select count(*) from marknad)
+       + (select count(*) from deals) + (select count(*) from fixed_costs) = 0, 'B ser A:s siffror';
   assert (select count(*) from omvarldsbilder) = 0, 'B ser A:s omvärldsbild';
   assert (select count(*) from companies) = 0, 'B ser A:s bolag';
   assert (select count(*) from banker) = 0, 'B ser A:s banker';
@@ -284,6 +297,16 @@ do $$ begin
     raise exception 'B kunde lägga en bild i A:s mapp' using errcode = 'P0001';
   exception when insufficient_privilege then null; end;
 end $$;
+
+-- Även med rätt till hubben når B bara sina egna bolag.
+reset role;
+insert into private.hubbehorig values ('00000000-0000-0000-0000-00000000000b');
+set role authenticated;
+do $$ begin
+  assert far_hubben(), 'rätten till hubben syns inte';
+  perform synka_hubben((select id from bolag_a), '[{}]', '[{}]');
+  raise exception 'B kunde synka A:s bolag' using errcode = 'P0002';
+exception when raise_exception then null; end $$;
 
 -- A slår på tvåfaktor: utan angiven kod syns och skrivs ingenting.
 reset role;
@@ -316,6 +339,7 @@ set role anon;
 do $$ begin
   assert vaken(), 'pingen fungerar inte';
   assert not has_function_privilege('synka_hubben(uuid, jsonb, jsonb)', 'execute'), 'anonym får synka';
+  assert not has_function_privilege('far_hubben()', 'execute'), 'anonym får fråga om hubben';
   assert not has_function_privilege('bokfor_handel(jsonb, jsonb)', 'execute'), 'anonym får bokföra köp';
   assert not has_function_privilege('angra_handel(uuid)', 'execute'), 'anonym får ångra köp';
   assert not has_function_privilege('skriv_marknad(papper_slag, jsonb)', 'execute'), 'anonym får skriva marknaden';
