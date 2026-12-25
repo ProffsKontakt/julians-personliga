@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FONSTER, prova, soka } from '../lib/teknik/provning.ts';
+import { billigast, courtaget, klassavgift } from '../lib/teknik/courtage.ts';
 import { lagg, samla, stigande, svensk, tolkaFondljus, tolkaLjus, tolkaVision } from '../lib/teknik/ljus.ts';
 import { gang } from './gang.mjs';
 
@@ -84,4 +85,39 @@ test('veckor och månader: öppning från första dagen, stängning från sista'
   assert.deepEqual(samla(l, 'vecka').map((x) => [x.o, x.c, x.v]), [[5, 9, 2], [9, 4, 2]]);
   assert.deepEqual(samla(l, 'manad').map((x) => [x.o, x.h, x.l, x.c]), [[5, 10, 2, 3], [3, 5, 2, 4]]);
   assert.deepEqual(lagg(l, l.slice(1, 2)), [null, 9, 9, 9]);
+});
+
+test('swing: säljer efter uppgången, köper efter fallet, alltid till nästa öppning', () => {
+  const l = [100, 95, 104, 105, 120, 111, 110, 130].map((c) => stapel(c, c));
+  const u = prova(l, FONSTER.swing.regel(7, 10), 0);
+  // Lägst 95: 105 är 10 procent upp och säljs dagen efter till 120. Högst därefter 120: 111 är 7 procent ner.
+  assert.deepEqual(u.lista.map((a) => [a.in, a.ut, a.inKurs, a.utKurs]), [[0, 4, 100, 120], [6, null, 110, 130]]);
+  nara(u.regel, (120 / 100) * (130 / 110) * 100 - 100);
+  nara(u.behall, 30);
+});
+
+test('swing ser aldrig framtiden, och missar en uppgång som aldrig vänder', () => {
+  const l = gang(400);
+  const r = FONSTER.swing.regel(5, 7);
+  const hela = prova(l, r, 0.002);
+  assert.ok(hela.affarer > 3);
+  assert.deepEqual(prova(l.slice(0, 250), r, 0.002).kurva, hela.kurva.slice(0, 250));
+  const upp = Array.from({ length: 300 }, (_, i) => stapel(100 * 1.003 ** i, 100 * 1.003 ** i));
+  const u = prova(upp, r, 0);
+  assert.equal(u.affarer, 1);
+  assert.ok(u.regel < 9 && u.behall > 100);
+  assert.equal(soka(l, 'swing', 0.002).rutor.length, 36);
+  assert.equal(soka(l.slice(0, 100), 'swing', 0.002), null);
+});
+
+test('courtageklasserna: gränserna stämmer med Avanzas, och minimibeloppet slår igenom', () => {
+  for (const [belopp, klass] of [[15_000, 'mini'], [16_000, 'small'], [45_000, 'small'], [47_000, 'medium'], [143_000, 'medium'], [144_000, 'fast']]) {
+    assert.equal(billigast(belopp), klass, String(belopp));
+  }
+  assert.deepEqual([courtaget('mini', 100), courtaget('mini', 16_000), courtaget('small', 16_000)], [1, 40, 39]);
+  const l = [stapel(100, 100), stapel(100, 100)];
+  const u = prova(l, FONSTER.swing.regel(5, 5), klassavgift('fast', 10_000, 0));
+  nara(u.avgifter, 0.99);
+  nara(u.regel, -0.99);
+  nara(u.regel, u.behall);
 });

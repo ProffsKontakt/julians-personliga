@@ -83,8 +83,29 @@ test('köp- och säljfönster: det bästa väljs på urvalet och mäts på prove
   await page.getByRole('tab', { name: 'Provet' }).click();
   await bild(page, 'graf-fonster');
   // En ny avgift gäller ett nytt prov, så det gamla svaret försvinner.
+  await page.getByLabel('Courtageklass hos Avanza').selectOption('egen');
   await page.getByLabel('Avgift per affär, %').fill('1');
   await expect(page.getByText(/^Bara 5 affärer i provet/)).toHaveCount(0);
+});
+
+test('swing: courtageklasserna räknas med minimibelopp och jämförs', async ({ page }) => {
+  await loggaIn(page);
+  await page.goto('/kapital/graf/aktie/5000');
+  await page.getByRole('tab', { name: 'Swing' }).click();
+  await expect(page.getByText(/från 3 till 20 procent/)).toBeVisible();
+  await page.getByLabel('Startbelopp, kr').fill('16000');
+  await expect(page.getByText(/är Small billigast/)).toBeVisible();
+  await page.getByRole('button', { name: 'Prova alla fönster' }).click();
+  await page.getByRole('button', { name: /^K 7, S 10:/ }).click();
+  const klasser = page.getByLabel('Samma regel i varje courtageklass');
+  for (const namn of ['Mini', 'Small', 'Medium', 'Fast pris']) await expect(klasser.getByText(namn, { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
+  await klasser.scrollIntoViewIfNeeded();
+  await bild(page, 'graf-swing');
+  // Klasserna gäller bara svenska aktier. Bolag 2 handlas i dollar.
+  await page.goto('/kapital/graf/aktie/5001');
+  await expect(page.getByLabel('Avgift per affär, %')).toBeVisible();
+  await expect(page.getByLabel('Courtageklass hos Avanza')).toHaveCount(0);
 });
 
 test('sållningen: gränser, färdiga urval och krypto som leder till grafen', async ({ page }) => {

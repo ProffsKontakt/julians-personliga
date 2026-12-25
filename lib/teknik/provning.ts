@@ -27,7 +27,15 @@ export interface Regel {
   salj: Villkor[];
   /** Säljer när kursen fallit så många procent från köpet. */
   stopp: number | null;
+  /**
+   * Säljer efter en uppgång och köper tillbaka efter ett fall, i procent. Räknas från lägsta
+   * stängningen sedan köpet och högsta sedan försäljningen, så den går inte att skriva som
+   * villkor. Börjar med pappret köpt, annars mäts väntan på det första fallet i stället för regeln.
+   */
+  swing?: { fall: number; uppgang: number };
 }
+/** Andel av beloppet per affär, courtage och spread tillsammans. En funktion får affärens värde, där starten är 100. */
+export type Avgift = number | ((varde: number) => number);
 export interface Affar {
   in: number;
   ut: number | null;
@@ -48,6 +56,8 @@ export interface Matt {
   traffar: number;
   /** Andel av tiden som pengarna var placerade, 0 till 1. */
   inne: number;
+  /** Allt som betalats i avgifter, när starten är 100. */
+  avgifter: number;
 }
 export interface Utfall extends Matt {
   lista: Affar[];
@@ -103,8 +113,7 @@ export const fallet = (kurva: number[]): number => {
   return varst * 100;
 };
 
-/** `avgift` är andelen av beloppet per affär, courtage och spread tillsammans. */
-export function prova(l: Ljus[], r: Regel, avgift: number, fran = 0, till = l.length): Utfall {
+export function prova(l: Ljus[], r: Regel, avgift: Avgift, fran = 0, till = l.length): Utfall {
   const kop = r.kop.map((v) => galler(l, v));
   const salj = r.salj.map((v) => galler(l, v));
   const lista: Affar[] = [];
@@ -112,40 +121,62 @@ export function prova(l: Ljus[], r: Regel, avgift: number, fran = 0, till = l.le
   let kontant = 100;
   let andelar = 0;
   let inne = 0;
+  let avgifter = 0;
   let nu: Affar | null = null;
-  const stang = (kurs: number, i: number, varfor: Affar['varfor']) => {
-    kontant = andelar * kurs * (1 - avgift);
-    andelar = 0;
-    Object.assign(nu!, { ut: i, utKurs: kurs, varfor, vinst: ((kurs * (1 - avgift) ** 2) / nu!.inKurs - 1) * 100 });
-    nu = null;
+  const andel = typeof avgift === 'number' ? () => avgift : avgift;
+  /** Det som är kvar av varje krona efter köpets avgift. */
+  let efterKop = 1;
+  let hogst = -Infinity;
+  let lagst = Infinity;
+  const vinsten = (a: Affar, kurs: number, varde: number) => ((kurs * (1 - andel(varde)) * efterKop) / a.inKurs - 1) * 100;
+  const kopa = (kurs: number, i: number) => {
+    efterKop = 1 - andel(kontant);
+    avgifter += kontant * (1 - efterKop);
+    andelar = (kontant * efterKop) / kurs;
+    kontant = 0;
+    nu = { in: i, ut: null, inKurs: kurs, utKurs: kurs, vinst: 0, varfor: 'oppen' };
+    lista.push(nu);
+    lagst = Infinity;
   };
+  const stang = (kurs: number, i: number, varfor: Affar['varfor']) => {
+    const varde = andelar * kurs;
+    kontant = varde * (1 - andel(varde));
+    avgifter += varde - kontant;
+    andelar = 0;
+    Object.assign(nu!, { ut: i, utKurs: kurs, varfor, vinst: vinsten(nu!, kurs, varde) });
+    nu = null;
+    hogst = -Infinity;
+  };
+  const vill = {
+    salja: (j: number) => salj.some((s) => s[j]) || (r.swing !== undefined && l[j].c >= lagst * (1 + r.swing.uppgang / 100)),
+    kopa: (j: number) =>
+      r.swing ? l[j].c <= hogst * (1 - r.swing.fall / 100) : kop.length > 0 && kop.every((k) => k[j]) && !salj.some((s) => s[j]),
+  };
+  if (r.swing && fran < till) kopa(l[fran].o, fran);
   for (let i = fran; i < till; i++) {
     // Beskedet kom när förra stapeln stängde.
     const j = i - 1;
     if (j >= fran) {
-      if (nu && salj.some((s) => s[j])) stang(l[i].o, i, 'regel');
-      else if (!nu && kop.length > 0 && kop.every((k) => k[j]) && !salj.some((s) => s[j])) {
-        andelar = (kontant * (1 - avgift)) / l[i].o;
-        kontant = 0;
-        nu = { in: i, ut: null, inKurs: l[i].o, utKurs: l[i].o, vinst: 0, varfor: 'oppen' };
-        lista.push(nu);
-      }
+      if (nu && vill.salja(j)) stang(l[i].o, i, 'regel');
+      else if (!nu && vill.kopa(j)) kopa(l[i].o, i);
     }
     if (nu && r.stopp !== null) {
-      const grans: number = nu.inKurs * (1 - r.stopp / 100);
+      const grans: number = (nu as Affar).inKurs * (1 - r.stopp / 100);
       // Öppnar kursen under stoppen får man öppningen, inte stoppen.
       if (l[i].l <= grans) stang(Math.min(grans, l[i].o), i, 'stopp');
     }
+    hogst = Math.max(hogst, l[i].c);
+    lagst = Math.min(lagst, l[i].c);
     if (nu) inne++;
     kurva.push(nu ? andelar * l[i].c : kontant);
   }
   const sist = nu as Affar | null;
   if (sist) {
     sist.utKurs = l[till - 1].c;
-    sist.vinst = ((sist.utKurs * (1 - avgift) ** 2) / sist.inKurs - 1) * 100;
+    sist.vinst = vinsten(sist, sist.utKurs, andelar * sist.utKurs);
   }
   const bas = l[fran]?.o;
-  const behallKurva = l.slice(fran, till).map((x) => (x.c / bas) * 100 * (1 - avgift));
+  const behallKurva = l.slice(fran, till).map((x) => (x.c / bas) * 100 * (1 - andel(100)));
   return {
     lista,
     kurva,
@@ -157,6 +188,7 @@ export function prova(l: Ljus[], r: Regel, avgift: number, fran = 0, till = l.le
     affarer: lista.length,
     traffar: lista.filter((a) => a.vinst > 0).length,
     inne: inne / Math.max(1, till - fran),
+    avgifter,
   };
 }
 
@@ -194,14 +226,23 @@ export const FONSTER = {
       stopp: null,
     }),
   },
+  swing: {
+    namn: 'Swing',
+    om: 'Börjar med pappret köpt. Sälj när kursen stigit S procent från sin lägsta stängning sedan köpet. Köp tillbaka när den fallit K procent från sin högsta sedan försäljningen.',
+    regel: (k: number, s: number): Regel => ({ kop: [], salj: [], stopp: null, swing: { fall: k, uppgang: s } }),
+  },
 } as const;
 export type Fonstertyp = keyof typeof FONSTER;
 export const LANGDER = [5, 10, 20, 40, 60, 100, 150, 200] as const;
+/** Procent upp och ner för swing. */
+export const PROCENT = [3, 5, 7, 10, 15, 20] as const;
+/** Så många staplar måste provet ha för att en svängning ska hinna hända. */
+const MINSTA_PROV = 60;
 /** Så stor del av tiden som reglerna väljs på. Resten är provet. */
 export const VALDEL = 0.65;
 
 export interface Sokning {
-  /** En ruta per köp- och säljfönster, i samma ordning som LANGDER. */
+  /** En ruta per köp- och säljfönster, i samma ordning som LANGDER eller PROCENT. */
   rutor: { k: number; s: number; val: Matt; prov: Matt }[];
   bast: { k: number; s: number; val: Matt; prov: Matt } | null;
   /** Var provet börjar. */
@@ -211,10 +252,11 @@ export interface Sokning {
 }
 
 /** Provar alla par av fönster. Den bästa väljs på första delen av tiden och mäts på den andra. */
-export function soka(l: Ljus[], typ: Fonstertyp, avgift: number, stopp: number | null = null): Sokning | null {
+export function soka(l: Ljus[], typ: Fonstertyp, avgift: Avgift, stopp: number | null = null): Sokning | null {
   const delning = Math.floor(l.length * VALDEL);
   // Det längsta fönstret ska hinna fyllas flera gånger om i varje del.
-  const langder = LANGDER.filter((n) => n * 2 < l.length - delning);
+  const prov = l.length - delning;
+  const langder: number[] = typ === 'swing' ? (prov < MINSTA_PROV ? [] : [...PROCENT]) : LANGDER.filter((n) => n * 2 < prov);
   if (langder.length < 3) return null;
   const matt = ({ lista: _l, kurva: _k, behallKurva: _b, ...m }: Utfall): Matt => m;
   const rutor = langder.flatMap((k) =>
