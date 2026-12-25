@@ -321,6 +321,9 @@ gemensamma: bolaget, periodvalet, affärsformuläret. Sidorna läser det med `us
 **Mål** (tabellen `mal`, `lib/mal.ts`) är ett ordervärde och en valfri marginal för en
 period per bolag. Målen ligger bara i databasen, aldrig i repot.
 
+- **Delade mål:** driver två konton samma bolag står deras bolagsrader i samma grupp i
+  `private.delade_bolag`, och triggern `private.synka_mal()` skriver varje ändring av ett mål till den
+  andra. Bara målen delas. Gruppen sätts direkt i databasen, aldrig från appen.
 - Takten räknas på de tre senaste hela månaderna; den som pågår är aldrig med.
 - Framtida fasta kostnader är medianen av samma månader, och sidan säger att det är ett antagande.
 - En månad vars fasta kostnader är under hälften av månaden före pekas ut som tveksam.

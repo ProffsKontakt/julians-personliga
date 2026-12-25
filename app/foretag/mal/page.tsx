@@ -88,7 +88,7 @@ export default function MalPage() {
               </Button>
               <RaderaKnapp
                 etikett={`Ta bort målet ${visat.namn}`}
-                fraga={`Målet ${visat.namn} försvinner. Affärer och kostnader påverkas inte.`}
+                fraga={`Målet ${visat.namn} försvinner. Delar du bolaget med någon försvinner det även där. Affärer och kostnader påverkas inte.`}
                 onRadera={() => removeMal(visat.id)}
               />
             </div>

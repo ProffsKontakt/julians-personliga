@@ -343,6 +343,20 @@ export function StoreProvider({
     return () => document.removeEventListener('visibilitychange', vidBehov);
   }, [ready, kopplat, synkaHubben]);
 
+  // Ett mål kan ha ändrats av den som driver bolaget tillsammans med en. Det läses om
+  // när appen tas fram igen. Går det inte står det gamla kvar, utan felruta.
+  const anvandarId = user?.id;
+  useEffect(() => {
+    if (!anvandarId) return;
+    const lasMal = () => {
+      const db = dbRef.current;
+      if (!db || document.visibilityState !== 'visible') return;
+      repo.hamta(db, anvandarId, ['mal']).then((nytt) => setState((innan) => ({ ...innan, ...nytt })), () => {});
+    };
+    document.addEventListener('visibilitychange', lasMal);
+    return () => document.removeEventListener('visibilitychange', lasMal);
+  }, [anvandarId]);
+
   const [inlasning, setInlasning] = useState({ pagar: false, fel: null as string | null, version: 0 });
   const inlaser = useRef(false);
   const uppdateraMarknad = useCallback(async () => {

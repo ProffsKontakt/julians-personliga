@@ -37,6 +37,11 @@ test('ett mål går att sätta, läsa, ändra och ta bort', async ({ page, reque
   await expect(page.getByRole('tab', { name: 'Kostnader' })).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(393);
 
+  // Ändrar den andra ägaren målet syns det när appen tas fram igen.
+  await request.post(`http://localhost:54999/kollegan/${email}`);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByText(/13\s% av målet/)).toBeVisible();
+
   await page.reload();
   await page.getByRole('button', { name: 'Ändra målet' }).click();
   const andra = page.locator('.k-sheet').filter({ hasText: 'Ändra mål' });

@@ -308,6 +308,48 @@ do $$ begin
   raise exception 'B kunde synka A:s bolag' using errcode = 'P0002';
 exception when raise_exception then null; end $$;
 
+-- Delade mål: A och B driver samma bolag. Ändringar följer med åt båda hållen, inget annat gör det.
+insert into companies (user_id, namn) values (auth.uid(), 'B AB');
+do $$ begin
+  begin
+    insert into private.delade_bolag select id, gen_random_uuid() from companies;
+    raise exception 'B kunde dela ett bolag på egen hand' using errcode = 'P0002';
+  exception when insufficient_privilege then null; end;
+end $$;
+insert into mal (user_id, company_id, namn, start, slut, ordervarde) select auth.uid(), id, 'Odelat', '2026-01', '2026-02', 1 from companies;
+delete from mal;
+reset role;
+do $$ begin
+  assert (select count(*) from mal) = 1, 'ett odelat mål spreds till A';
+end $$;
+insert into private.delade_bolag select id, '00000000-0000-0000-0000-0000000000f1' from companies where namn in ('A AB', 'B AB');
+update mal set namn = namn;
+set role authenticated;
+do $$ begin
+  assert (select count(*) from mal) = 1, 'A:s mål kom inte till B, eller syns dubbelt';
+  assert (select ordervarde = 100 and marginal = 10 and user_id = auth.uid() from mal), 'målet kopierades fel';
+  update mal set namn = 'Nytt namn', ordervarde = 200, marginal = null;
+  insert into mal (user_id, company_id, namn, start, slut, ordervarde) select auth.uid(), id, 'Tvåan', '2027-07', '2028-06', 5 from companies;
+end $$;
+set test.uid = '00000000-0000-0000-0000-00000000000a';
+do $$ begin
+  assert (select string_agg(namn || ordervarde::int || coalesce(marginal::text, '-'), ',' order by start) from mal)
+    = 'Nytt namn200-,Tvåan5-', 'B:s ändringar nådde inte A';
+  delete from mal where namn = 'Tvåan';
+end $$;
+set test.uid = '00000000-0000-0000-0000-00000000000b';
+do $$ begin
+  assert (select count(*) from mal) = 1, 'ett borttaget mål låg kvar hos B';
+  assert (select count(*) from deals) + (select count(*) from fixed_costs) + (select count(*) from holdings) = 0, 'delningen visar mer än målen';
+end $$;
+-- Tar B bort sitt bolag är A:s mål kvar.
+delete from companies;
+reset role;
+do $$ begin
+  assert (select count(*) from mal) = 1, 'ett raderat bolag tog med sig den andras mål';
+end $$;
+set role authenticated;
+
 -- A slår på tvåfaktor: utan angiven kod syns och skrivs ingenting.
 reset role;
 insert into auth.mfa_factors values ('00000000-0000-0000-0000-00000000000a', 'unverified');
