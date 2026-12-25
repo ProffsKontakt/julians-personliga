@@ -63,6 +63,25 @@ test('det simulerade kontot: start, beslut, köp till nästa öppning och förs�
   await expect(page.getByRole('tab', { name: 'Pausad' })).toHaveAttribute('aria-selected', 'true');
 });
 
+test('strukna köp står kvar med sitt skäl men räknas inte som köpta', async ({ page, request }) => {
+  test.slow();
+  const mejl = await loggaIn(page);
+  await page.goto('/kapital/tips');
+  await expect(page.getByText(/Listorna inlästa/).first()).toBeVisible();
+  await page.goto('/kapital/algoritm');
+  await page.getByRole('button', { name: 'Starta kontot' }).click();
+  await page.getByRole('button', { name: 'Kör en omgång nu' }).click();
+  await expect(page.getByText('Beställt')).toHaveCount(2, { timeout: 20_000 });
+  await request.post(`${DB}/stryk/${encodeURIComponent(mejl)}`);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: /Köpte inget/ })).toBeVisible();
+  await expect(page.getByText(/: Nyhetssökningen var trasig\./)).toHaveCount(2);
+  await expect(page.getByText('Beställt')).toHaveCount(0);
+  // Samma papper går att köpa igen.
+  await page.getByRole('button', { name: 'Kör en omgång nu' }).click();
+  await expect(page.getByRole('heading', { name: /Köpte .+, .+/ })).toBeVisible({ timeout: 20_000 });
+});
+
 test('en automatisk omgång händer bara när kontot är startat och inte pausat', async ({ page, request }) => {
   expect((await request.post('/api/kapital/algoritm/omgang', { data: { auto: true } })).status()).toBe(401);
   await loggaIn(page);

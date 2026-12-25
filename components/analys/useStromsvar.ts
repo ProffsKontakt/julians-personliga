@@ -104,9 +104,13 @@ export function useStromsvar<R extends { id: string; forslag: Forslag | null }>(
     setForslagTill(null);
   }, [plats]);
 
+  /** När svaren blev klara. En läsning som började före vet inte om dem och får inte ta bort dem. */
+  const klara = useRef(new Map<string, number>());
   const lasOm = useCallback(async () => {
+    const start = performance.now();
     const r = await las();
-    if (galler()) setRader(r);
+    const nyare = (x: R) => (klara.current.get(x.id) ?? 0) >= start && !r.some((y) => y.id === x.id);
+    if (galler()) setRader((fore) => [...r, ...(fore ?? []).filter(nyare)]);
     return r;
   }, [las, galler]);
 
@@ -214,6 +218,7 @@ export function useStromsvar<R extends { id: string; forslag: Forslag | null }>(
           glom(nyckel, id);
           vidKlar?.();
           if (!galler()) return;
+          klara.current.set(id, performance.now());
           setRader((r) => [...(r ?? []).filter((x) => x.id !== id), tillRad(id, text, rad, belopp, kropp.trad)]);
           setPagar(null);
           setForslagTill(id);

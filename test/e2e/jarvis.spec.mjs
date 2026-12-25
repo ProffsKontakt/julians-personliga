@@ -252,3 +252,20 @@ test('under svaret: fyra följdfrågor på det, och fyra om något annat', async
   await expect(foljd).toHaveCount(0);
   await expect(ruta(page).getByRole('alert')).toHaveCount(0);
 });
+
+test('ett svar som kommer före en långsam läsning av samtalet blir kvar', async ({ page }) => {
+  await loggaIn(page);
+  let last = false;
+  await page.route(/\/rest\/v1\/samtal\?.*trad=eq\./, async (r) => {
+    const response = await r.fetch();
+    await new Promise((klar) => setTimeout(klar, 2_500));
+    await r.fulfill({ response });
+    last = true;
+  });
+  await oppna(page);
+  await skriv(page, 'Hej');
+  await expect(ruta(page).getByText('Ni har sålt för')).toBeVisible();
+  await expect.poll(() => last).toBe(true);
+  await page.waitForTimeout(500);
+  await expect(ruta(page).getByText('Ni har sålt för')).toBeVisible();
+});
