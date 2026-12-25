@@ -28,6 +28,101 @@ export function avanza(vag, kropp) {
       })),
     };
   }
+  return pappret(vag, kropp);
+}
+
+/*
+ * Sidan om ett enda papper. Bolag 1 (5000) har allt, Bolag 2 (5001) handlas i
+ * dollar och saknar detaljer, och den börshandlade fonden heter Testfonden.
+ */
+const dagar = (n) => Date.now() - n * 86_400_000;
+const iso = (n) => new Date(dagar(n)).toISOString().slice(0, 10);
+function pappret(vag, kropp) {
+  if (vag === '/search/filtered-search') {
+    const q = kropp.query.toLowerCase();
+    const alla = [
+      ...Array.from({ length: 30 }, (_, i) => ['STOCK', `Bolag ${i + 1} (BOL${i + 1})`, 5000 + i, i === 1 ? 'USD' : 'SEK']),
+      ['EXCHANGE_TRADED_FUND', 'Testfonden (TEST)', 7000, 'SEK'],
+      ['FUND', 'Global Indexfond', 1000, 'SEK'],
+    ];
+    return {
+      hits: alla
+        .filter(([, namn]) => namn.toLowerCase().includes(q))
+        .slice(0, 10)
+        .map(([type, title, id, currency]) => ({ type, title, orderBookId: String(id), price: { currency } })),
+    };
+  }
+  const [, nr] = vag.match(/\/(\d+)(?:\/|$)/) ?? [];
+  const i = Number(nr) - 5000;
+  const quote = { last: 50 + i, changePercent: 1.25, timeOfLast: Date.now() };
+  if (/^\/stock-guide\/\d+$/.test(vag)) {
+    return {
+      orderbookId: nr, name: `Bolag ${i + 1}`, isin: `SE000000${nr}`,
+      listing: { currency: i === 1 ? 'USD' : 'SEK', marketPlaceName: 'Stockholmsbörsen' },
+    };
+  }
+  if (/^\/stock-guide\/\d+\/quote$/.test(vag)) return quote;
+  if (vag === '/stock-guide/5000/details') {
+    return {
+      company: { description: 'Bolaget gör skruvar.', ceo: 'Vd Ett', chairman: 'Ordförande Ett' },
+      sectors: [{ sectorName: 'Verkstad' }],
+      keyIndicators: { priceEarningsRatio: 10, evEbitRatio: 8, returnOnEquity: 0.2, grossMargin: 0.4, marketCapital: { value: 5e10, currency: 'SEK' } },
+      companyEvents: [{ date: iso(-20), type: 'INTERIM_REPORT', isConfirmed: true }, { date: iso(20), type: 'GENERAL_MEETING' }],
+      companyOwners: { owners: [{ name: 'Ägare Ett', percentOfCapital: 12, percentOfVotes: 30 }] },
+      dividends: {
+        events: [],
+        pastEvents: [0, 1, 2, 3].map((ar) => ({ exDate: `${2026 - ar}-05-01`, amount: 4 - ar / 2, currencyCode: 'SEK' })),
+      },
+      companyReports: ['Q3', 'Q2', 'Q1'].map((reportPeriod) => ({
+        companyReportSummary: {
+          reportPeriodAndYear: { reportPeriod, financialYear: 2026 },
+          summary: `Omsättningen ökade i ${reportPeriod}<sup>1</sup>.`, highlights: ['Marginalen steg till 14 %<sup>2</sup>.'],
+        },
+      })),
+    };
+  }
+  if (vag === '/market-insider-transactions/transactions/5000') {
+    const affar = (d, transactionType, totalValue, extra) => ({
+      transactionDate: iso(d), transactionType, totalValue, currency: 'SEK', marketTransaction: true, equityProgram: false,
+      insiderName: 'Person Ett', insiderPosition: 'Vd', ...extra,
+    });
+    return {
+      transactions: [
+        affar(5, 'Köp', 2e6), affar(40, 'Sälj', -5e5), affar(9, 'Tilldelning', 9e6), affar(10, 'Köp', 7e6, { equityProgram: true }),
+        affar(500, 'Köp', 8e6),
+      ],
+    };
+  }
+  if (vag === '/stock-guide/news/5000') {
+    return [
+      { timePublished: `${iso(2)}T10:00:00`, headline: 'Bolag 1 vinner stor order', newsSource: 'Byrån', fullArticleLink: 'https://example.com/n' },
+      { timePublished: `${iso(3)}T10:00:00`, headline: 'OMXS30 STEG', newsSource: 'Byrån', fullArticleLink: 'https://example.com/o' },
+    ];
+  }
+  if (vag === '/market-etf/7000') {
+    return {
+      orderbookId: '7000', name: 'Testfonden', isin: 'SE0000007000', listing: { currency: 'SEK', marketPlaceName: 'Stockholmsbörsen' },
+      quote, historicalClosingPrices: { oneYear: 1535 }, keyIndicators: { leverage: 2, direction: 'Lång', numberOfOwners: 10 },
+    };
+  }
+  if (vag === '/market-etf/7000/details') {
+    return {
+      fee: { totalPercentageFee: 0.6 }, description: 'Dubbel hävstång.', portfolioDate: iso(30),
+      fundExposures: [{ orderbookId: '5000', name: 'Bolag 1', exposure: 0.12, instrumentType: 'STOCK' }],
+      sectorExposures: { exposures: [{ sector: 'INDUSTRY', weight: 80 }] }, countryExposures: { exposures: [{ countryName: 'Sverige', weight: 100 }] },
+    };
+  }
+  if (/^\/fund-guide\/guide\/\d+$/.test(vag)) {
+    return {
+      name: 'Global Indexfond', isin: 'SE0011527613', nav: 100, navDate: `${DAG}T00:00:00`, currency: 'SEK', productFee: 0, indexFund: true,
+      developmentOneYear: 20, holdingChartData: [{ name: 'Bolag 1', y: 5, orderbookId: '5000' }], countryChartData: [{ name: 'USA', y: 70 }],
+      sectorChartData: [{ name: 'Teknik', y: 30 }], portfolioDate: iso(30), adminCompany: { name: 'Fondbolaget' },
+    };
+  }
+  if (vag.startsWith('/fund-guide/chart/')) return { dataSerie: Array.from({ length: 50 }, (_, d) => ({ x: dagar(350 - d * 7), y: d / 5 })) };
+  if (vag.startsWith('/price-chart/stock/')) {
+    return { ohlc: Array.from({ length: 50 }, (_, d) => ({ timestamp: dagar(350 - d * 7), close: 40 + d / 5 })) };
+  }
   return null;
 }
 

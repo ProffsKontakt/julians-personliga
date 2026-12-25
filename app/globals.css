@@ -318,7 +318,8 @@
 }
 /* Aldrig perspektiv eller skala på en lång lista: lutningen räknas på hela
    kortets höjd, och tusen rader kastas då upp över rubriken. */
-.pane[data-in]:has(li:nth-child(6)) {
+.pane[data-in]:has(li:nth-child(6)),
+.pane.lang[data-in] {
   animation-name: res-upp-lang;
 }
 

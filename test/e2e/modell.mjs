@@ -32,12 +32,40 @@ const tips = (id, overtygelse) => ({
   andrar: 'Om avgiften höjs.', sa: 'Dela upp på tre månader.', andel: 60, kallor: [1, 7],
 });
 
+/**
+ * Svaret på en fråga om ett papper: en mening före sökningen, som aldrig ska synas
+ * i svaret, och sedan bedömningen. "långsamt" i frågan drar ut på det.
+ */
+async function pappersvar(fraga, res, e, svar) {
+  const sist = fraga.messages.at(-1).content;
+  const block = (index, content_block, ...deltan) => {
+    e('content_block_start', { index, content_block });
+    for (const delta of deltan) e('content_block_delta', { index, delta });
+    e('content_block_stop', { index });
+  };
+  const text = (t) => ({ type: 'text_delta', text: t });
+  e('message_start', { message: { ...svar, content: [], stop_reason: null } });
+  block(0, { type: 'text', text: '' }, text('Jag söker efter mer.'));
+  block(1, { type: 'server_tool_use', id: 's', name: 'web_search', input: {} });
+  block(2, { type: 'web_search_tool_result', tool_use_id: 's', content: [] });
+  if (sist.includes('långsamt')) await new Promise((klar) => setTimeout(klar, 2_500));
+  const kalla = { type: 'web_search_result_location', url: 'https://example.com/a', title: 'En källa', cited_text: 'x', encrypted_index: 'y' };
+  const tidigare = fraga.messages.filter((m) => m.role === 'user').length - 2;
+  const inledning = /bra investering/.test(sist) ? 'BEDÖMNING: Vänta\n\n' : '';
+  block(3, { type: 'text', text: '' }, text(`${inledning}Vinsten räcker inte till **dagens kurs**`), { type: 'citations_delta', citation: kalla });
+  block(4, { type: 'text', text: '' }, text(`.\n\n## Talar emot\n- Tidigare frågor: ${tidigare}\n- <b>Ingen kod</b> körs`));
+  e('message_delta', { delta: { stop_reason: 'end_turn' }, usage });
+  e('message_stop', {});
+  res.end();
+}
+
 export function modell(fraga, res) {
   const svar = { id: 'm', type: 'message', role: 'assistant', model: 'x', usage };
   if (fraga.stream) {
     res.setHeader('content-type', 'text/event-stream');
     const e = (type, o) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`);
     const kalla = { type: 'web_search_result_location', url: 'https://example.com/a', title: 'En källa', cited_text: 'x', encrypted_index: 'y' };
+    if (String(fraga.system).includes('BEDÖMNING')) return void pappersvar(fraga, res, e, svar);
     e('message_start', { message: { ...svar, content: [], stop_reason: null } });
     e('content_block_start', { index: 0, content_block: { type: 'text', text: '', citations: [] } });
     e('content_block_delta', { index: 0, delta: { type: 'text_delta', text: UNDERLAG } });

@@ -2,15 +2,11 @@
 
 import { Block, Button } from 'konsta/react';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Reglage, Valj } from '@/components/falt';
 import { IconSparkle, IconWarning } from '@/components/icons';
 import Sidopanel from '@/components/Sidopanel';
 import { Chip, GlassCard, Row, SectionTitle } from '@/components/ui';
-import { valuate } from '@/lib/analytics';
-import { arFond, genomlysPortfolj } from '@/lib/exponering';
-import { useFondinnehav } from '@/lib/fondsvar';
-import { cashPaKonton } from '@/lib/konton';
 import { HORISONT_MAX, HORISONT_MIN, horisonttext, type Tipsval } from '@/lib/marknad/tipsfraga';
 import { utfall } from '@/lib/marknad/uppfoljning';
 import { useStore } from '@/lib/store';
@@ -19,6 +15,7 @@ import { kr, num, pct } from '@/lib/utils';
 import { Hanvisning } from './Kallor';
 import { Fakta, Rubrik, Text } from './Omvarldsvy';
 import { avanza } from './Papperspanel';
+import { usePortfolj } from './usePortfolj';
 import type { Tipslage } from './useTips';
 
 const TRO = {
@@ -34,7 +31,7 @@ export const STATUS: Record<Tipsstatus, string> = {
 };
 
 export default function Tipsvy({ lage }: { lage: Tipslage }) {
-  const { state, ready, valutor, marknad } = useStore();
+  const { valutor, marknad } = useStore();
   const [val, setVal] = useState<Tipsval>({ slag: 'bada', horisont: [5, HORISONT_MAX], risk: 'medel' });
   const [laddar, setLaddar] = useState(false);
   const [fel, setFel] = useState<{ text: string; brots: boolean } | null>(null);
@@ -42,10 +39,7 @@ export default function Tipsvy({ lage }: { lage: Tipslage }) {
   const [inget, setInget] = useState<{ sammanfattning: string; avstod: { namn: string; varfor: string }[] } | null>(null);
   const [visad, setVisad] = useState<{ id: string; opened: boolean } | null>(null);
 
-  const { svar } = useFondinnehav(state.holdings, ready);
-  const varden = useMemo(() => valuate(state.holdings, valutor.kurser), [state.holdings, valutor]);
-  const placerat = varden.reduce((a, v) => a + v.marketValue, 0);
-  const totalt = placerat + cashPaKonton(state.konton).summa;
+  const { totalt, andelar } = usePortfolj();
 
   const { tips, priser, index } = lage;
   const senaste = tips?.[0]?.omgang;
@@ -57,26 +51,13 @@ export default function Tipsvy({ lage }: { lage: Tipslage }) {
     setLaddar(true);
     setFel(null);
     setInget(null);
-    const genom = svar && placerat > 0 ? genomlysPortfolj(varden, svar) : null;
-    // Andelar, aldrig kronor.
-    const andelar = (rader: { label: string; value: number }[]) =>
-      rader.slice(0, 12).map((r) => ({ namn: r.label, andel: r.value / placerat }));
     try {
       const res = await fetch('/api/kapital/tips', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           val,
-          innehav: varden
-            .filter((v) => v.marketValue > 0)
-            .map(({ holding: h, marketValue }) => ({
-              namn: h.name,
-              andel: marketValue / placerat,
-              sort: arFond(h) ? 'fond' : 'aktie',
-              valuta: h.currency,
-            })),
-          sektorer: genom ? andelar(genom.sektorer) : [],
-          lander: genom ? andelar(genom.lander) : [],
+          ...andelar(),
         }),
       });
       const s = await res.json();
@@ -274,6 +255,10 @@ function Tipskort({ tips: t, lage, totalt }: { tips: Tips; lage: Tipslage; total
         <Chip color={farg}>{tro}</Chip>
       </header>
       <Text className="text-white">{i.tes}</Text>
+
+      <Link href={`/kapital/analys/${t.slag}/${t.papper}`} className="inline-block py-1 text-[15px] font-medium text-[var(--accent)]">
+        Analysera och fråga
+      </Link>
 
       <Fakta rubrik="Storlek">{storlek({ andel: i.andel, totalt })}</Fakta>
       <Fakta rubrik="Så köper du">{i.sa}</Fakta>

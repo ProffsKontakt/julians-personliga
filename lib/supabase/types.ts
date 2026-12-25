@@ -188,6 +188,21 @@ export type TipsRow = {
   status_dag: string | null;
 }
 
+export type FragaRow = {
+  id: string;
+  user_id: string;
+  skapad: string;
+  papper: string;
+  typ: 'aktie' | 'etf' | 'fond';
+  namn: string;
+  fraga: string;
+  svar: string;
+  bedomning: 'kop' | 'vanta' | 'avsta' | null;
+  kurs: number;
+  valuta: string;
+  kallor: { titel: string; url: string }[];
+}
+
 export type ExerciseRow = {
   id: string;
   user_id: string;
@@ -365,6 +380,7 @@ export type Database = {
       omvarldsbilder: Table<OmvarldsbildRow>;
       marknad: Table<MarknadRow>;
       tips: Table<TipsRow>;
+      fragor: Table<FragaRow>;
       exercises: Table<ExerciseRow>;
       programs: Table<ProgramRow>;
       workouts: Table<WorkoutRow, WorkoutRels>;

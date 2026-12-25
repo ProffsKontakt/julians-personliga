@@ -71,6 +71,7 @@ const TABELLER = [
   'cashflows',
   'kapital_historik',
   'tips',
+  'fragor',
   'omvarldsbilder',
   'receipts',
   'receipt_items',

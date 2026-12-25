@@ -34,7 +34,7 @@ import { today } from './utils';
  * därför kastar tolkarna hellre än gissar. Då ligger den senast sparade kursen
  * kvar, med sitt datum.
  */
-const AVANZA = 'https://www.avanza.se/_api';
+const AVANZA = process.env.AVANZA_URL ?? 'https://www.avanza.se/_api';
 const MINUT = 60;
 const TIMME = 60 * MINUT;
 
@@ -60,18 +60,18 @@ export const noteringar = unstable_cache(
         body: JSON.stringify({ query, searchFilter: { types: [] }, pagination: { from: 0, size: 10 } }),
       }),
     ),
-  ['avanza-notering-1'],
+  ['avanza-notering-1', AVANZA],
   { revalidate: 24 * TIMME },
 );
 
 const avslut = unstable_cache(
   async (id: string) => tolkaAvslut(await json(`${AVANZA}/market-guide/stock/${id}/quote`)),
-  ['avanza-avslut-1'],
+  ['avanza-avslut-1', AVANZA],
   { revalidate: 5 * MINUT },
 );
 const nav = unstable_cache(
   async (id: string) => tolkaNav(await json(`${AVANZA}/fund-guide/guide/${id}`)),
-  ['avanza-nav-1'],
+  ['avanza-nav-1', AVANZA],
   { revalidate: TIMME },
 );
 
@@ -143,13 +143,13 @@ const fondfakta = unstable_cache(
     const f = tolkaFondfakta(await json(`${AVANZA}/fund-guide/guide/${n.id}`));
     return f.isin === isin ? f : null;
   },
-  ['avanza-fondfakta-1'],
+  ['avanza-fondfakta-1', AVANZA],
   { revalidate: 6 * TIMME },
 );
 
 const borsindex = unstable_cache(
   async (id: string, namn: string) => indexrad(await json(`${AVANZA}/market-index/${id}`), namn),
-  ['avanza-index-1'],
+  ['avanza-index-1', AVANZA],
   { revalidate: TIMME },
 );
 const kpif = unstable_cache(

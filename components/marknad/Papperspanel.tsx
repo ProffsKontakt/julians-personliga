@@ -1,44 +1,20 @@
 'use client';
 
+import Link from 'next/link';
 import { BarList } from '@/components/charts';
 import Sidopanel from '@/components/Sidopanel';
 import { Inset } from '@/components/ui';
 import { DELNAMN, VIKTER, type Papper } from '@/lib/marknad/papper';
-import { num, pct } from '@/lib/utils';
+import { num } from '@/lib/utils';
+import { NYCKELTAL } from './nyckeltal';
 import { Rubrik } from './Omvarldsvy';
 
-const procent = (v: number) => pct(v);
-const andel = (d: number) => (v: number) => `${num(v, d)} %`;
-const tal = (d: number) => (v: number) => num(v, d);
-
-/** Nyckeltalen i den ordning de visas. Ett tal som saknas får ingen rad. */
-const NYCKELTAL: [string, string, (v: number) => string][] = [
-  ['avgift', 'Avgift per år', andel(2)],
-  ['pe', 'P/E', (v) => (v < 0 ? 'Förlust' : num(v, 1))],
-  ['evebit', 'EV/EBIT', (v) => (v < 0 ? 'Förlust' : num(v, 1))],
-  ['pb', 'P/B', tal(1)],
-  ['roe', 'Avkastning på eget kapital', andel(1)],
-  ['roce', 'Avkastning på sysselsatt kapital', andel(1)],
-  ['marginal', 'Vinstmarginal', andel(1)],
-  ['skuld', 'Nettoskuld mot EBITDA', tal(1)],
-  ['utdelning', 'Direktavkastning', andel(1)],
-  ['iar', 'Hittills i år', procent],
-  ['ar1', 'Ett år', procent],
-  ['ar3', 'Tre år', procent],
-  ['ar5', 'Fem år', procent],
-  ['ar10', 'Tio år', procent],
-  ['svangning', 'Svängning per år', andel(1)],
-  ['sharpe', 'Avkastning mot risk (Sharpe)', tal(2)],
-  ['blankning', 'Blankat', andel(1)],
-  ['borsvarde', 'Börsvärde', (v) => `${num(v / 1000, v < 10_000 ? 1 : 0)} mdkr`],
-  ['formogenhet', 'Fondens storlek', (v) => `${num(v / 1000, v < 10_000 ? 1 : 0)} mdkr`],
-  ['agare', 'Ägare hos Avanza', tal(0)],
-];
-
-export const avanza = (p: Pick<Papper, 'id' | 'slag'>) =>
+export const avanza = (p: { id: string; slag: string }) =>
   p.slag === 'fond'
     ? `https://www.avanza.se/fonder/om-fonden.html/${p.id}`
-    : `https://www.avanza.se/aktier/om-aktien.html/${p.id}`;
+    : p.slag === 'etf'
+      ? `https://www.avanza.se/borshandlade-produkter/etf-torg/om-fonden.html/${p.id}`
+      : `https://www.avanza.se/aktier/om-aktien.html/${p.id}`;
 
 export default function Papperspanel({
   papper: p,
@@ -65,6 +41,10 @@ export default function Papperspanel({
               {p.rapport && ` · rapport ${p.rapport}`}
             </p>
           </header>
+
+          <Link href={`/kapital/analys/${p.slag}/${p.id}`} className="btn-tron tryck block rounded-full py-3 text-center text-[15px] font-medium">
+            Analysera och fråga
+          </Link>
 
           <section className="space-y-4">
             <Rubrik>{p.poang === null ? 'Ingen poäng' : `${p.poang} av 100 poäng`}</Rubrik>
