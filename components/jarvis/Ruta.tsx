@@ -9,19 +9,13 @@ import { IconJarvis, IconPlus, IconSamtal, IconWarning } from '@/components/icon
 import { Hanvisning } from '@/components/marknad/Kallor';
 import { usePortfolj } from '@/components/marknad/usePortfolj';
 import Sidopanel from '@/components/Sidopanel';
+import Skrivfalt from '@/components/Skrivfalt';
 import { fyllI } from '@/lib/jarvis/belopp';
+import { allmannaFragor, type Amne } from '@/lib/jarvis/forslag';
 import { HOGST_TECKEN } from '@/lib/jarvis/fraga';
 import type { Replik } from '@/lib/jarvis/lager';
 import { useStore } from '@/lib/store';
 import { today } from '@/lib/utils';
-
-const FORSLAG: [string, string[]][] = [
-  ['/foretag', ['Hur ser trenden ut de senaste månaderna?', 'Når vi målet i den här takten?', 'Vad drar ner marginalen?', 'Vilken leadkälla går bäst?']],
-  ['/kapital', ['Hur går mina fonder?', 'Vad är jag för beroende av?', 'Vilken fond är svagast, och varför?', 'Vad har hänt på marknaden den här veckan?']],
-  ['/kvitton', ['Vart går matpengarna?', 'Äter jag dyrare än förra månaden?']],
-  ['/kraft', ['Tränar jag mer eller mindre än förut?', 'Vad borde nästa pass vara?']],
-  ['/', ['Hur ligger jag till?', 'Hur går mina fonder?', 'Hur ser trenden ut i bolaget?', 'Vad borde jag göra åt först?']],
-];
 
 const LAGE: Record<Pagar['lage'], string> = {
   tanker: 'Läser siffrorna…',
@@ -80,12 +74,12 @@ export default function Ruta({
   vidKlar: () => void;
   onClose: () => void;
 }) {
-  const { ready, jarvis, activeCompany } = useStore();
+  const { ready, jarvis, activeCompany, state } = useStore();
   const { andelar } = usePortfolj();
   const sida = usePathname();
   const [trad, bytTrad] = useTrad(opened, vald);
   const [text, setText] = useState('');
-  const { rader, pagar, fel, skicka } = useStromsvar<Replik>({
+  const { rader, pagar, forslagTill, fel, skicka } = useStromsvar<Replik>({
     nyckel: NYCKEL,
     plats: trad ?? '',
     url: '/api/jarvis',
@@ -93,11 +87,15 @@ export default function Ruta({
     // Läses om varje gång rutan öppnas: samtalet kan ha tagits bort i biblioteket.
     redo: ready && opened && trad !== null,
     las: useCallback(() => jarvis.las(trad!), [jarvis, trad]),
-    tillRad: (id, fraga, { svar, kallor }, belopp) => ({ id, trad: trad!, skapad: new Date().toISOString(), fraga, svar, belopp, kallor }),
+    tillRad: (id, fraga, { svar, kallor }, belopp) => ({ id, trad: trad!, skapad: new Date().toISOString(), fraga, svar, belopp, kallor, forslag: null }),
   });
 
-  const stallda = new Set(rader?.slice(-4).map((r) => r.fraga));
-  const forslag = FORSLAG.find(([v]) => sida.startsWith(v))![1].filter((f) => !stallda.has(f)).slice(0, 4);
+  const sista = rader?.at(-1);
+  const stallda = rader?.map((r) => r.fraga) ?? [];
+  const finns = ([['kapital', state.holdings], ['foretag', state.deals], ['kvitton', state.receipts], ['kraft', state.workouts]] as [Amne, unknown[]][])
+    .filter(([, alla]) => alla.length > 0)
+    .map(([a]) => a);
+  const allmanna = allmannaFragor({ sida, amne: sista?.forslag?.amne ?? null, finns, stallda });
 
   function fraga(f: string) {
     if (!f.trim() || pagar || !trad) return;
@@ -106,12 +104,16 @@ export default function Ruta({
     void skicka(f.trim(), { trad, sida, foretag: activeCompany?.id, genom: { sektorer, lander, bolag } });
   }
 
-  // Det senaste ligger underst. Har man rullat upp för att läsa får det ligga still.
+  // Det senaste ligger underst. Förslagen får aldrig knuffa ut frågan de hör till.
   const slut = useRef<HTMLDivElement>(null);
-  const tillSlutet = () => {
+  const tillSlutet = useCallback((skrivs: boolean, bakat: boolean) => {
     const el = slut.current?.closest('dialog');
-    if (el) el.scrollTop = el.scrollHeight;
-  };
+    if (!el) return;
+    const fraga = [...el.querySelectorAll('[data-fraga]')].at(-1);
+    const overst = fraga && !skrivs ? el.scrollTop + fraga.getBoundingClientRect().top - el.getBoundingClientRect().top - 72 : Infinity;
+    const mal = Math.min(el.scrollHeight - el.clientHeight, overst);
+    el.scrollTop = bakat ? mal : Math.max(el.scrollTop, mal);
+  }, []);
   const vidSlutet = useRef(true);
   useEffect(() => {
     const el = slut.current?.closest('dialog');
@@ -121,10 +123,10 @@ export default function Ruta({
     return () => el.removeEventListener('scroll', mark);
   }, []);
   const pagarId = pagar?.id;
-  useEffect(tillSlutet, [opened, trad, pagarId]);
+  useEffect(() => tillSlutet(!!pagarId, true), [opened, trad, pagarId, tillSlutet]);
   useLayoutEffect(() => {
-    if (vidSlutet.current) tillSlutet();
-  }, [rader, pagar?.svar, pagar?.lage, fel]);
+    if (vidSlutet.current) tillSlutet(!!pagarId, false);
+  }, [rader, pagarId, pagar?.svar, pagar?.lage, forslagTill, fel, tillSlutet]);
 
   return (
     <Sidopanel
@@ -159,7 +161,7 @@ export default function Ruta({
           </Link>
         </>
       }
-      fot={<Skrivfalt text={text} setText={setText} upptagen={!!pagar} onSkicka={() => fraga(text)} />}
+      fot={<Skrivfalt etikett="Skriv till Jarvis" hogst={HOGST_TECKEN} text={text} setText={setText} upptagen={!!pagar} onSkicka={() => fraga(text)} />}
     >
       <div className="flex flex-col gap-5 pt-2 pb-3" role="log" aria-label="Samtalet">
         {rader?.length === 0 && !pagar && (
@@ -192,21 +194,14 @@ export default function Ruta({
             {fel}
           </p>
         )}
-        {!pagar && rader && (
-          <ul className="flex flex-col items-start gap-2">
-            {forslag.map((f) => (
-              <li key={f}>
-                <button
-                  type="button"
-                  onClick={() => fraga(f)}
-                  className="tryck relative min-h-11 rounded-full border border-[rgb(var(--accent-rgb)/0.3)] px-4 py-2 text-left text-[14px] text-[var(--accent)]"
-                >
-                  {f}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
+        {!pagar && rader && (forslagTill ? (
+          <p role="status" className="text-[13px] text-[var(--ink-2)]">Tänker ut följdfrågor…</p>
+        ) : (
+          <>
+            {sista?.forslag && <Forslagen rubrik="Fråga vidare" fragor={sista.forslag.fragor} onValj={fraga} />}
+            <Forslagen rubrik={sista ? 'Något annat' : null} fragor={allmanna} onValj={fraga} />
+          </>
+        ))}
         <div ref={slut} />
       </div>
     </Sidopanel>
@@ -215,7 +210,7 @@ export default function Ruta({
 
 function Fraga({ fraga, children }: { fraga: string | null; children: React.ReactNode }) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" data-fraga>
       {fraga && (
         <p className="well ml-auto w-fit max-w-[85%] px-3.5 py-2.5 text-[15px] leading-relaxed break-words whitespace-pre-wrap text-white">
           {fraga}
@@ -226,49 +221,23 @@ function Fraga({ fraga, children }: { fraga: string | null; children: React.Reac
   );
 }
 
-function Skrivfalt({
-  text,
-  setText,
-  upptagen,
-  onSkicka,
-}: {
-  text: string;
-  setText: (v: string) => void;
-  upptagen: boolean;
-  onSkicka: () => void;
-}) {
+function Forslagen({ rubrik, fragor, onValj }: { rubrik: string | null; fragor: string[]; onValj: (f: string) => void }) {
   return (
-    <form
-      className="flex items-end gap-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSkicka();
-      }}
-    >
-      <textarea
-        rows={1}
-        aria-label="Skriv till Jarvis"
-        placeholder="Skriv till Jarvis"
-        value={text}
-        onChange={(e) => setText(e.target.value.slice(0, HOGST_TECKEN))}
-        onKeyDown={(e) => {
-          // På telefonen är retur en ny rad. isComposing: retur väljer ett ordförslag.
-          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || !matchMedia('(pointer: fine)').matches) return;
-          e.preventDefault();
-          onSkicka();
-        }}
-        className="field field-sizing-content max-h-40 min-h-11 flex-1 resize-none !rounded-[22px] px-4 py-2.5 text-[16px] leading-snug"
-      />
-      <button
-        type="submit"
-        disabled={upptagen || !text.trim()}
-        aria-label="Skicka"
-        className="tryck relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[#07090c] transition-opacity disabled:opacity-30"
-      >
-        <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" />
-        </svg>
-      </button>
-    </form>
+    <section aria-label={rubrik ?? 'Förslag'} className="space-y-2">
+      {rubrik && <h3 className="micro">{rubrik}</h3>}
+      <ul className="flex flex-col items-start gap-2">
+        {fragor.map((f) => (
+          <li key={f}>
+            <button
+              type="button"
+              onClick={() => onValj(f)}
+              className="tryck relative min-h-11 rounded-full border border-[rgb(var(--accent-rgb)/0.3)] px-4 py-2 text-left text-[14px] text-[var(--accent)]"
+            >
+              {f}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

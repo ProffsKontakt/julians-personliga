@@ -22,7 +22,7 @@ function check(error: { message: string } | null, vad: string): void {
 export async function lasSamtal(db: Db, trad: string, antal = 60): Promise<Replik[]> {
   const { data, error } = await db
     .from('samtal')
-    .select('id, trad, skapad, fraga, svar, belopp, kallor')
+    .select('id, trad, skapad, fraga, svar, belopp, kallor, forslag')
     .eq('trad', trad)
     .order('skapad', { ascending: false })
     .order('id')

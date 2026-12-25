@@ -50,6 +50,7 @@ async function pappersvar(fraga, res, e, svar) {
   block(2, { type: 'web_search_tool_result', tool_use_id: 's', content: [] });
   if (sist.includes('långsamt')) await new Promise((klar) => setTimeout(klar, 2_500));
   const kalla = { type: 'web_search_result_location', url: 'https://example.com/a', title: 'En källa', cited_text: 'x', encrypted_index: 'y' };
+  tillJarvis.set(sist.split(': ').at(-1), { messages: fraga.messages });
   const tidigare = fraga.messages.filter((m) => m.role === 'user').length - 2;
   const inledning = /bra investering/.test(sist) ? 'BEDÖMNING: Vänta\n\n' : '';
   block(3, { type: 'text', text: '' }, text(`${inledning}Vinsten räcker inte till **dagens kurs**`), { type: 'citations_delta', citation: kalla });
@@ -69,6 +70,8 @@ async function jarvissvar(fraga, res, e, svar) {
   e('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
   const manad = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit' }).format();
   const delar = [`Ni har sålt för {{bolag.${manad}`, '.ordervarde}} den här månaden.\n\n- **Trenden** är', ' för kort.\n- Påhittat: {{mal.hittepa}}'];
+  // Innan första ordet kommer syns bara vad Jarvis gör. Det ska hinna synas i testet.
+  if (sist.includes('långsamt')) await new Promise((klar) => setTimeout(klar, 600));
   for (const text of delar) {
     e('content_block_delta', { index: 0, delta: { type: 'text_delta', text } });
     await new Promise((klar) => setTimeout(klar, sist.includes('långsamt') ? 900 : 30));
@@ -95,6 +98,15 @@ export function modell(fraga, res) {
     e('message_delta', { delta: { stop_reason: 'end_turn' }, usage });
     e('message_stop', {});
     return res.end();
+  }
+  if (String(fraga.system).startsWith('Du föreslår')) {
+    const fick = fraga.messages[0].content;
+    tillJarvis.set(`förslag:${fick.match(/Frågat hittills:\n(?:- .*\n)*- (.*)\n/)?.[1]}`, { model: fraga.model, messages: fraga.messages });
+    if (fick.includes('utan förslag')) return void res.writeHead(400).end('{}');
+    // Den tredje är ett belopp och ska aldrig visas.
+    const ut = { amne: 'foretag', fraga1: 'Varför vände marginalen?', fraga2: '2. Vad kan vi göra åt den?', fraga3: 'Når vi {{mal.ordervarde}}?', fraga4: 'Hur säker är siffran?', fraga5: 'Hur såg det ut i våras?', fraga6: 'Vad händer om det fortsätter?' };
+    res.setHeader('content-type', 'application/json');
+    return res.end(JSON.stringify({ ...svar, content: [{ type: 'text', text: JSON.stringify(ut) }], stop_reason: 'end_turn' }));
   }
   const ids = [...fraga.messages[0].content.matchAll(/^- id (\d+) · /gm)].map((m) => m[1]);
   const ut =

@@ -99,6 +99,43 @@ test('frågan: andelar skickas, svaret sparas och går att följa upp', async ({
   await expect(page.getByRole('heading', { name: 'Och skulden?' })).toHaveCount(0);
 });
 
+test('en följdfråga hamnar under svaret den gäller, och modellen får veta vilket', async ({ page, request }) => {
+  await loggaIn(page);
+  await page.goto('/kapital/analys/aktie/5000');
+  await page.getByRole('tab', { name: 'Fråga' }).click();
+  await page.getByRole('button', { name: 'Är det här en bra investering för mig?' }).click();
+  const kort = page.locator('.pane').filter({ has: page.getByRole('heading', { name: 'Är det här en bra investering för mig?' }) });
+  await expect(kort.getByRole('button', { name: 'Varför vände marginalen?' })).toBeVisible();
+  await kort.getByRole('region', { name: 'Fråga vidare' }).scrollIntoViewIfNeeded();
+  await bild(page, 'analys-foljd');
+
+  await page.getByLabel('Din fråga').fill('Något helt annat');
+  await page.getByRole('button', { name: 'Fråga', exact: true }).click();
+  const nytt = page.locator('.pane').filter({ has: page.getByRole('heading', { name: 'Något helt annat' }) });
+  await expect(nytt.getByText('Tidigare frågor: 1')).toBeVisible();
+  await expect(nytt.getByRole('region', { name: 'Fråga vidare' })).toBeVisible();
+
+  // Följ upp det äldre svaret, inte det senaste.
+  const unik = `Varför vänta ${randomUUID()}`;
+  await kort.getByRole('button', { name: 'Fråga vidare' }).click();
+  await kort.getByLabel('Skriv en följdfråga').fill(unik);
+  await kort.getByRole('button', { name: 'Skicka' }).click();
+  await expect(kort.getByRole('heading', { name: unik })).toBeVisible();
+  await expect(kort.getByText('Tidigare frågor: 2')).toBeVisible();
+  const { messages } = await (await request.get(`http://localhost:54999/jarvis/${encodeURIComponent(unik)}`)).json();
+  expect(messages.at(-1).content).toContain(`Följdfråga på ditt förra svar: ${unik}`);
+  expect(messages.at(-2).content).toMatch(/^BEDÖMNING: Vänta/);
+  expect(messages.at(-3).content).toBe('Är det här en bra investering för mig?');
+  await bild(page, 'analys-trad');
+
+  // Tråden håller ihop efter en omladdning.
+  await page.reload();
+  await page.getByRole('tab', { name: 'Fråga' }).click();
+  await expect(kort.getByRole('heading', { name: unik })).toBeVisible();
+  await expect(kort.getByRole('region', { name: 'Fråga vidare' }).getByRole('listitem')).toHaveCount(4);
+  await expect(nytt.getByRole('heading', { name: unik })).toHaveCount(0);
+});
+
 test('svaret blir klart även om sidan lämnas medan det skrivs', async ({ page }) => {
   await loggaIn(page);
   await page.goto('/kapital/analys/aktie/5000');

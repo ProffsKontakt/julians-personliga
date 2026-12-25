@@ -11,10 +11,13 @@ export interface Papperfraga {
   typ: Papperstyp;
   papper: string;
   fraga: string;
+  /** Tråden som en följdfråga hör till. */
+  foljer: string | null;
   /** Tidsram, portfölj och vad som redan ägs. Andelar, aldrig kronor. */
   person: string;
 }
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const andel = (v: unknown): number | null => (typeof v === 'number' && v >= 0 && v <= 1.001 ? v : null);
 const tal = (v: number, d = 1) => v.toLocaleString('sv-SE', { maximumFractionDigits: d });
 
@@ -25,7 +28,7 @@ export const arPapper = (typ: unknown, id: unknown): boolean =>
 export function tolkaPapperfraga(kropp: unknown): Papperfraga | null {
   const k = kropp as Record<string, unknown> | null;
   if (!k || !arPapper(k.typ, k.papper)) return null;
-  if (typeof k.id !== 'string' || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(k.id)) return null;
+  if (typeof k.id !== 'string' || !UUID.test(k.id)) return null;
   const fraga = typeof k.fraga === 'string' ? k.fraga.trim() : '';
   if (!fraga || fraga.length > HOGST_TECKEN) return null;
   const horisont = tolkaHorisont(k.horisont);
@@ -38,6 +41,7 @@ export function tolkaPapperfraga(kropp: unknown): Papperfraga | null {
     typ: k.typ as Papperstyp,
     papper: k.papper as string,
     fraga,
+    foljer: typeof k.trad === 'string' && UUID.test(k.trad) ? k.trad : null,
     person: [
       `Tidsram: ${horisonttext(horisont)}.`,
       direkt + fonder > 0
@@ -131,4 +135,14 @@ export function pappersunderlag(a: Analys, g: Grupp | null, idag: string): strin
     ...(a.nyheter.length ? ['', '## Rubriker', ...a.nyheter.slice(0, 12).map((n) => `- ${n.datum} ${n.rubrik}`)] : []),
     ...(a.saknas.length ? ['', `Källan svarade inte om: ${a.saknas.join(', ')}.`] : []),
   ].join('\n');
+}
+
+/**
+ * Tidigare frågor i den ordning modellen läser dem: andra frågor om pappret först,
+ * och tråden som följs upp sist, så att "ditt förra svar" är det man läser på skärmen.
+ * Båda listorna kommer senaste först.
+ */
+export function minnesordning<R extends { id: string }>(senaste: R[], traden: R[], hogst: number): R[] {
+  const andra = senaste.filter((r) => !traden.some((t) => t.id === r.id)).slice(0, Math.max(0, hogst - traden.length));
+  return [...traden, ...andra].reverse();
 }

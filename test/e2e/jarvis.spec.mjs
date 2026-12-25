@@ -214,3 +214,41 @@ test('på dator nås Jarvis från sidoraden, och retur skickar', async ({ page }
 test('utan inloggning svarar ingenting', async ({ request }) => {
   expect((await request.post('/api/jarvis', { data: {} })).status()).toBe(401);
 });
+
+test('under svaret: fyra följdfrågor på det, och fyra om något annat', async ({ page, request }) => {
+  const epost = await loggaIn(page);
+  await request.post(`http://localhost:54999/fyll/${epost}`);
+  await page.goto('/kapital');
+  await oppna(page);
+  await expect(ruta(page).getByRole('region', { name: 'Förslag' }).getByRole('button')).toHaveCount(4);
+  const unik = `Hur ser trenden ut i bolaget? ${randomUUID()}`;
+  await skriv(page, unik);
+  const foljd = ruta(page).getByRole('region', { name: 'Fråga vidare' });
+  const annat = ruta(page).getByRole('region', { name: 'Något annat' });
+  // Det påhittade beloppet i den tredje följdfrågan har tagits bort.
+  await expect(foljd.getByRole('button')).toHaveText(['Varför vände marginalen?', 'Vad kan vi göra åt den?', 'Hur säker är siffran?', 'Hur såg det ut i våras?']);
+  await expect(annat.getByRole('button')).toHaveCount(4);
+  await expect(annat.getByText(/bolaget|målet|leadkälla/)).toHaveCount(0);
+  // Förslagen knuffar inte ut frågan de hör till.
+  await expect(ruta(page).getByText(unik)).toBeInViewport();
+  await bild(page, 'foljdfragor');
+
+  const fick = await (await request.get(`http://localhost:54999/jarvis/${encodeURIComponent(`förslag:${unik}`)}`)).json();
+  expect(fick.model).toBe('claude-haiku-5-5');
+  expect(fick.messages[0].content).toContain('Ni har sålt för (ett belopp)');
+  expect(JSON.stringify(fick.messages).replace(/[\s\u00a0]/g, '')).not.toMatch(/300000|\{\{/);
+
+  // De är sparade med svaret, och en fråga som ställts föreslås inte igen.
+  await page.reload();
+  await oppna(page);
+  await foljd.getByRole('button', { name: 'Varför vände marginalen?' }).click();
+  await expect(ruta(page).getByText('Ni har sålt för')).toHaveCount(2);
+  await expect(foljd.getByRole('button')).toHaveText(['Vad kan vi göra åt den?', 'Hur säker är siffran?', 'Hur såg det ut i våras?', 'Vad händer om det fortsätter?']);
+
+  // Går förslagen inte att skriva står svaret kvar, och de allmänna finns ändå.
+  await skriv(page, 'Hur går det utan förslag?');
+  await expect(ruta(page).getByText('Ni har sålt för')).toHaveCount(3);
+  await expect(annat.getByRole('button')).toHaveCount(4);
+  await expect(foljd).toHaveCount(0);
+  await expect(ruta(page).getByRole('alert')).toHaveCount(0);
+});

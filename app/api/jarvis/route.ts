@@ -1,6 +1,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { valutakurser } from '@/lib/avanza';
 import { client, errorResponse } from '@/lib/anthropic';
+import { foljdfragor } from '@/lib/foljdfragor';
 import { anvanda } from '@/lib/jarvis/belopp';
 import { tolkaJarvisfraga, type Jarvisfraga } from '@/lib/jarvis/fraga';
 import { utanBelopp } from '@/lib/jarvis/bibliotek';
@@ -141,4 +142,9 @@ async function svara(
   if (error) console.error('samtal', error.code, error.message);
   console.info('jarvis', { sokt, avkortad, sekunder: Math.round((Date.now() - start) / 1000) });
   ut({ t: 'klar', svar: text, bedomning: null, kallor, sparad: !error, avkortad });
+
+  const forslag = await foljdfragor(anthropic, { om: 'ägarens ekonomi, bolag, mat och träning', stallda: [...forra.map((r) => r.fraga), f.fraga], svar: text });
+  if (!forslag) return;
+  ut({ t: 'forslag', v: forslag });
+  if (!error) await db.from('samtal').update({ forslag }).eq('id', f.id);
 }
