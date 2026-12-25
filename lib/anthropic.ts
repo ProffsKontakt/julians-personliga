@@ -95,3 +95,14 @@ export function errorResponse(error: unknown): Response {
   console.error('[jarvis] oväntat fel:', error);
   return Response.json({ error: 'oväntat', message }, { status: 500 });
 }
+
+/**
+ * Webbsökningen. Förvalet är att modellen söker genom kod den skriver själv. Då följer inga källor
+ * med svaret, och blir sökningarna för många avbryts allt utan resultat. Direkta anrop har alltid källor.
+ */
+export const webbsokning = (hogst: number): Anthropic.WebSearchTool20260209 => ({
+  type: 'web_search_20260209',
+  name: 'web_search',
+  max_uses: Math.max(hogst, 1),
+  allowed_callers: ['direct'],
+});

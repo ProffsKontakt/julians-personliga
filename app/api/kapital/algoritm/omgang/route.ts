@@ -153,8 +153,12 @@ ${nu.lage.innehav.map(({ post: p }) => `- ${p.namn}, köpt ${p.kopDag}. Tes: ${p
     const inne = u.input_tokens + 1.25 * (u.cache_creation_input_tokens ?? 0) + 0.1 * (u.cache_read_input_tokens ?? 0);
     kostnad += (inne * PRIS.in + u.output_tokens * PRIS.ut) / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) * PRIS.sokning;
   };
-  const { fynd, kallor, missade } = await sokAlla(anthropic, bakgrund, uppdrag, Math.min(SOKTID, kvar() - SAMMANSTALLNING), mat);
-  if (fynd.length === 0) throw new ForLangTid('Sökningarna blev inte klara i tid. Försök igen.');
+  const { fynd: skrivet, kallor, citat, missade: tysta, obelagda } = await sokAlla(anthropic, bakgrund, uppdrag, Math.min(SOKTID, kvar() - SAMMANSTALLNING), mat);
+  // Text utan en enda källa är minne eller en ursäkt, inte fynd. Den når aldrig den som beslutar.
+  const fynd = skrivet.filter((f) => !obelagda.includes(f.namn));
+  const missade = [...tysta, ...obelagda];
+  const saknas = missade.filter((n) => n !== 'Innehaven');
+  if (fynd.length === 0) throw new ForLangTid('Sökningarna gav inget underlag med källor. Försök igen.');
 
   const underlag = `${bakgrund}
 
@@ -173,12 +177,12 @@ ${kandidater.filter((k) => k.typ === 'etf').map((k) => `- id ${k.id} · ${k.namn
 ${kandidater.filter((k) => k.typ === 'krypto').map((k) => `- id ${k.id} · ${k.namn}`).join('\n')}
 
 ${fynd.map((f) => `# ${f.namn}\n${f.text}`).join('\n\n')}
-
+${saknas.length ? `\nSökningen ${saknas.join(' och ')} gav inget. Den här omgången går det bara att köpa börshandlade fonder.\n` : ''}
 # Källor
 ${kallor.map((k, i) => `[${i + 1}] ${k.titel}`).join('\n')}`;
   const svar = await sammanstall(anthropic, { system: SYSTEM, schema: BeslutSchema, underlag, tid: kvar(), mat });
 
-  const { kop, salj, stoppade } = granska(svar, kandidater, nu.poster, nu.lage, kallor, idag);
+  const { kop, salj, stoppade } = granska(svar, kandidater, nu.poster, nu.lage, kallor.map((k, i) => ({ ...k, citat: citat[i] })), idag, saknas);
   const { error } = await db.rpc('skriv_algoritmomgang', {
     p_omgang: {
       version: VERSION, modell: MODEL, underlag, kostnad: Math.round(kostnad * 10_000) / 10_000,

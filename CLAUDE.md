@@ -230,7 +230,8 @@ Reglerna står i `components/charts.tsx` och gäller varje nytt diagram:
   `output_config.format`. Inte det utfasade `output_format`.
 - Zod-scheman använder `.nullable()`, aldrig `.optional()` — strikta JSON-scheman
   kräver att varje fält finns i `required`, så "saknas" måste vara `null`.
-- Webbsökning: `web_search_20260209`. Turer kan sluta med `pause_turn` — återuppta
+- Webbsökning: `webbsokning()` i `lib/anthropic.ts`, alltid med `allowed_callers: ['direct']`. Förvalet är att modellen
+  söker genom egen kod. Då följer inga källor med, och för många sökningar avbryter allt utan resultat. Turer kan sluta med `pause_turn` — återuppta
   loopen (se `app/api/kapital/brief/route.ts`), annars trunkeras svaret tyst.
 - Varje rutt returnerar läsbara svenska felmeddelanden via `errorResponse()`.
   Saknad nyckel ger 503 med instruktion, inte en krasch.
@@ -539,6 +540,9 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
 - **Algoritmen** (`/kapital/algoritm`, `lib/algoritm/`) är ett simulerat konto på 2 000 dollar. Modellen föreslår, koden avgör.
   - `konto.ts` är ren bokföring: kurs, avgift, stopp och värde. `granska()` i `beslut.ts` stoppar köp utan tes, skäl, motbevis eller
     källa, och allt över taken. Lägg aldrig en gräns bara i instruktionen till modellen.
+  - Ett aktieköp kräver en källa som nämner bolaget (`namnerBolaget()`), prövat i kod på titel, adress och citat. Det är en lägsta
+    nivå. En sökning utan en enda källhänvisning räknas som misslyckad, och då går bara börshandlade fonder att köpa. Den första
+    omgången (version 1) saknade båda reglerna: nyheterna uteblev och två bolag köptes på en artikel om räntan.
   - Ett köp får öppningen en senare dag än beslutet. Stoppet prövas bara på dagar som är slut. `test/algoritm.test.mjs` räknar dag för
     dag och allt på en gång, och svaren ska bli lika.
   - **Det som hänt skrivs aldrig om.** En trigger låser beslutet och köpet, rättigheterna saknar delete, och kontot går inte att börja om.

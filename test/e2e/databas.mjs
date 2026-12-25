@@ -8,12 +8,13 @@
  * POST /tips/<adress> lägger in ett köptips och en mätpunkt från i somras.
  * POST /aldre/<adress> lägger in 45 samtal från förra året och en fråga om ett papper.
  * POST /gammal/<adress> gör hämtningen från hubben gammal.
+ * POST /tyst/nyheterna låter algoritmens nyhetssökning svara utan källor från och med då.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { avanza, fragaMarknad, gammaltTips } from './avanza.mjs';
 import { vision } from './vision.mjs';
-import { modell, tillJarvis } from './modell.mjs';
+import { modell, tillJarvis, tysta } from './modell.mjs';
 
 const PORT = Number(process.env.STUB_PORT ?? 54999);
 const databaser = new Map();
@@ -250,6 +251,7 @@ http
       }
 
       if (url.pathname.startsWith('/anthropic')) return modell(kropp, res);
+      if (url.pathname.startsWith('/tyst/')) return void res.end(String(tysta.add(url.pathname.slice(6)).size));
       // Det Jarvis fick läsa, per fråga, så att testerna kan leta efter det som inte får vara med.
       if (url.pathname.startsWith('/jarvis/')) return svara(tillJarvis.get(decodeURIComponent(url.pathname.slice(8))) ?? null);
 

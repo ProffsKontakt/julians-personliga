@@ -2,7 +2,7 @@ import 'server-only';
 import type Anthropic from '@anthropic-ai/sdk';
 import { after } from 'next/server';
 import { Svarssamlare, type Strangrad } from './analys/svar';
-import { errorResponse, MODEL } from './anthropic';
+import { errorResponse, MODEL, webbsokning } from './anthropic';
 
 /* Svar som strömmas till telefonen: en rad JSON i taget, klart även om den låses. */
 
@@ -76,7 +76,7 @@ export async function fragaModellen(anthropic: Anthropic, u: Uppdrag, ut: Las) {
         max_tokens: 16_000,
         system: u.system,
         output_config: { effort: u.effort },
-        tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: Math.max(u.sokningar - sokt, 1) }],
+        tools: [webbsokning(u.sokningar - sokt)],
         messages,
       },
       { signal, maxRetries: 1 },

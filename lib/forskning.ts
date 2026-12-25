@@ -2,7 +2,7 @@ import 'server-only';
 import type Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import type { z } from 'zod';
-import { MODEL } from './anthropic';
+import { MODEL, webbsokning } from './anthropic';
 import { numrera, type Fynd } from './omvarld';
 import type { Kalla } from './types';
 
@@ -49,7 +49,16 @@ export async function sokAlla(
   uppdrag: Uppdrag[],
   tid: number,
   mat?: Matare,
-): Promise<{ fynd: { namn: string; text: string }[]; kallor: Kalla[]; missade: string[]; sokt: number }> {
+): Promise<{
+  fynd: { namn: string; text: string }[];
+  kallor: Kalla[];
+  /** Vad varje källa säger, i samma ordning som `kallor`. */
+  citat: string[];
+  missade: string[];
+  /** Skrev något men hänvisade inte till en enda källa. */
+  obelagda: string[];
+  sokt: number;
+}> {
   const svar = await Promise.allSettled(uppdrag.map((u) => sok(anthropic, bakgrund, u, tid, mat)));
   const klara = svar.map((s, i) => {
     if (s.status === 'fulfilled') return s.value;
@@ -60,11 +69,13 @@ export async function sokAlla(
   const forsta = svar.find((s) => s.status === 'rejected');
   if (forsta && svar.every((s) => s.status === 'rejected')) throw forsta.reason;
 
-  const { texter, kallor } = numrera(klara.map((k) => k.delar as Fynd[]));
+  const { texter, kallor, citat, belagda } = numrera(klara.map((k) => k.delar as Fynd[]));
   return {
     fynd: uppdrag.flatMap((u, i) => (texter[i] ? [{ namn: u.namn, text: texter[i] }] : [])),
     kallor,
+    citat,
     missade: uppdrag.flatMap((u, i) => (texter[i] ? [] : [u.namn])),
+    obelagda: uppdrag.flatMap((u, i) => (texter[i] && !belagda[i] ? [u.namn] : [])),
     sokt: klara.reduce((a, k) => a + k.sokt, 0),
   };
 }
@@ -83,7 +94,7 @@ async function sok(anthropic: Anthropic, bakgrund: string, u: Uppdrag, tid: numb
         max_tokens: 12_000,
         system: SOKARE,
         output_config: { effort: 'medium' },
-        tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: Math.max(u.sokningar - sokt, 1) }],
+        tools: [webbsokning(u.sokningar - sokt)],
         messages,
       },
       { signal: AbortSignal.timeout(Math.max(slut - Date.now(), 1)), maxRetries: 1 },
