@@ -189,6 +189,12 @@ http
         return svara({});
       }
 
+      // Den andra ägaren ändrar målet från sitt konto.
+      if (url.pathname.startsWith('/kollegan/')) {
+        for (const m of databas(idFor(decodeURIComponent(url.pathname.slice(10)))).mal) m.ordervarde = 2_400_000;
+        return svara({});
+      }
+
       const kropp = text ? JSON.parse(text) : null;
       if (url.pathname.endsWith('/token')) {
         const { email } = kropp;
