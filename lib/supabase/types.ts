@@ -8,6 +8,7 @@
 
 import type { Omgangsinnehall } from '../algoritm/beslut';
 import type { Motiv, Post } from '../algoritm/konto';
+import type { Affarsfacit, Skal } from '../algoritm/larande';
 import type { Forslag } from '../jarvis/forslag';
 import type { Innehall, Kostnad } from '../types';
 
@@ -271,6 +272,35 @@ export type AlgoritmpostRow = {
   salj_orsak: Post['saljOrsak'];
 }
 
+export type AlgoritmbetygRow = {
+  id: string;
+  user_id: string;
+  omgang: string;
+  skapad: string;
+  dag: string;
+  papper: string;
+  namn: string;
+  valuta: Post['valuta'];
+  sannolikhet: number;
+  poang: number | null;
+  skal: Skal;
+  utfall_7: number | null;
+  utfall_28: number | null;
+  utfall_84: number | null;
+}
+
+export type AlgoritmfacitRow = {
+  id: string;
+  user_id: string;
+  post: string;
+  omgang: string;
+  skapad: string;
+  utfall: Affarsfacit['utfall'];
+  varfor: string;
+  lardom: string;
+  mot_index: number | null;
+}
+
 export type ExerciseRow = {
   id: string;
   user_id: string;
@@ -453,6 +483,8 @@ export type Database = {
       algoritmkonton: Table<AlgoritmkontoRow>;
       algoritmomgangar: Table<AlgoritmomgangRow>;
       algoritmposter: Table<AlgoritmpostRow>;
+      algoritmbetyg: Table<AlgoritmbetygRow>;
+      algoritmfacit: Table<AlgoritmfacitRow>;
       exercises: Table<ExerciseRow>;
       programs: Table<ProgramRow>;
       workouts: Table<WorkoutRow, WorkoutRels>;
@@ -489,9 +521,10 @@ export type Database = {
         Returns: { skapad: string; namn: string | null; fraga: string; svar: string }[];
       };
       skriv_algoritmomgang: {
-        Args: { p_omgang: Record<string, unknown>; p_kop: Record<string, unknown>[]; p_salj: Record<string, unknown>[]; p_dag: string };
+        Args: { p_omgang: Record<string, unknown>; p_kop: Record<string, unknown>[]; p_salj: Record<string, unknown>[]; p_dag: string; p_betyg: Record<string, unknown>[]; p_facit: Record<string, unknown>[] };
         Returns: string;
       };
+      mat_algoritmbetyg: { Args: { p_rader: Record<string, unknown>[] }; Returns: number };
       facitveckor: { Args: Record<never, never>; Returns: string[] };
       poangens_facit: {
         Args: { p_vecka: string };

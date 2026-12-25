@@ -79,7 +79,16 @@ export const MINSTA_AFFAR = 150;
 export const VILA = 14;
 
 const DYGN = 86_400_000;
-export const dagUr = (t: number) => new Date(t).toISOString().slice(0, 10);
+const dagtext = new Map<number, string>();
+/** Skuggkontona frågar om samma dagar miljontals gånger, därför minns den svaret. */
+export function dagUr(t: number): string {
+  let d = dagtext.get(t);
+  if (d === undefined) {
+    if (dagtext.size > 50_000) dagtext.clear();
+    dagtext.set(t, (d = new Date(t).toISOString().slice(0, 10)));
+  }
+  return d;
+}
 export const dagarMellan = (fran: string, till: string) => Math.round((Date.parse(till) - Date.parse(fran)) / DYGN);
 
 /** Vad en affär kostar i dollar. */
@@ -131,7 +140,8 @@ export function stoppniva(p: Post, l: Ljus[], fore: string): number {
   let topp = p.kopKurs! * f;
   for (const x of l) {
     const d = dagUr(x.t);
-    if (d >= p.kopDag! && d < fore) topp = Math.max(topp, x.c);
+    if (d >= fore) break;
+    if (d >= p.kopDag!) topp = Math.max(topp, x.c);
   }
   return topp * (1 - p.stopp / 100);
 }
@@ -140,13 +150,15 @@ export function stoppniva(p: Post, l: Ljus[], fore: string): number {
  * Räknar igenom dagarna sedan sist och ger tillbaka de innehav som ändrats. Köp och beslutade
  * försäljningar sker till öppningen första handelsdagen efter beslutet. Stoppet prövas mot dagens
  * lägsta kurs, bara på dagar som är slut, och öppnar kursen under stoppet blir det den sämre kursen.
+ * `sedan` är för den som vet att allt före den dagen redan är räknat med samma kurser.
  */
-export function avrakna(start: number, poster: Post[], kurser: Kurser, vaxel: Vaxel, idag: string): Post[] {
+export function avrakna(start: number, poster: Post[], kurser: Kurser, vaxel: Vaxel, idag: string, sedan = ''): Post[] {
   const alla = poster.map((p) => ({ ...p }));
   const ror = alla.filter((p) => p.status === 'vantar' || p.status === 'oppen' || p.status === 'saljs');
   if (ror.length === 0) return [];
   const andrade = new Set<Post>();
-  const fran = ror.reduce((a, p) => (p.beslutad < a ? p.beslutad : a), idag);
+  const forst = ror.reduce((a, p) => (p.beslutad < a ? p.beslutad : a), idag);
+  const fran = sedan > forst ? sedan : forst;
   const stapel = new Map(ror.map((p) => [p, new Map(kurser.get(p.papper)!.map((x) => [dagUr(x.t), x]))]));
 
   for (let t = Date.parse(fran); t <= Date.parse(idag); t += DYGN) {

@@ -487,9 +487,48 @@ begin
   end;
   assert v_fel is null, 'en såld affär gick att ändra';
 end $$;
+-- Betygen och avstämningen: skrivs med omgången, mäts en gång och går sedan inte att röra.
+do $$
+declare
+  v_omgang jsonb := '{"version":4,"modell":"m","innehall":{},"underlag":"u","kostnad":1}';
+  v_betyg jsonb := '[{"papper":"5269","namn":"X","valuta":"SEK","sannolikhet":60,"poang":80,"skal":"trend"}]';
+  v_post uuid := (select id from algoritmposter);
+  v_facit jsonb := jsonb_build_array(jsonb_build_object('post', v_post, 'utfall', 'slog_in', 'varfor', 'v', 'lardom', 'l', 'mot_index', 2));
+  v_id uuid;
+  v_fel text;
+  v_sql text;
+begin
+  perform skriv_algoritmomgang(v_omgang, '[]', '[]', current_date - 10, v_betyg, v_facit);
+  select id into v_id from algoritmbetyg;
+  assert (select count(*) from algoritmfacit) = 1, 'avstämningen sparades inte';
+  assert mat_algoritmbetyg(jsonb_build_array(jsonb_build_object('id', v_id, 'utfall_7', 3))) = 1, 'utfallet sparades inte';
+  perform mat_algoritmbetyg(jsonb_build_array(jsonb_build_object('id', v_id, 'utfall_7', 99)));
+  assert (select utfall_7 from algoritmbetyg) = 3, 'ett mätt utfall skrevs över';
+  foreach v_sql in array array[
+    'update algoritmbetyg set utfall_7 = 50',
+    'update algoritmbetyg set utfall_7 = null',
+    'update algoritmbetyg set utfall_28 = 5',
+    'update algoritmbetyg set sannolikhet = 90',
+    'update algoritmfacit set lardom = ''annat''',
+    'delete from algoritmbetyg',
+    'delete from algoritmfacit',
+    -- Samma affär stäms av en gång, och en omgång som faller lämnar inget efter sig.
+    format('select skriv_algoritmomgang(%L, ''[]'', ''[]'', current_date, ''[]'', %L)', v_omgang, v_facit),
+    format('select skriv_algoritmomgang(%L, ''[]'', ''[]'', current_date, ''[]'', %L)', v_omgang, jsonb_set(v_facit, '{0,post}', to_jsonb(gen_random_uuid())))
+  ] loop
+    begin
+      execute v_sql;
+      v_fel := v_sql;
+    exception when others then v_fel := null;
+    end;
+    assert v_fel is null, format('gick igenom: %s', v_fel);
+  end loop;
+  assert (select count(*) from algoritmomgangar) = 3, 'en halv omgång blev kvar';
+end $$;
 set test.uid = '00000000-0000-0000-0000-00000000000b';
 do $$ begin
-  assert (select count(*) from algoritmposter) + (select count(*) from algoritmkonton) + (select count(*) from algoritmomgangar) = 0, 'B ser A:s simulerade konto';
+  assert (select count(*) from algoritmposter) + (select count(*) from algoritmkonton) + (select count(*) from algoritmomgangar)
+    + (select count(*) from algoritmbetyg) + (select count(*) from algoritmfacit) = 0, 'B ser A:s simulerade konto';
 end $$;
 reset test.aal;
 reset test.uid;
@@ -504,7 +543,8 @@ do $$ begin
   assert not has_function_privilege('angra_handel(uuid)', 'execute'), 'anonym får ångra köp';
   assert not has_function_privilege('skriv_marknad(papper_slag, jsonb)', 'execute'), 'anonym får skriva marknaden';
   assert not has_function_privilege('poangens_facit(date)', 'execute'), 'anonym får läsa facit';
-  assert not has_function_privilege('skriv_algoritmomgang(jsonb, jsonb, jsonb, date)', 'execute'), 'anonym får skriva omgångar';
+  assert not has_function_privilege('skriv_algoritmomgang(jsonb, jsonb, jsonb, date, jsonb, jsonb)', 'execute'), 'anonym får skriva omgångar';
+  assert not has_function_privilege('mat_algoritmbetyg(jsonb)', 'execute'), 'anonym får skriva utfall';
   assert not has_function_privilege('samtalslista(text, timestamptz, integer)', 'execute'), 'anonym får läsa biblioteket';
   assert not has_function_privilege('samtalsminne(text, uuid)', 'execute'), 'anonym får läsa minnet';
   begin

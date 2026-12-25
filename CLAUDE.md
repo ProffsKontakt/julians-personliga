@@ -560,6 +560,19 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
     (`kortCitat()`) att pröva sammanfattningarna mot. Taket på antalet källor måste rymma alla sökare: en källa utan nummer räknas som saknad.
   - Vad varje steg kostar räknas i `lib/modellpris.ts` och visas på omgången. Byts en modell ska priset in där, annars stoppar koden.
   - Krypto visas för modellen utan kurs och utan utveckling, se `kontotext()`.
+  - **Självrättningen** (`larande.ts`, `skuggor.ts`, sidan hämtar den från `/api/kapital/algoritm/larande`). Köpen är för få för att säga något
+    på flera år. Därför får varje aktie i listan ett betyg varje omgång, även de som inte köps, och kod mäter dem mot världsindex efter 7, 28
+    och 84 dagar. Betyg och utfall skrivs en gång och låses av en trigger.
+    - Omgångar i samma period mäter samma veckor. Bara skilda perioder räknas som försök, aldrig antalet betyg.
+    - `aktietaket()` sänker vad en aktie får ta när höga betyg inte går bättre än låga. Det är kod och går inte att prata bort. En aktie som
+      modellen själv gett 50 eller mindre köps inte.
+    - Ett utfall får bara mätas med `farskaljus()`, aldrig ur en cache, och först när det finns en kurs efter periodens slut.
+    - Betyg från en omgång utan nyheter eller bolagssökningar sparas inte: de mäter något annat.
+    - `REGLER` i `skuggor.ts` är fyra skuggkonton på samma betyg: två för modellen, poängen utan AI och slumpen. De räknas om från betygen varje
+      gång och kostar inget. Ändra aldrig en regel, lägg till en ny med ett nytt id.
+    - En avslutad affär stäms av en gång: slog tesen in, eller var det tur? Krypto stäms inte av, eftersom modellen inte får se kursen.
+    - `kraven()` är vad som ska stämma innan riktiga pengar är värt att tala om. Sänk dem inte för att de tar tid.
+  - Automatiska omgångar körs bara på börsdagar (`borsdag()`).
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
   webbläsaren, och där ligger bara Supabase-URL och den publika nyckeln.
 

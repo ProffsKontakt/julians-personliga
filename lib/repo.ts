@@ -47,7 +47,7 @@ const SIDA = 1000;
  * fler. Läs sida för sida, annars försvinner resten tyst. Sorteringen måste
  * vara entydig (id sist), annars kan en rad hamna mellan två sidor.
  */
-async function alla<T>(
+export async function alla<T>(
   sida: (fran: number, till: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
 ): Promise<{ data: T[]; error: { message: string } | null }> {
   const data: T[] = [];
@@ -76,6 +76,8 @@ const TABELLER = [
   'algoritmkonton',
   'algoritmomgangar',
   'algoritmposter',
+  'algoritmbetyg',
+  'algoritmfacit',
   'omvarldsbilder',
   'receipts',
   'receipt_items',

@@ -110,7 +110,7 @@ const kop = (id, o = {}) => ({
 });
 const kallor = [{ titel: 'K', url: 'https://example.com', citat: 'Bolaget höjde prognosen. Dyrast sänkte sin.' }, { titel: 'Fed höjer räntan', url: 'https://example.com/fed', citat: 'Styrräntan höjdes.' }];
 const tomt = laget({ start: 2000, dag: dag(0) }, [], new Map(), [], ett, dag(0));
-const prova = (k, poster = [], lage = tomt) => granska({ laget: '', salj: [], kop: k, avstod: [], lardom: null }, kandidater, poster, lage, kallor, dag(9));
+const prova = (k, poster = [], lage = tomt) => granska({ facit: [], betyg: ['1', '2'].map((id) => ({ id, sannolikhet: 60, skal: 'nyhet' })), laget: '', salj: [], kop: k, avstod: [], lardom: null }, kandidater, poster, lage, kallor, dag(9));
 
 test('koden stoppar köp utan underlag och över taken', () => {
   const stopp = (o) => prova([kop('1', o)]).stoppade[0]?.varfor;
@@ -135,7 +135,7 @@ test('en aktie kräver en källa om bolaget, och utan fungerande sökning köps 
   const [a] = prova([kop('1', { kallor: [2, 1] })]).kop;
   assert.deepEqual(a.motiv.kallor[0], { titel: 'Fed höjer räntan', url: 'https://example.com/fed' });
   assert.equal(prova([kop('3', { kallor: [2] })]).kop.length, 1);
-  const utan = granska({ laget: '', salj: [], kop: [kop('1'), kop('BTC'), kop('3')], avstod: [], lardom: null }, kandidater, [], tomt, kallor, dag(9), ['Nyheterna']);
+  const utan = granska({ facit: [], betyg: [], laget: '', salj: [], kop: [kop('1'), kop('BTC'), kop('3')], avstod: [], lardom: null }, kandidater, [], tomt, kallor, dag(9), ['Nyheterna']);
   assert.deepEqual(utan.kop.map((k) => k.papper), ['3']);
   assert.match(utan.stoppade[0].varfor, /inget underlag: nyheterna/);
 });

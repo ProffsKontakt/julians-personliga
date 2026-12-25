@@ -9,6 +9,7 @@
  * POST /aldre/<adress> lägger in 45 samtal från förra året och en fråga om ett papper.
  * POST /gammal/<adress> gör hämtningen från hubben gammal.
  * POST /stryk/<adress> stryker algoritmens väntande köp, så att en ny omgång går att köra samma dag.
+ * POST /larande/<adress> lägger in fem omgångar med mätta betyg, där höga betyg gick sämst.
  * POST /tyst/nyheterna låter algoritmens nyhetssökning svara utan källor från och med då.
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -214,9 +215,21 @@ http
           p.beslutad = bak(p.beslutad).slice(0, 10);
           if (p.salj_beslutad) p.salj_beslutad = new Date(Date.parse(p.salj_beslutad) - 5 * 86_400_000).toISOString().slice(0, 10);
         }
-        return svara({ omgangar: db.algoritmomgangar ?? [], poster: db.algoritmposter ?? [] });
+        for (const b of db.algoritmbetyg ?? []) b.dag = bak(b.dag).slice(0, 10);
+        return svara({ betyg: db.algoritmbetyg ?? [], facit: db.algoritmfacit ?? [], omgangar: db.algoritmomgangar ?? [], poster: db.algoritmposter ?? [] });
       }
 
+      if (url.pathname.startsWith('/larande/')) {
+        const db = databas(idFor(decodeURIComponent(url.pathname.slice(9))));
+        db.algoritmbetyg = [5, 4, 3, 2, 1].flatMap((n) => {
+          const dag = new Date(Date.now() - (n * 28 + 5) * 86_400_000).toISOString().slice(0, 10);
+          return Array.from({ length: 10 }, (_, i) => ({
+            id: randomUUID(), omgang: `o${n}`, dag, papper: String(5000 + i), namn: `Bolag ${i + 1}`, valuta: 'SEK', sannolikhet: 35 + i * 4, poang: 90 - i,
+            skal: i % 2 ? 'rapport' : 'trend', utfall_7: 1, utfall_28: 3.4 - i, utfall_84: null,
+          }));
+        });
+        return svara({});
+      }
       const aldre = url.pathname.match(/^\/aldre\/(.+)$/);
       if (aldre) {
         const db = databas(idFor(decodeURIComponent(aldre[1])));
@@ -349,8 +362,17 @@ http
         const tomt = Object.fromEntries(['kop_dag', 'kop_kurs', 'kop_vaxel', 'kop_avgift', 'antal', 'salj_beslutad', 'salj_motiv', 'salj_dag', 'salj_kurs', 'salj_vaxel', 'salj_avgift', 'salj_orsak'].map((k) => [k, null]));
         for (const k of kropp.p_kop) (db.algoritmposter ??= []).push({ id: randomUUID(), omgang, skapad, beslutad: kropp.p_dag, status: 'vantar', ...tomt, ...k });
         for (const s of kropp.p_salj) Object.assign(db.algoritmposter.find((p) => p.id === s.id), { status: 'saljs', salj_beslutad: kropp.p_dag, salj_motiv: s.motiv });
+        for (const b of kropp.p_betyg) (db.algoritmbetyg ??= []).push({ id: randomUUID(), omgang, skapad, dag: kropp.p_dag, utfall_7: null, utfall_28: null, utfall_84: null, ...b });
+        for (const f of kropp.p_facit) (db.algoritmfacit ??= []).push({ id: randomUUID(), omgang, skapad, ...f });
         Object.assign(db.algoritmkonton[0], { senaste: kropp.p_dag, kors_sedan: null });
         return svara(omgang);
+      }
+      if (tabell === 'mat_algoritmbetyg') {
+        for (const { id, ...u } of kropp.p_rader) {
+          const b = db.algoritmbetyg.find((r) => r.id === id);
+          for (const [k, v] of Object.entries(u)) b[k] ??= v;
+        }
+        return svara(kropp.p_rader.length);
       }
       if (tabell === 'skriv_marknad') {
         db.marknad = (db.marknad ?? []).filter((r) => r.slag !== kropp.p_slag);

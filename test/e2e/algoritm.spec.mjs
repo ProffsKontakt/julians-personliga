@@ -37,7 +37,7 @@ test('det simulerade kontot: start, beslut, köp till nästa öppning och förs�
   await page.getByRole('button', { name: 'Kör en omgång nu' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'redan körd' })).toBeVisible();
 
-  const { omgangar } = await (await request.get(`${DB}/algoritm/${encodeURIComponent(mejl)}`)).json();
+  const { omgangar, betyg } = await (await request.get(`${DB}/algoritm/${encodeURIComponent(mejl)}`)).json();
   const { underlag } = omgangar[0];
   expect(underlag).toContain('id BTC · Bitcoin\n');
   expect(underlag).toContain('RSI 14');
@@ -48,8 +48,19 @@ test('det simulerade kontot: start, beslut, köp till nästa öppning och förs�
   expect([...new Set(kostnader.map((k) => (k.steg === 'Beslutet' ? 'beslut' : 'sök') + k.modell))].sort()).toEqual(['beslutclaude-opus-5-6', 'sökclaude-haiku-5-5']);
   expect(Math.abs(kostnader.reduce((a, k) => a + k.kostnad, 0) - omgangar[0].kostnad)).toBeLessThan(0.0002);
 
+  // Alla aktier i listan fick betyg, utom den modellen glömde. Det påhittade pappret sparades inte.
+  expect(betyg.length).toBeGreaterThan(0);
+  expect(betyg.map((b) => b.papper)).not.toContain('123456789');
+  expect(omgangar[0].innehall.utanBetyg).toHaveLength(1);
+  expect(omgangar[0].innehall.aktietak.tak).toBe(0.2);
+  expect(underlag).toContain('# Ditt facit\nInga betyg är gamla nog');
+
   await page.reload();
   await expect(page.getByText(/^Köpt /)).toHaveCount(2);
+  await expect(page.getByText('Modellen, lugn')).toBeVisible();
+  await expect(page.getByText(/^Nej, \d av 5 krav är uppfyllda$/)).toBeVisible();
+  await page.getByText(/^Visa betygen från/).click();
+  await expect(page.getByText('70 %', { exact: true })).toBeVisible();
   await expect(page.getByText('iShares Core MSCI World').first()).toBeVisible();
   await page.getByText('Visa vad som kostade').click();
   await expect(page.getByRole('listitem').filter({ hasText: /^Beslutet/ })).toContainText('läste');
@@ -71,6 +82,38 @@ test('det simulerade kontot: start, beslut, köp till nästa öppning och förs�
   await expect(page.getByText(/Tesen har slagit in/)).toBeVisible();
   await page.reload();
   await expect(page.getByRole('tab', { name: 'Pausad' })).toHaveAttribute('aria-selected', 'true');
+
+  // Nästa omgång stämmer av den sålda affären, och den utan nyheter gav inga betyg.
+  await page.getByRole('button', { name: 'Kör en omgång nu' }).click();
+  await expect(page.getByText('Slog teserna in?')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText('Köp först när ordrarna är bekräftade.')).toBeVisible();
+  const sist = await (await request.get(`${DB}/algoritm/${encodeURIComponent(mejl)}`)).json();
+  expect(sist.facit).toHaveLength(1);
+  expect(sist.betyg).toHaveLength(betyg.length);
+  expect(sist.betyg.every((b) => b.utfall_7 !== null)).toBe(true);
+  if (process.env.BILD) await page.setViewportSize({ width: 393, height: 4200 });
+  await bild(page, 'algoritm-larande');
+});
+
+test('betygen mäts mot index och mot poängen utan AI, och taket följer med', async ({ page, request }) => {
+  const mejl = await loggaIn(page);
+  await page.goto('/kapital/algoritm');
+  await page.getByRole('button', { name: 'Starta kontot' }).click();
+  await expect(page.getByText(/^Inga betyg är satta än/)).toBeVisible();
+  await expect(page.getByText('De börjar handla efter första omgången med betyg.')).toBeVisible();
+  await request.post(`${DB}/larande/${encodeURIComponent(mejl)}`);
+  await page.reload();
+  await expect(page.getByText('Modellens tre högsta')).toBeVisible();
+  await expect(page.getByText(/^50 betyg i 5 skilda perioder/)).toBeVisible();
+  await expect(page.getByText(/^Den trodde på/)).toBeVisible();
+  await expect(page.getByText('Högst 10 % i en aktie just nu.')).toBeVisible();
+  await expect(page.getByText('Slumpen', { exact: true })).toBeVisible();
+  await page.getByText(/^Visa betygen från/).click();
+  if (process.env.BILD) await page.setViewportSize({ width: 393, height: 3300 });
+  await bild(page, 'algoritm-betyg');
+  await page.getByRole('tab', { name: 'Tolv veckor' }).click();
+  // De här utfallen fanns inte: servern mätte dem nyss. Tre omgångar inom samma tolv veckor är ett enda försök.
+  await expect(page.getByText(/^30 betyg i 1 period\./)).toBeVisible();
 });
 
 test('strukna köp står kvar med sitt skäl men räknas inte som köpta', async ({ page, request }) => {
