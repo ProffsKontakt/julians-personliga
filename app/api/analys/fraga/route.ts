@@ -6,6 +6,8 @@ import { client, errorResponse } from '@/lib/anthropic';
 import { foljdfragor } from '@/lib/foljdfragor';
 import { fragaModellen, stromsvar, type Las } from '@/lib/modellstrom';
 import { supabaseServer, requireUser } from '@/lib/supabase/server';
+import { grafen } from '@/lib/teknik/hamta';
+import { teknikrader } from '@/lib/teknik/lage';
 import { today } from '@/lib/utils';
 
 export const runtime = 'nodejs';
@@ -31,6 +33,8 @@ SÅ TÄNKER DU
 - Kända fällor: lågt P/E på toppen av en konjunktur, hög direktavkastning som är på väg att sänkas,
   engångsvinster i P/E, investmentbolag vars vinst är värdeförändringar, historisk avkastning som
   skäl att köpa en fond, och börshandlade fonder med hävstång som tappar värde över tid.
+- Läget i grafen säger vad kursen har gjort, inte vad den ska göra. Trend över månader har svagt stöd i
+  forskning, enstaka signaler som RSI nästan inget. Låt det aldrig ensamt avgöra ett köp på flera års sikt.
 - Väg in tidsramen, och vad portföljen redan innehåller, även genom fonderna.
 - Håller inte resonemanget i frågan säger du det först och rakt. Stryk aldrig medhårs.
 
@@ -83,9 +87,14 @@ async function svara(
 ): Promise<void> {
   const start = Date.now();
   const minne = () => db.from('fragor').select('id, fraga, svar, bedomning').eq('papper', f.papper).order('skapad', { ascending: false }).limit(MINNE);
-  const [analys, grupp, senaste, traden] = await Promise.all([
+  const [analys, grupp, graf, senaste, traden] = await Promise.all([
     analysen(f.typ, f.papper),
     gruppFor(db, f.papper).catch(() => null),
+    // Utan grafen går frågan fortfarande att svara på.
+    grafen(f.typ, f.papper, 'dag').catch((e) => {
+      console.error('fraga graf', e);
+      return null;
+    }),
     minne(),
     f.foljer ? minne().eq('trad', f.foljer) : null,
   ]);
@@ -99,7 +108,7 @@ async function svara(
    * det går att läsa ur modellens minne i stället för att betalas en gång till.
    */
   const messages: Anthropic.MessageParam[] = [
-    { role: 'user', content: [{ type: 'text', text: pappersunderlag(analys, grupp, today()), cache_control: { type: 'ephemeral' } }] },
+    { role: 'user', content: [{ type: 'text', text: pappersunderlag(analys, grupp, today(), teknikrader(graf?.ljus ?? [])), cache_control: { type: 'ephemeral' } }] },
     { role: 'assistant', content: 'Jag har läst underlaget.' },
     ...forra.flatMap((r): Anthropic.MessageParam[] => [
       { role: 'user', content: r.fraga },

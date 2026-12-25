@@ -85,7 +85,8 @@ const TYPNAMN = { aktie: 'Aktie', etf: 'Börshandlad fond', fond: 'Fond' } as co
 export const allaTal = (a: Analys, g: Grupp | null): Record<string, number> =>
   a.typ === 'fond' ? { ...a.tal, ...g?.tal } : { ...g?.tal, ...a.tal };
 
-export function pappersunderlag(a: Analys, g: Grupp | null, idag: string): string {
+/** `teknik` är raderna ur `teknikrader()`, tomt när kurserna inte gick att läsa. */
+export function pappersunderlag(a: Analys, g: Grupp | null, idag: string, teknik: string[] = []): string {
   const t = allaTal(a, g);
   const andelar = (rubrik: string, v: Andel[]) => (v.length ? [`${rubrik}: ${v.map((x) => `${x.namn} ${tal(x.andel)} %`).join(', ')}`] : []);
   const nyckeltal = NAMN.flatMap(([k, namn, enhet]) => {
@@ -107,6 +108,7 @@ export function pappersunderlag(a: Analys, g: Grupp | null, idag: string): strin
     ...(g?.toppen.length
       ? [`Högst poäng i gruppen: ${g.toppen.map((p) => `${p.namn} ${p.poang}${p.avgift === undefined ? '' : ` (avgift ${tal(p.avgift, 2)} %)`}`).join(', ')}`]
       : []),
+    ...(teknik.length ? ['', '## Läget i grafen', ...teknik] : []),
     ...(a.innehav.length + a.sektorer.length + a.lander.length
       ? ['', `## Innehåll${a.innehavPer ? ` per ${a.innehavPer}` : ''}`, ...andelar('Största innehav', a.innehav.slice(0, 15)), ...andelar('Sektorer', a.sektorer), ...andelar('Länder', a.lander)]
       : []),

@@ -2,6 +2,7 @@ import { client, errorResponse, MODEL } from '@/lib/anthropic';
 import { avanzakurser, riksbanken } from '@/lib/avanza';
 import { borsapiFel, kvot } from '@/lib/borsapi';
 import { hamtaHubben } from '@/lib/crm/hubben';
+import { kryptolista } from '@/lib/krypto/hamta';
 import { requireUser } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
@@ -76,6 +77,12 @@ export async function GET() {
           return `Svarar. Senaste kurs är från ${kurser[0].datum}.`;
         },
         nere,
+      ),
+      prova(
+        'Binance Vision',
+        'Kryptokurser',
+        async () => `Svarar. Senaste kurs är från ${(await kryptolista())[0].dag}.`,
+        async () => 'Svarar inte just nu.',
       ),
       prova(
         'Riksbanken',

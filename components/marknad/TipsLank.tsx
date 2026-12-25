@@ -6,7 +6,7 @@ import { GlassCard } from '@/components/ui';
 export default function TipsLank() {
   return (
     <div className="space-y-3">
-      <Lank href="/kapital/analys" Icon={IconChart} rubrik="Analysera" text="Slå upp en aktie eller fond och fråga om den är värd att köpa" />
+      <Lank href="/kapital/analys" Icon={IconChart} rubrik="Analysera" text="Sålla bland aktier, fonder och krypto, öppna grafen och fråga om det är värt att köpa" />
       <Lank href="/kapital/tips" Icon={IconSparkle} rubrik="Köptips" text="Alla fonder och de största aktierna, sållade och poängsatta" />
       <Lank href="/kapital/simulering" Icon={IconHex} rubrik="Handelstest" text="En handelsregel testad bakåt till 1999, mot världsindex" />
     </div>

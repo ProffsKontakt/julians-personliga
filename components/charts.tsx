@@ -1,9 +1,9 @@
 'use client';
 
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 /**
- * Diagram som inline-SVG. Inget chartbibliotek.
+ * Diagram som inline-SVG. Inget chartbibliotek: det finns bara i handelsgrafen, components/graf/.
  *
  * Designregler som gäller här (och som är medvetna val, inte slarv):
  *
@@ -331,6 +331,16 @@ export function ColumnChart({
 /* Linjediagram (en serie)                                             */
 /* ------------------------------------------------------------------ */
 
+/** Jämna tal att lägga hjälplinjerna på, högst fyra. */
+function jamnaSteg(min: number, max: number): number[] {
+  const ra = (max - min) / 3 || 1;
+  const tio = 10 ** Math.floor(Math.log10(ra));
+  const steg = [1, 2, 2.5, 5, 10].map((n) => n * tio).find((n) => n >= ra)!;
+  const ut: number[] = [];
+  for (let v = Math.ceil(min / steg) * steg; v <= max + steg * 1e-6; v += steg) ut.push(Math.abs(v) < steg / 1e6 ? 0 : v);
+  return ut;
+}
+
 /**
  * `ref` är en jämförelselinje i samma skala, till exempel det insatta mot värdet.
  * Den är grå och streckad, så att den aldrig läses som ännu en serie.
@@ -350,6 +360,19 @@ export function LineChart({
   /** Namnen på linjen och jämförelsen. */
   namn?: [string, string];
 }) {
+  const ram = useRef<HTMLDivElement>(null);
+  // Bredden mäts: en utdragen ritning gör punkten till en ellips och linjen ojämnt tjock.
+  const [W, setW] = useState(320);
+  const finns = data.length > 1;
+  useLayoutEffect(() => {
+    const el = ram.current;
+    if (!el) return;
+    const mat = () => setW(Math.max(200, el.clientWidth));
+    mat();
+    const vakt = new ResizeObserver(mat);
+    vakt.observe(el);
+    return () => vakt.disconnect();
+  }, [finns]);
   const gradientId = useId();
   const [active, setActive] = useState<number | null>(null);
 
@@ -361,8 +384,7 @@ export function LineChart({
     );
   }
 
-  const W = 320;
-  const H = height;
+  const H = W > 640 ? Math.round(height * 1.7) : height;
   const PAD = 14;
   const values = data.flatMap((d) => (d.ref === undefined ? [d.value] : [d.value, d.ref]));
   const min = Math.min(...values);
@@ -370,7 +392,10 @@ export function LineChart({
   const span = max - min || 1;
 
   const t = data.map((d, i) => d.t ?? i);
-  const x = (i: number) => PAD + ((t[i] - t[0]) / (t[t.length - 1] - t[0])) * (W - PAD * 2);
+  const steg = jamnaSteg(min, max);
+  // Talen står till höger om kurvan, aldrig på den.
+  const kant = Math.max(...steg.map((v) => format(v).length)) * 6.2 + 8;
+  const x = (i: number) => 6 + ((t[i] - t[0]) / (t[t.length - 1] - t[0])) * (W - 12 - kant);
   const y = (v: number) => H - PAD - ((v - min) / span) * (H - PAD * 2);
 
   const bana = (varde: (d: (typeof data)[number]) => number) =>
@@ -382,7 +407,7 @@ export function LineChart({
   const shownIndex = active !== null ? active : data.length - 1;
 
   return (
-    <div className="flex flex-col gap-2">
+    <div ref={ram} className="flex min-w-0 flex-col gap-2">
       <div className="flex items-baseline justify-between">
         <span className="text-[12px]" style={{ color: INK_DIM }}>
           {shown.label}
@@ -405,15 +430,14 @@ export function LineChart({
       )}
 
       <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="avtack w-full touch-none"
-        style={{ height }}
-        preserveAspectRatio="none"
+        width={W}
+        height={H}
+        className="avtack block max-w-full touch-pan-y"
         role="img"
         aria-label={`Utveckling från ${format(data[0].value)} till ${format(data[data.length - 1].value)}`}
         onPointerMove={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
-          const rel = ((e.clientX - rect.left) / rect.width) * W;
+          const rel = e.clientX - rect.left;
           setActive(t.reduce((basta, _, i) => (Math.abs(x(i) - rel) < Math.abs(x(basta) - rel) ? i : basta), 0));
         }}
         onPointerLeave={() => setActive(null)}
@@ -425,6 +449,14 @@ export function LineChart({
           </linearGradient>
         </defs>
 
+        {steg.map((v) => (
+          <g key={v}>
+            <line x1={6} x2={W - kant} y1={y(v)} y2={y(v)} stroke="var(--hair)" strokeWidth="1" shapeRendering="crispEdges" />
+            <text x={W} y={y(v) + 4} textAnchor="end" fontSize="11" fill={INK_DIM} className="tnum">
+              {format(v)}
+            </text>
+          </g>
+        ))}
         <path d={area} fill={`url(#${gradientId})`} />
         <path
           d={line}
@@ -433,7 +465,6 @@ export function LineChart({
           strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
         />
 
         {data.every((d) => d.ref !== undefined) && (
@@ -443,8 +474,7 @@ export function LineChart({
             stroke={JAMFOR}
             strokeWidth="2"
             strokeDasharray="5 4"
-            vectorEffect="non-scaling-stroke"
-          />
+            />
         )}
 
         {/* Hårkors på den punkt som läses just nu. */}
@@ -455,7 +485,6 @@ export function LineChart({
           y2={H - PAD / 2}
           stroke="rgb(var(--accent-rgb) / 0.35)"
           strokeWidth="1"
-          vectorEffect="non-scaling-stroke"
         />
         {/* 2 px ring i ytans färg så markören läser även över linjen. */}
         <circle cx={x(shownIndex)} cy={y(shown.value)} r="6" fill="var(--page)" />

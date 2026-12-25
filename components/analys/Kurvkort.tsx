@@ -1,7 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { LineChart } from '@/components/charts';
+import { IconArrowRight } from '@/components/icons';
 import { GlassCard, Siffra } from '@/components/ui';
 import type { Kurva } from '@/lib/analys/hamta';
 import type { Analys, Period } from '@/lib/analys/tolka';
@@ -87,6 +89,10 @@ export default function Kurvkort({ analys: a }: { analys: Analys }) {
           </button>
         ))}
       </div>
+      <Link href={`/kapital/graf/${a.typ}/${a.id}`} prefetch className="flex items-center justify-between gap-3 text-[15px] font-medium text-[var(--accent)]">
+        Öppna grafen med verktyg
+        <IconArrowRight className="h-5 w-5" />
+      </Link>
       {a.typ !== 'fond' && (
         <p className="text-[12px] text-[var(--ink-3)]">
           I {a.valuta === 'SEK' ? 'kronor' : a.valuta} och utan utdelningar{a.typ === 'aktie' && kurva && kurva !== 'fel' && kurva.jamfort ? ', även för index' : ''}.

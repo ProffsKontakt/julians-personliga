@@ -5,30 +5,27 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { BEDOMNING } from '@/components/analys/Samtal';
+import Screener from '@/components/analys/Screener';
 import { Falt } from '@/components/falt';
+import { papperssida, slaUpp, TYPNAMN, usePapperssok } from '@/components/graf/Papperssok';
 import Shell from '@/components/Shell';
 import { EmptyState, GlassCard, Row, SectionTitle } from '@/components/ui';
-import { VALUTOR, valjNotering, type Notering } from '@/lib/kurstolk';
+import { arMynt, sokMynt } from '@/lib/krypto/mynt';
+import { VALUTOR, valjNotering } from '@/lib/kurstolk';
 import type { Fragehuvud } from '@/lib/marknad/lager';
 import { useStore } from '@/lib/store';
 import type { Holding } from '@/lib/types';
 
-const TYP = { aktie: 'Aktie', etf: 'Börshandlad fond', fond: 'Fond' } as const;
-const sida = (n: { typ: string; id: string }) => `/kapital/analys/${n.typ}/${n.id}`;
-
-async function slaUpp(q: string): Promise<Notering[]> {
-  const res = await fetch(`/api/analys/sok?q=${encodeURIComponent(q)}`);
-  const s = await res.json();
-  if (!res.ok) throw new Error(s.message);
-  return s.traffar;
-}
+/** Tickern för ett innehav i krypto, som BTC ur BTC-USD, när appen har kurser för det. */
+const myntet = (h: Holding) => [h.ticker?.split(/[-/]/)[0].toUpperCase(), sokMynt(h.name)[0]?.id].find(arMynt);
 
 export default function AnalyseraPage() {
   const { state, ready, marknad } = useStore();
   const router = useRouter();
   const [text, setText] = useState('');
-  const [traffar, setTraffar] = useState<Notering[] | null>(null);
-  const [fel, setFel] = useState<string | null>(null);
+  const { traffar, fel: sokfel } = usePapperssok(text);
+  const [uppslag, setFel] = useState<string | null>(null);
+  const fel = sokfel ?? uppslag;
   const [fragat, setFragat] = useState<Fragehuvud[]>([]);
   const omgang = useRef(0);
 
@@ -47,39 +44,15 @@ export default function AnalyseraPage() {
     setFel(null);
     const isin = /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(sok);
     try {
-      const alla = await slaUpp(isin ? sok : sok.replace(/\.\w\w$/, '').replace(/-/g, ' '));
+      const { traffar: alla } = await slaUpp(isin ? sok : sok.replace(/\.\w\w$/, '').replace(/-/g, ' '));
       const { vald } = valjNotering(alla, { nyckel: sok, ...(isin ? { isin: sok } : { ticker: sok }), valuta: VALUTOR.find((v) => v === valuta) });
       if (min !== omgang.current) return;
-      if (vald) router.push(sida(vald));
+      if (vald) router.push(papperssida(vald));
       else setText(namn);
     } catch (e) {
       if (min === omgang.current) setFel(e instanceof Error ? e.message : 'Sökningen svarade inte.');
     }
   }
-
-  useEffect(() => {
-    const q = text.trim();
-    if (q.length < 2) {
-      setTraffar(null);
-      return;
-    }
-    const min = ++omgang.current;
-    const id = setTimeout(async () => {
-      try {
-        const nya = await slaUpp(q);
-        if (min !== omgang.current) return;
-        setTraffar(nya);
-        setFel(null);
-      } catch (e) {
-        if (min === omgang.current) setFel(e instanceof Error ? e.message : 'Sökningen svarade inte.');
-      }
-    }, 350);
-    return () => {
-      clearTimeout(id);
-      // Ett svar på en äldre sökning får aldrig visas.
-      omgang.current++;
-    };
-  }, [text]);
 
   const { senasteFragor } = marknad;
   useEffect(() => {
@@ -92,17 +65,18 @@ export default function AnalyseraPage() {
     };
   }, [ready, senasteFragor]);
 
-  const egna = state.holdings.filter((h) => h.kind !== 'krypto' && h.kind !== 'ranta');
-  const oppna = (h: Holding) => void tillPappret(h.isin ?? h.ticker ?? h.name, h.currency, h.name);
+  const egna = state.holdings.filter((h) => (h.kind === 'krypto' ? myntet(h) : h.kind !== 'ranta'));
+  const oppna = (h: Holding) =>
+    h.kind === 'krypto' ? router.push(papperssida({ typ: 'krypto', id: myntet(h)! })) : void tillPappret(h.isin ?? h.ticker ?? h.name, h.currency, h.name);
 
   return (
-    <Shell title="Analysera" subtitle="Aktier, fonder och börshandlade fonder">
+    <Shell title="Analysera" subtitle="Aktier, fonder och krypto">
       <Block className="!mt-3 !mb-0">
         <Link href="/kapital" prefetch className="inline-block py-1 text-[14px] font-medium text-[var(--accent)]">
           Till Kapital
         </Link>
         <GlassCard accent className="mt-3">
-          <Falt label="Sök" value={text} onChange={setText} placeholder="Investor, AAPL eller ett ISIN" />
+          <Falt label="Sök" value={text} onChange={setText} placeholder="Investor, Bitcoin eller ett ISIN" />
         </GlassCard>
         {fel && <p role="alert" className="px-1 pt-3 text-[14px] text-[#ff6b4a]">{fel}</p>}
 
@@ -114,9 +88,9 @@ export default function AnalyseraPage() {
               <GlassCard className="!p-0 overflow-hidden">
                 <ul className="divide-y divide-[var(--hair)]">
                   {traffar.map((n) => (
-                    <li key={n.id}>
-                      <Link href={sida(n)} className="tryck block">
-                        <Row label={n.titel} sub={TYP[n.typ]} value={<span className="text-[13px] text-[var(--ink-3)]">{n.valuta}</span>} />
+                    <li key={n.typ + n.id}>
+                      <Link href={papperssida(n)} className="tryck block">
+                        <Row label={n.titel} sub={TYPNAMN[n.typ]} value={<span className="text-[13px] text-[var(--ink-3)]">{n.valuta}</span>} />
                       </Link>
                     </li>
                   ))}
@@ -126,6 +100,8 @@ export default function AnalyseraPage() {
           </div>
         ) : (
           <>
+            <SectionTitle>Sålla</SectionTitle>
+            <Screener />
             {fragat.length > 0 && (
               <>
                 <SectionTitle>Senast frågat om</SectionTitle>
@@ -133,7 +109,7 @@ export default function AnalyseraPage() {
                   <ul className="divide-y divide-[var(--hair)]">
                     {fragat.map((f) => (
                       <li key={f.id}>
-                        <Link href={sida({ typ: f.typ, id: f.papper })} className="tryck block">
+                        <Link href={papperssida({ typ: f.typ, id: f.papper })} className="tryck block">
                           <Row
                             label={f.namn}
                             sub={`${f.skapad.slice(0, 10)} · ${f.fraga.length > 70 ? `${f.fraga.slice(0, 70)}…` : f.fraga}`}

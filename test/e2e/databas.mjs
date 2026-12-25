@@ -12,6 +12,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { avanza, fragaMarknad, gammaltTips } from './avanza.mjs';
+import { vision } from './vision.mjs';
 import { modell, tillJarvis } from './modell.mjs';
 
 const PORT = Number(process.env.STUB_PORT ?? 54999);
@@ -255,8 +256,13 @@ http
         );
       }
 
+      if (url.pathname.startsWith('/vision')) {
+        const fil = vision(url.pathname);
+        return fil ? res.end(fil) : svara({}, 404);
+      }
+
       if (url.pathname.startsWith('/avanza')) {
-        const svar = avanza(url.pathname.slice(7), kropp);
+        const svar = avanza(url.pathname.slice(7), kropp, url.searchParams);
         return svara(svar ?? {}, svar ? 200 : 404);
       }
 
