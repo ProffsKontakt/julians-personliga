@@ -48,17 +48,125 @@ test('samtalet: beloppen visas men skickas aldrig, och svaret sparas', async ({ 
   await page.reload();
   await oppna(page);
   await expect(ruta(page).getByText('Ni har sålt för 300 000 kr den här månaden.')).toHaveCount(2);
-  await ruta(page).getByRole('button', { name: 'Rensa samtalet' }).click();
-  await ruta(page).getByRole('button', { name: 'Ta bort', exact: true }).click();
+
+  // Ett nytt samtal börjar tomt. Det förra ligger kvar i biblioteket.
+  await ruta(page).getByRole('button', { name: 'Nytt samtal' }).click();
   await expect(ruta(page).getByText(/^Till din tjänst/)).toBeVisible();
-  await page.reload();
+  await expect(ruta(page).getByRole('button', { name: 'Nytt samtal' })).toBeDisabled();
+  await skriv(page, 'Vad äter jag?');
+  await expect(ruta(page).getByText('Ni har sålt för')).toHaveCount(1);
+  await ruta(page).getByRole('link', { name: 'Alla samtal' }).click();
+  await page.waitForURL('/samtal');
+  await expect(ruta(page)).toBeHidden();
+  const idag = page.getByRole('region', { name: 'I dag' });
+  await expect(idag.getByRole('listitem')).toHaveCount(2);
+  await expect(idag.getByRole('listitem').first()).toContainText('Vad äter jag?');
+  await expect(idag.getByRole('listitem').last()).toContainText('300 000 kr');
+  await expect(idag.getByRole('listitem').last()).toContainText('2 frågor');
+
+  // Att fortsätta ett äldre samtal lägger frågan där, inte i det senaste.
+  await idag.getByRole('button', { name: /^Når vi målet/ }).click();
+  await expect(ruta(page).getByText('Ni har sålt för')).toHaveCount(2);
+  await skriv(page, 'En till');
+  await expect(ruta(page).getByText('Ni har sålt för')).toHaveCount(3);
+  await ruta(page).getByRole('button', { name: 'Stäng' }).click();
+  await expect(idag.getByRole('listitem').first()).toContainText('3 frågor');
+
+  await page.getByRole('button', { name: 'Ta bort samtalet Når vi målet i den här takten?' }).click();
+  await page.getByRole('button', { name: 'Ta bort', exact: true }).click();
+  await expect(idag.getByRole('listitem')).toHaveCount(1);
+  // Det borttagna visas inte heller i rutan, som nyss hade det öppet.
   await oppna(page);
   await expect(ruta(page).getByText(/^Till din tjänst/)).toBeVisible();
 });
 
+test('biblioteket: sök, bläddra bakåt och gå till frågan om ett papper', async ({ page, request }) => {
+  const epost = await loggaIn(page);
+  await request.post(`http://localhost:54999/aldre/${epost}`);
+  await page.getByRole('link', { name: 'Alla samtal' }).click();
+  await page.waitForURL('/samtal');
+  await expect(page.getByRole('region', { name: 'Mars 2025' }).getByRole('listitem')).toHaveCount(1);
+  const alla = page.locator('main li, [aria-label$="2025"] li');
+  await expect(alla).toHaveCount(40);
+  await bild(page, 'bibliotek');
+  await page.getByRole('button', { name: 'Visa äldre' }).click();
+  await expect(alla).toHaveCount(46);
+  await expect(page.getByRole('button', { name: 'Visa äldre' })).toHaveCount(0);
+
+  await page.getByLabel('Sök i allt som sagts').fill('indexfond');
+  await expect(alla).toHaveCount(1);
+  await expect(alla.locator('mark')).toHaveText('Indexfond');
+  await expect(alla).toContainText('4 321 kr');
+  await bild(page, 'bibliotek-sok');
+  await page.getByLabel('Sök i allt som sagts').fill('indexfond ingenting');
+  await expect(page.getByText('Inget hittat')).toBeVisible();
+
+  await page.getByLabel('Sök i allt som sagts').fill('bolag 1');
+  await page.getByRole('link', { name: /^Bolag 1/ }).click();
+  await page.waitForURL(/\/kapital\/analys\/aktie\/1/);
+  await expect(page.getByRole('heading', { name: 'Är den dyr?' })).toBeVisible();
+});
+
+test('Jarvis minns äldre samtal, men aldrig beloppen i dem', async ({ page, request }) => {
+  const epost = await loggaIn(page);
+  await request.post(`http://localhost:54999/aldre/${epost}`);
+  const fick = async (fraga) => (await (await request.get(`http://localhost:54999/jarvis/${encodeURIComponent(fraga)}`)).json()).messages;
+
+  // En ny dag är ett nytt samtal, men det gamla följer med som minne.
+  await oppna(page);
+  await expect(ruta(page).getByText(/^Till din tjänst/)).toBeVisible();
+  const ny = `Berätta om indexfonden ${randomUUID()}`;
+  await skriv(page, ny);
+  await expect(ruta(page).getByText('Ni har sålt för')).toBeVisible();
+  const nya = await fick(ny);
+  expect(nya).toHaveLength(3);
+  expect(nya.at(-1).content).toContain('2025-03-01. Fråga: Vilken fond är störst?\nDitt svar: Indexfonden, med (beloppet då).');
+
+  await ruta(page).getByRole('link', { name: 'Alla samtal' }).click();
+  await page.getByRole('button', { name: /^Vilken fond är störst/ }).click();
+  await expect(ruta(page).getByText('Indexfonden, med 4 321 kr.')).toBeVisible();
+  await expect(ruta(page).getByText('lör 1 mars 2025')).toBeVisible();
+  await bild(page, 'jarvis-gammalt');
+  const mer = `Mer ${randomUUID()}`;
+  await skriv(page, mer);
+  await expect(ruta(page).getByText('I dag', { exact: true })).toBeVisible();
+  const gamla = JSON.stringify(await fick(mer));
+  expect(gamla).toContain('(2025-03-02) Och den minsta?');
+  expect(gamla).toContain('Indexfonden, med (beloppet då).');
+  expect(gamla).not.toContain('innehav.1.varde}}.');
+});
+
+test('byter man samtal medan ett svar skrivs hamnar det i rätt samtal', async ({ page }) => {
+  await loggaIn(page);
+  await oppna(page);
+  await skriv(page, 'Svara långsamt');
+  await expect(ruta(page).getByText('Ni har sålt för')).toBeVisible();
+  await ruta(page).getByRole('button', { name: 'Nytt samtal' }).click();
+  await expect(ruta(page).getByText(/^Till din tjänst/)).toBeVisible();
+  await skriv(page, 'Snabb fråga');
+  await expect(ruta(page).getByText('Påhittat')).toHaveCount(1);
+  await expect(ruta(page).getByText('Svara långsamt')).toHaveCount(0);
+  await page.waitForTimeout(2500);
+  await expect(ruta(page).getByText('Påhittat')).toHaveCount(1);
+  // Stängs rutan medan svaret skrivs dyker det upp i biblioteket när det är klart.
+  await skriv(page, 'Svara långsamt igen');
+  await ruta(page).getByRole('link', { name: 'Alla samtal' }).click();
+  const rader = page.getByRole('region', { name: 'I dag' }).getByRole('listitem');
+  await expect(rader).toHaveCount(2);
+  await expect(rader.first()).toContainText('2 frågor');
+  await expect(rader.last()).toContainText('1 fråga');
+});
+
 test('svaret skrivs klart fast rutan stängs, sidan byts eller appen laddas om', async ({ page }) => {
   await loggaIn(page);
-  await page.getByRole('button', { name: 'Fråga om fonderna, bolaget eller läget' }).click();
+  // Fältet och knappen till biblioteket delar en rad.
+  const falt = page.getByRole('button', { name: 'Vad vill du veta?' });
+  const alla = await page.getByRole('link', { name: 'Alla samtal' }).boundingBox();
+  const matt = await falt.boundingBox();
+  expect(alla.width).toBe(48);
+  expect(matt.height).toBeLessThan(52);
+  expect(matt.width + alla.width).toBeGreaterThan(330);
+  await falt.click();
   await skriv(page, 'Svara långsamt');
   await expect(ruta(page).getByText('Ni har sålt för')).toBeVisible();
   // Ett halvt namn på ett belopp syns aldrig.

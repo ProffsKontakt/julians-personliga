@@ -13,6 +13,8 @@ export const sidnamn = (vag: string): string => SIDOR.find(([v]) => vag.startsWi
 
 export interface Jarvisfraga {
   id: string;
+  /** Samtalet frågan hör till. */
+  trad: string;
   fraga: string;
   sida: string;
   foretag?: string;
@@ -29,6 +31,8 @@ export function tolkaJarvisfraga(kropp: unknown): Jarvisfraga | null {
   if (!fraga || fraga.length > HOGST_TECKEN) return null;
   return {
     id: k.id,
+    // En sida som öppnades före biblioteket skickar ingen tråd. Då blir frågan ett eget samtal.
+    trad: typeof k.trad === 'string' && UUID.test(k.trad) ? k.trad : k.id,
     fraga,
     sida: sidnamn(typeof k.sida === 'string' ? k.sida : ''),
     foretag: typeof k.foretag === 'string' ? k.foretag : undefined,

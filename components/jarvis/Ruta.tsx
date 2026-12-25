@@ -1,18 +1,19 @@
 'use client';
 
+import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Svarstext from '@/components/analys/Svarstext';
-import { useStromsvar, type Pagar } from '@/components/analys/useStromsvar';
-import { IconJarvis, IconWarning } from '@/components/icons';
+import { useStromsvar, vantande, type Pagar } from '@/components/analys/useStromsvar';
+import { IconJarvis, IconPlus, IconSamtal, IconWarning } from '@/components/icons';
 import { Hanvisning } from '@/components/marknad/Kallor';
 import { usePortfolj } from '@/components/marknad/usePortfolj';
 import Sidopanel from '@/components/Sidopanel';
-import { RaderaKnapp } from '@/components/sparning';
 import { fyllI } from '@/lib/jarvis/belopp';
 import { HOGST_TECKEN } from '@/lib/jarvis/fraga';
 import type { Replik } from '@/lib/jarvis/lager';
 import { useStore } from '@/lib/store';
+import { today } from '@/lib/utils';
 
 const FORSLAG: [string, string[]][] = [
   ['/foretag', ['Hur ser trenden ut de senaste månaderna?', 'Når vi målet i den här takten?', 'Vad drar ner marginalen?', 'Vilken leadkälla går bäst?']],
@@ -29,28 +30,80 @@ const LAGE: Record<Pagar['lage'], string> = {
   vantar: 'Skriver klart på servern…',
 };
 
-export default function Ruta({ opened, onClose }: { opened: boolean; onClose: () => void }) {
+const NYCKEL = 'jarvis.samtal';
+const dagen = (iso: string) => today(new Date(iso));
+const dagnamn = (iso: string) =>
+  new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+/**
+ * Vilket samtal som visas. Det valda ur biblioteket, annars dagens senaste.
+ * En ny dag börjar ett nytt, så att biblioteket får samtal och inte en enda lång rulle.
+ */
+function useTrad(opened: boolean, vald: string | null) {
+  const { ready, jarvis } = useStore();
+  const [trad, setTrad] = useState<string | null>(null);
+  const dag = useRef('');
+  const byt = useCallback((t: string) => {
+    dag.current = today();
+    setTrad(t);
+  }, []);
+
+  useEffect(() => {
+    if (!opened || !ready) return;
+    if (vald) return byt(vald);
+    if (dag.current === today()) return;
+    let kvar = true;
+    const nytt = () => kvar && byt(crypto.randomUUID());
+    // Ett svar som skrivs just nu går före: det är det man vill se.
+    const skrivs = vantande(NYCKEL)?.plats;
+    if (skrivs?.length === 36) return byt(skrivs);
+    jarvis.senaste().then(
+      (s) => (s && dagen(s.skapad) === today() ? kvar && byt(s.trad) : nytt()),
+      nytt,
+    );
+    return () => {
+      kvar = false;
+    };
+  }, [opened, vald, ready, jarvis, byt]);
+
+  return [trad, byt] as const;
+}
+
+export default function Ruta({
+  opened,
+  vald,
+  vidKlar,
+  onClose,
+}: {
+  opened: boolean;
+  vald: string | null;
+  vidKlar: () => void;
+  onClose: () => void;
+}) {
   const { ready, jarvis, activeCompany } = useStore();
   const { andelar } = usePortfolj();
   const sida = usePathname();
+  const [trad, bytTrad] = useTrad(opened, vald);
   const [text, setText] = useState('');
-  const { rader, setRader, pagar, fel, skicka } = useStromsvar<Replik>({
-    nyckel: 'jarvis.samtal',
-    plats: 'jarvis',
+  const { rader, pagar, fel, skicka } = useStromsvar<Replik>({
+    nyckel: NYCKEL,
+    plats: trad ?? '',
     url: '/api/jarvis',
-    redo: ready,
-    las: jarvis.las,
-    tillRad: (id, fraga, { svar, kallor }, belopp) => ({ id, skapad: new Date().toISOString(), fraga, svar, belopp, kallor }),
+    vidKlar,
+    // Läses om varje gång rutan öppnas: samtalet kan ha tagits bort i biblioteket.
+    redo: ready && opened && trad !== null,
+    las: useCallback(() => jarvis.las(trad!), [jarvis, trad]),
+    tillRad: (id, fraga, { svar, kallor }, belopp) => ({ id, trad: trad!, skapad: new Date().toISOString(), fraga, svar, belopp, kallor }),
   });
 
   const stallda = new Set(rader?.slice(-4).map((r) => r.fraga));
   const forslag = FORSLAG.find(([v]) => sida.startsWith(v))![1].filter((f) => !stallda.has(f)).slice(0, 4);
 
   function fraga(f: string) {
-    if (!f.trim() || pagar) return;
+    if (!f.trim() || pagar || !trad) return;
     setText('');
     const { sektorer, lander, bolag } = andelar();
-    void skicka(f.trim(), { sida, foretag: activeCompany?.id, genom: { sektorer, lander, bolag } });
+    void skicka(f.trim(), { trad, sida, foretag: activeCompany?.id, genom: { sektorer, lander, bolag } });
   }
 
   // Det senaste ligger underst. Har man rullat upp för att läsa får det ligga still.
@@ -68,7 +121,7 @@ export default function Ruta({ opened, onClose }: { opened: boolean; onClose: ()
     return () => el.removeEventListener('scroll', mark);
   }, []);
   const pagarId = pagar?.id;
-  useEffect(tillSlutet, [opened, pagarId]);
+  useEffect(tillSlutet, [opened, trad, pagarId]);
   useLayoutEffect(() => {
     if (vidSlutet.current) tillSlutet();
   }, [rader, pagar?.svar, pagar?.lage, fel]);
@@ -83,23 +136,28 @@ export default function Ruta({ opened, onClose }: { opened: boolean; onClose: ()
           <IconJarvis className={`h-6 w-6 text-[var(--accent)] ${pagar ? 'animate-pulse' : ''}`} />
           <h2 className="text-[17px] font-semibold text-white">Jarvis</h2>
           <span className="micro !text-[10px]">beta</span>
-          {rader && rader.length > 0 && !pagar && (
-            <RaderaKnapp
-              etikett="Rensa samtalet"
-              fraga="Alla frågor och svar i samtalet försvinner."
-              onRadera={async () => {
-                try {
-                  await jarvis.rensa();
-                  setRader([]);
-                  return true;
-                } catch {
-                  return false;
-                }
-              }}
-              className="p-2.5"
-            />
-          )}
         </div>
+      }
+      atgarder={
+        <>
+          <button
+            type="button"
+            aria-label="Nytt samtal"
+            disabled={!pagar && !rader?.length}
+            onClick={() => bytTrad(crypto.randomUUID())}
+            className="tryck relative flex h-11 w-11 items-center justify-center rounded-full text-[var(--accent)] disabled:opacity-30"
+          >
+            <IconPlus className="h-6 w-6" />
+          </button>
+          <Link
+            href="/samtal"
+            onClick={onClose}
+            aria-label="Alla samtal"
+            className="tryck relative flex h-11 w-11 items-center justify-center rounded-full text-[var(--accent)]"
+          >
+            <IconSamtal className="h-6 w-6" />
+          </Link>
+        </>
       }
       fot={<Skrivfalt text={text} setText={setText} upptagen={!!pagar} onSkicka={() => fraga(text)} />}
     >
@@ -109,11 +167,16 @@ export default function Ruta({ opened, onClose }: { opened: boolean; onClose: ()
             Till din tjänst. Jag ser dina fonder, bolaget, maten och träningen, och kan slå upp resten på webben.
           </p>
         )}
-        {rader?.map((r) => (
-          <Fraga key={r.id} fraga={r.fraga}>
-            <Svarstext svar={fyllI(r.svar, r.belopp)} kallor={r.kallor} />
-            <Hanvisning nummer={r.kallor.map((_, i) => i + 1)} kallor={r.kallor} />
-          </Fraga>
+        {rader?.map((r, i) => (
+          <Fragment key={r.id}>
+            {dagen(r.skapad) !== (i > 0 ? dagen(rader[i - 1].skapad) : today()) && (
+              <p className="micro text-center">{dagen(r.skapad) === today() ? 'I dag' : dagnamn(r.skapad)}</p>
+            )}
+            <Fraga fraga={r.fraga}>
+              <Svarstext svar={fyllI(r.svar, r.belopp)} kallor={r.kallor} />
+              <Hanvisning nummer={r.kallor.map((_, i) => i + 1)} kallor={r.kallor} />
+            </Fraga>
+          </Fragment>
         ))}
         {pagar && (
           <Fraga fraga={pagar.fraga}>

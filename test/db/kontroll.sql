@@ -264,6 +264,32 @@ do $$ begin
     raise exception 'en tom fråga godtogs' using errcode = 'P0001';
   exception when check_violation then null; end;
 end $$;
+-- Biblioteket: trådar och papper ihop, senaste först. Vid en sökning måste varje ord finnas i samtalet.
+insert into samtal (user_id, trad, skapad, fraga, svar, belopp) values
+  (auth.uid(), '00000000-0000-4000-8000-0000000000d1', '2026-01-01', 'Är indexfonden bäst?', 'Ja, avgiften är låg.', '{}'),
+  (auth.uid(), '00000000-0000-4000-8000-0000000000d1', '2026-01-03', 'Och sparkontot?', 'Räntan är {{kapital.totalt}} sämre.', '{"kapital.totalt": 5}'),
+  (auth.uid(), '00000000-0000-4000-8000-0000000000d2', '2026-01-02', '100% aktier?', 'Det svänger mer.', '{}');
+do $$
+declare d1 constant uuid := '00000000-0000-4000-8000-0000000000d1';
+begin
+  assert (select count(*) from samtalslista('', null, 40)) = 4, 'biblioteket saknar samtal';
+  assert (select array_agg(antal order by senast desc) from samtalslista('', '2026-02-01', 40)) = array[2, 1]::bigint[],
+    'äldre samtal räknas fel';
+  assert (select rubrik = 'Är indexfonden bäst?' and fraga = 'Och sparkontot?' and belopp ? 'kapital.totalt'
+    from samtalslista('', '2026-02-01', 1)), 'rubriken är inte den första frågan, eller raden inte den senaste';
+  -- Orden får stå i olika frågor. Raden som visas är den med flest av dem.
+  assert (select id = d1::text and fraga = 'Är indexfonden bäst?' from samtalslista(' AVGIFT  låg sparkonto', null, 40)),
+    'sökningen hittar inte hela samtalet';
+  assert (select count(*) from samtalslista('avgift svänger', null, 40)) = 0, 'orden kom ur olika samtal';
+  assert (select count(*) from samtalslista('100%', null, 40)) = 1, 'procenttecknet är ett jokertecken';
+  assert (select count(*) from samtalslista('kapital', null, 40)) = 0, 'namnet på ett belopp ger träffar';
+  assert (select typ = 'fond' and rubrik = 'F1' from samtalslista('f1', null, 40)), 'pappret hittas inte';
+  -- Minnet: böjningar räknas som samma ord, det egna samtalet och tomma frågor ger inget.
+  assert (select fraga from samtalsminne('Vad kostar indexfonderna?', gen_random_uuid())) = 'Är indexfonden bäst?', 'minnet hittar inte böjningen';
+  assert (select count(*) from samtalsminne('indexfonder', d1)) = 0, 'det egna samtalet räknas som ett minne';
+  assert (select count(*) from samtalsminne('hur? & | !', d1)) = 0, 'en fråga utan innehåll gav minnen';
+  assert (select namn from samtalsminne('F1', d1)) = 'F1', 'minnet når inte frågorna om papper';
+end $$;
 -- Tankar: en rubrik krävs, och läget är ett av tre.
 insert into tankar (user_id, rubrik) values (auth.uid(), 'En tanke');
 do $$ begin
@@ -305,6 +331,8 @@ do $$ begin
   assert (select count(*) from tankar) = 0, 'B ser A:s tankar';
   assert (select count(*) from fragor) = 0, 'B ser A:s frågor';
   assert (select count(*) from samtal) = 0, 'B ser A:s samtal med Jarvis';
+  assert (select count(*) from samtalslista('', null, 40)) = 0, 'B ser A:s bibliotek';
+  assert (select count(*) from samtalsminne('indexfonden F1', gen_random_uuid())) = 0, 'Jarvis minns A:s samtal åt B';
   assert (select count(*) from storage.objects) = 0, 'B ser A:s kvittobilder';
   begin
     insert into companies (user_id, namn) values ('00000000-0000-0000-0000-00000000000a', 'X');
@@ -405,6 +433,8 @@ do $$ begin
   assert not has_function_privilege('angra_handel(uuid)', 'execute'), 'anonym får ångra köp';
   assert not has_function_privilege('skriv_marknad(papper_slag, jsonb)', 'execute'), 'anonym får skriva marknaden';
   assert not has_function_privilege('poangens_facit(date)', 'execute'), 'anonym får läsa facit';
+  assert not has_function_privilege('samtalslista(text, timestamptz, integer)', 'execute'), 'anonym får läsa biblioteket';
+  assert not has_function_privilege('samtalsminne(text, uuid)', 'execute'), 'anonym får läsa minnet';
   begin
     perform from companies;
     raise exception 'anonym kunde läsa' using errcode = 'P0001';

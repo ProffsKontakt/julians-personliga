@@ -15,6 +15,7 @@ export default function Sidopanel({
   etikett,
   children,
   rubrik,
+  atgarder,
   fot,
 }: {
   opened: boolean;
@@ -23,6 +24,8 @@ export default function Sidopanel({
   children: ReactNode;
   /** Till vänster om krysset. */
   rubrik?: ReactNode;
+  /** Knappar närmast krysset. */
+  atgarder?: ReactNode;
   /** Ligger kvar i underkanten, ovanför tangentbordet. */
   fot?: ReactNode;
 }) {
@@ -101,16 +104,19 @@ export default function Sidopanel({
           className={`flex items-center justify-between ${harFot ? 'panelkant sticky top-0 z-10 -mx-5 px-5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1' : ''}`}
         >
           <div className="min-w-0">{rubrik}</div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Stäng"
-            className="tryck -mr-2 flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-2)]"
-          >
-            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
-              <path d="m6 6 12 12M18 6 6 18" />
-            </svg>
-          </button>
+          <div className="-mr-2 flex shrink-0">
+            {atgarder}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Stäng"
+              className="tryck flex h-11 w-11 items-center justify-center rounded-full text-[var(--ink-2)]"
+            >
+              <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+                <path d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
         </div>
         {harFot ? <div className="flex flex-1 flex-col justify-end">{children}</div> : children}
         {harFot && (

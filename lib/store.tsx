@@ -14,7 +14,8 @@ import {
 import type { Valutor } from './kurstolk';
 import { AKTIVT_BOLAG } from './forstaBolag';
 import { glomFondsvar } from './fondsvar';
-import { lasSamtal, rensaSamtal, type Replik } from './jarvis/lager';
+import type { Samtalsrad } from './jarvis/bibliotek';
+import { lasBiblioteket, lasSamtal, raderaSamtal, senasteSamtalet, type Replik } from './jarvis/lager';
 import type { Papper } from './marknad/papper';
 import * as lager from './marknad/lager';
 import { summarize } from './analytics';
@@ -125,7 +126,7 @@ interface StoreValue {
   removeTanke: (id: string) => Promise<boolean>;
   /** Fonderna, aktierna och köptipsen. Läses av sidan som visar dem, inte vid start. */
   marknad: Marknad;
-  /** Samtalet med Jarvis. Läses när rutan öppnas. */
+  /** Samtalen med Jarvis. Läses när rutan eller biblioteket öppnas. */
   jarvis: Jarvissamtal;
   uploadImage: (blob: Blob) => Promise<string | undefined>;
   imageUrl: (path: string) => Promise<string | null>;
@@ -151,9 +152,11 @@ export interface Marknad {
 }
 
 export interface Jarvissamtal {
-  las: () => Promise<Replik[]>;
-  /** Hela samtalet. */
-  rensa: () => Promise<void>;
+  las: (trad: string) => Promise<Replik[]>;
+  senaste: () => Promise<{ trad: string; skapad: string } | null>;
+  radera: (trad: string) => Promise<void>;
+  /** Alla samtal, även frågorna om papper. */
+  lista: (sok: string, fore: string | null) => Promise<Samtalsrad[]>;
 }
 
 type Utfall<T> = { ok: true; value: T } | { ok: false };
@@ -430,7 +433,12 @@ export function StoreProvider({
       if (!dbRef.current) throw new Error('Du är inte inloggad.');
       return dbRef.current;
     };
-    return { las: async () => lasSamtal(db()), rensa: async () => rensaSamtal(db()) };
+    return {
+      las: async (trad) => lasSamtal(db(), trad),
+      senaste: async () => senasteSamtalet(db()),
+      radera: async (trad) => raderaSamtal(db(), trad),
+      lista: async (sok, fore) => lasBiblioteket(db(), sok, fore),
+    };
   }, []);
   const marknad = useMemo<Marknad>(() => ({ ...inlasning, ...lasningar }), [inlasning, lasningar]);
 

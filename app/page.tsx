@@ -4,7 +4,7 @@ import { Block } from 'konsta/react';
 import Link from 'next/link';
 import { useMemo } from 'react';
 import { ColumnChart, Reactor, StackedShare, TIER_COLORS } from '@/components/charts';
-import { IconArrowRight, IconJarvis } from '@/components/icons';
+import { IconArrowRight, IconJarvis, IconSamtal } from '@/components/icons';
 import { useJarvis } from '@/components/jarvis/Jarvis';
 import Shell from '@/components/Shell';
 import { Snabbtanke } from '@/components/Tankar';
@@ -162,14 +162,24 @@ export default function HomePage() {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={oppnaJarvis}
-              className="field tryck relative flex min-h-12 items-center gap-3 !rounded-full px-4 text-left text-[15px] text-[var(--ink-2)]"
-            >
-              <IconJarvis className="h-6 w-6 shrink-0 text-[var(--accent)]" />
-              Fråga om fonderna, bolaget eller läget
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => oppnaJarvis()}
+                className="field tryck relative flex min-h-12 min-w-0 flex-1 items-center gap-3 !rounded-full px-4 text-left text-[15px] text-[var(--ink-2)]"
+              >
+                <IconJarvis className="h-6 w-6 shrink-0 text-[var(--accent)]" />
+                Vad vill du veta?
+              </button>
+              <Link
+                href="/samtal"
+                prefetch
+                aria-label="Alla samtal"
+                className="field tryck relative flex h-12 !w-12 shrink-0 items-center justify-center !rounded-full text-[var(--accent)]"
+              >
+                <IconSamtal className="h-6 w-6" />
+              </Link>
+            </div>
 
             {ready && !tomt && (
               <GlassCard accent className="rapport">
