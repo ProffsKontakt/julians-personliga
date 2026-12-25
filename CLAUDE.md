@@ -461,6 +461,18 @@ tre lägen. Sidan har ingen flik; man når den från Hem och från sidoraden på
   - `RIKSBANK_URL` och `ECB_URL` pekar testerna mot låtsasdatabasen, där Riksbanken alltid nekar.
   - `AVANZA_URL` pekar testerna mot `test/e2e/avanza.mjs`, och `test/e2e/modell.mjs` svarar
     i modellens ställe. Riktiga anrop görs aldrig i ett test.
+- **Analysen** (`/kapital/analys`, `lib/analys/`) visar en aktie, fond eller börshandlad fond och
+  svarar på frågor om den. `tolka.ts`, `grupp.ts`, `svar.ts` och `underlag.ts` är rena och testade;
+  bara `hamta.ts` pratar med källan. En del som inte svarar står i `saknas` och nämns i vyn.
+  - Medianen i gruppen räknas ur `marknad`, kräver minst åtta värden och hoppar över negativa P/E.
+  - Kurvan jämförs bara med ett index i samma valuta, och bara när båda börjar samtidigt.
+  - Flera års räkenskaper finns inte öppet hos källan. Modellen söker upp dem i stället.
+  - Frågan (`/api/analys/fraga`) strömmas som en rad JSON i taget och görs klar i `after()`. Lämnas
+    sidan läses svaret ur `fragor` med det id telefonen själv valt. Bara andelar skickas med.
+  - Svaret ritas med `dela()` i `svar.ts`, aldrig som HTML. Bedömningen är första raden, och en
+    rad som inte är Köp, Vänta eller Avstå ger ingen märkning.
+  - Tidigare frågor om samma papper följer med, de fem senaste. Underlaget ligger först, så att det
+    kan läsas ur modellens minne. Lägg aldrig något som ändras per fråga före det.
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
   webbläsaren, och där ligger bara Supabase-URL och den publika nyckeln.
 

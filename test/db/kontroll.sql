@@ -247,6 +247,15 @@ do $$ begin
     raise exception 'en marginal på 100 procent godtogs' using errcode = 'P0001';
   exception when check_violation then null; end;
 end $$;
+-- Frågor om ett papper: kursen krävs, och bedömningen är en av tre.
+insert into fragor (user_id, papper, typ, namn, fraga, svar, bedomning, kurs, valuta)
+  values (auth.uid(), '1', 'fond', 'F1', 'Bra?', 'Ja.', 'kop', 100, 'SEK');
+do $$ begin
+  begin
+    update fragor set bedomning = 'kanske';
+    raise exception 'en okänd bedömning godtogs' using errcode = 'P0001';
+  exception when check_violation then null; end;
+end $$;
 -- Tankar: en rubrik krävs, och läget är ett av tre.
 insert into tankar (user_id, rubrik) values (auth.uid(), 'En tanke');
 do $$ begin
@@ -286,6 +295,7 @@ do $$ begin
   assert (select count(*) from banker) = 0, 'B ser A:s banker';
   assert (select count(*) from mal) = 0, 'B ser A:s mål';
   assert (select count(*) from tankar) = 0, 'B ser A:s tankar';
+  assert (select count(*) from fragor) = 0, 'B ser A:s frågor';
   assert (select count(*) from storage.objects) = 0, 'B ser A:s kvittobilder';
   begin
     insert into companies (user_id, namn) values ('00000000-0000-0000-0000-00000000000a', 'X');

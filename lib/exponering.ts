@@ -183,3 +183,29 @@ export function nyaKurser(
     return [{ id: h.id, kurs: k.kurs, datum: k.datum }];
   });
 }
+
+/**
+ * Hur mycket av ett papper som redan ägs, direkt och genom fonderna. Det senare
+ * är en undre gräns: alla fonder visar inte allt de äger.
+ */
+export function agande(
+  varden: { holding: Holding; marketValue: number }[],
+  svar: Innehavssvar | null,
+  papper: { isin: string | null; namn: string },
+): { direkt: number; fonder: number } {
+  const namn = papper.namn.toLowerCase();
+  let direkt = 0;
+  let fonder = 0;
+  for (const { holding: h, marketValue: v } of varden) {
+    if (h.isin && papper.isin ? h.isin === papper.isin : h.name.toLowerCase() === namn) direkt += v;
+    const f = h.isin ? svar?.fonder[h.isin] : null;
+    if (f && papper.isin) fonder += v * f.bolag.reduce((a, b) => a + (b.isin === papper.isin ? b.andel : 0), 0);
+  }
+  return { direkt, fonder };
+}
+
+/** Dit man kommer för att läsa om ett eget innehav. Sidan slår upp vilket papper det är. */
+export function analyslank(h: Holding): string {
+  const q = new URLSearchParams({ sok: h.isin ?? h.ticker ?? h.name, valuta: h.currency });
+  return `/kapital/analys?${q}`;
+}

@@ -28,6 +28,7 @@ const nere = new Set();
 /** Det databasen själv fyller i. */
 const FORVAL = {
   tips: () => TIPSFORVAL(),
+  fragor: () => ({ skapad: new Date().toISOString() }),
   konton: () => ({ saldo_satt: new Date().toISOString() }),
 };
 /** Som databasens funktion med samma namn, för det testerna behöver. */
@@ -316,6 +317,10 @@ http
           );
         }
         if (tabell === 'marknad') return svara(fragaMarknad(rader, url.searchParams));
+        if (tabell === 'fragor') {
+          const papper = url.searchParams.get('papper')?.slice(3);
+          return svara(rader.filter((r) => !papper || r.papper === papper).toReversed());
+        }
         // Som databasen: högst 1 000 rader, utan att säga till.
         const fran = Number(url.searchParams.get('offset') ?? 0);
         return svara(rader.slice(fran, fran + 1000));

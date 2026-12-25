@@ -23,7 +23,7 @@ export function horisonttext([fran, till]: [number, number]): string {
   return fran === till ? `${fran} år` : `${fran}–${till} år`;
 }
 
-function tolkaHorisont(v: unknown): [number, number] | null {
+export function tolkaHorisont(v: unknown): [number, number] | null {
   if (!Array.isArray(v) || v.length !== 2 || !v.every(Number.isInteger)) return null;
   const [fran, till] = v as [number, number];
   return fran >= HORISONT_MIN && fran <= till && till <= HORISONT_MAX ? [fran, till] : null;
@@ -39,14 +39,13 @@ const rad = (v: unknown, langd = 80): string | null =>
   typeof v === 'string' && v.trim() ? v.replace(/\s+/g, ' ').trim().slice(0, langd) : null;
 const procent = (v: number) => `${(v * 100).toFixed(1).replace('.', ',')} %`;
 
-/** Kroppen kommer från webbläsaren. Bara kända fält går vidare till modellen. */
-export function tolkaFraga(kropp: unknown): Tipsfraga | null {
-  const k = kropp as { innehav?: unknown; sektorer?: unknown; lander?: unknown; val?: Partial<Tipsval> } | null;
-  const val = k?.val;
-  if (!val || !['fond', 'aktie', 'bada'].includes(val.slag ?? '')) return null;
-  const horisont = tolkaHorisont(val.horisont);
-  if (!horisont || !(val.risk! in RISK) || !Array.isArray(k.innehav)) return null;
-
+/**
+ * Portföljen i andelar, färdig att visa för modellen. Kroppen kommer från
+ * webbläsaren, så bara kända fält går vidare. `null` när det inte är en lista.
+ */
+export function portfoljtext(kropp: unknown, tom: string): string | null {
+  const k = kropp as { innehav?: unknown; sektorer?: unknown; lander?: unknown; bolag?: unknown } | null;
+  if (!Array.isArray(k?.innehav)) return null;
   const innehav = k.innehav.slice(0, 40).flatMap((h) => {
     const namn = rad(h?.namn);
     const a = andel(h?.andel);
@@ -61,17 +60,24 @@ export function tolkaFraga(kropp: unknown): Tipsfraga | null {
         return namn && a !== null ? [`${namn} ${procent(a)}`] : [];
       })
       .join(', ');
-  const sektorer = fordelning(k.sektorer);
-  const lander = fordelning(k.lander);
+  const [sektorer, lander, bolag] = [k.sektorer, k.lander, k.bolag].map(fordelning);
+  return [
+    innehav.length ? `Portföljen, i andelar:\n${innehav.join('\n')}` : tom,
+    ...(sektorer ? [`Sektorer genom fonderna: ${sektorer}`] : []),
+    ...(lander ? [`Länder genom fonderna: ${lander}`] : []),
+    ...(bolag ? [`Största bolagen genom fonderna, minst: ${bolag}`] : []),
+  ].join('\n');
+}
 
+export function tolkaFraga(kropp: unknown): Tipsfraga | null {
+  const val = (kropp as { val?: Partial<Tipsval> } | null)?.val;
+  if (!val || !['fond', 'aktie', 'bada'].includes(val.slag ?? '')) return null;
+  const horisont = tolkaHorisont(val.horisont);
+  const portfolj = portfoljtext(kropp, 'Portföljen är tom. Tipsen är de första köpen.');
+  if (!horisont || !(val.risk! in RISK) || portfolj === null) return null;
   return {
     slag: val.slag!,
-    text: [
-      `Tidsram: ${horisonttext(horisont)}. Pengarna kan behövas tidigast om ${horisont[0]} år. Risk: ${RISK[val.risk!]}.`,
-      innehav.length ? `Portföljen, i andelar:\n${innehav.join('\n')}` : 'Portföljen är tom. Tipsen är de första köpen.',
-      ...(sektorer ? [`Sektorer genom fonderna: ${sektorer}`] : []),
-      ...(lander ? [`Länder genom fonderna: ${lander}`] : []),
-    ].join('\n'),
+    text: `Tidsram: ${horisonttext(horisont)}. Pengarna kan behövas tidigast om ${horisont[0]} år. Risk: ${RISK[val.risk!]}.\n${portfolj}`,
   };
 }
 

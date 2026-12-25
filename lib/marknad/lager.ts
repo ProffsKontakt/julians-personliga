@@ -1,5 +1,5 @@
 import type { Db } from '../repo';
-import type { MarknadRow, TipsRow } from '../supabase/types';
+import type { FragaRow, MarknadRow, TipsRow } from '../supabase/types';
 import type { Tips, Tipsstatus } from '../types';
 import type { Papper, Slag } from './papper';
 import type { Tipsinnehall } from './tipsschema';
@@ -147,4 +147,34 @@ export async function lasFacit(db: Db, vecka: string): Promise<Facitrad[]> {
   const { data, error } = await db.rpc('poangens_facit', { p_vecka: vecka });
   check(error, 'Kunde inte räkna facit');
   return (data ?? []).map((r) => ({ ...r, utveckling: Number(r.utveckling) }));
+}
+
+/* Frågorna om ett papper ----------------------------------------------- */
+
+export type Fraga = Omit<FragaRow, 'user_id'>;
+export type Fragehuvud = Pick<FragaRow, 'id' | 'skapad' | 'papper' | 'typ' | 'namn' | 'fraga' | 'bedomning' | 'kurs' | 'valuta'>;
+
+/** Samtalet om ett papper, äldst först. */
+export async function lasFragor(db: Db, papper: string): Promise<Fraga[]> {
+  const { data, error } = await db.from('fragor').select('*').eq('papper', papper).order('skapad', { ascending: false }).order('id').limit(50);
+  check(error, 'Kunde inte läsa frågorna');
+  return (data ?? []).map(({ user_id: _, ...r }) => ({ ...r, kurs: Number(r.kurs) })).reverse();
+}
+
+/** Den senaste frågan om varje papper, senast först. */
+export async function senasteFragor(db: Db): Promise<Fragehuvud[]> {
+  const { data, error } = await db
+    .from('fragor')
+    .select('id, skapad, papper, typ, namn, fraga, bedomning, kurs, valuta')
+    .order('skapad', { ascending: false })
+    .order('id')
+    .limit(100);
+  check(error, 'Kunde inte läsa frågorna');
+  const sedda = new Set<string>();
+  return (data ?? []).filter((r) => !sedda.has(r.papper) && sedda.add(r.papper)).slice(0, 12);
+}
+
+export async function raderaFraga(db: Db, id: string): Promise<void> {
+  const { error } = await db.from('fragor').delete().eq('id', id);
+  check(error, 'Kunde inte ta bort frågan');
 }

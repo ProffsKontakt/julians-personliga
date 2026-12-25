@@ -1,6 +1,7 @@
 'use client';
 
 import { Button, List, ListInput, Sheet } from 'konsta/react';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { IconCheck, IconSparkle, IconWarning } from '@/components/icons';
 import { Falt, Valj } from '@/components/falt';
@@ -8,7 +9,7 @@ import { cashtext } from '@/components/Kassafloden';
 import { Kontoval, NYTT_KONTO } from '@/components/Konton';
 import { Hinder, SparFel } from '@/components/sparning';
 import { toSek } from '@/lib/analytics';
-import { arFond, kortnamn } from '@/lib/exponering';
+import { analyslank, arFond, kortnamn } from '@/lib/exponering';
 import type { Soktraff } from '@/lib/fonder/kallor';
 import { efterSaldot, medBelopp } from '@/lib/konton';
 import { VALUTOR, type Kurssvar } from '@/lib/kurstolk';
@@ -321,6 +322,14 @@ export default function HoldingForm({
               Sälj
             </Button>
           </div>
+        )}
+        {initial && initial.kind !== 'krypto' && initial.kind !== 'ranta' && (
+          <Link
+            href={analyslank(initial)}
+            className="mt-2 block py-2 text-center text-[15px] font-medium text-[var(--accent)]"
+          >
+            Analysera och fråga
+          </Link>
         )}
 
         <div className="mt-3 rounded-2xl border border-white/10 bg-white/[0.05] p-3">

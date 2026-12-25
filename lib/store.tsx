@@ -142,6 +142,9 @@ export interface Marknad {
   sattStatus: (id: string, status: Tipsstatus) => Promise<void>;
   veckor: () => Promise<string[]>;
   facit: (vecka: string) => Promise<lager.Facitrad[]>;
+  fragor: (papper: string) => Promise<lager.Fraga[]>;
+  senasteFragor: () => Promise<lager.Fragehuvud[]>;
+  raderaFraga: (id: string) => Promise<void>;
 }
 
 type Utfall<T> = { ok: true; value: T } | { ok: false };
@@ -408,6 +411,9 @@ export function StoreProvider({
       sattStatus: async (id: string, status: Tipsstatus) => lager.sattStatus(db(), id, status, today()),
       veckor: async () => lager.lasVeckor(db()),
       facit: async (vecka: string) => lager.lasFacit(db(), vecka),
+      fragor: async (papper: string) => lager.lasFragor(db(), papper),
+      senasteFragor: async () => lager.senasteFragor(db()),
+      raderaFraga: async (id: string) => lager.raderaFraga(db(), id),
     };
   }, [uppdateraMarknad]);
   const marknad = useMemo<Marknad>(() => ({ ...inlasning, ...lasningar }), [inlasning, lasningar]);
