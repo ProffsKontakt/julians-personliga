@@ -17,7 +17,7 @@ const AKTIE: Record<Upplosning, string> = {
   manad: 'timePeriod=infinity&resolution=month',
 };
 
-const avanzaljus = unstable_cache(
+export const avanzaljus = unstable_cache(
   async (fond: boolean, id: string, u: Upplosning) => {
     const vag = fond ? `/fund-guide/chart/${id}/${u === 'dag' ? 'one_year' : 'infinity'}` : `/price-chart/stock/${id}?${AKTIE[u]}`;
     const res = await fetch(AVANZA + vag, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });

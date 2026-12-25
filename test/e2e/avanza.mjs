@@ -155,8 +155,10 @@ export function fragaMarknad(rader, q) {
   const [kolumn, riktning] = (q.get('order') ?? 'id.asc').split(',')[0].split('.');
   const text = q.get('namn')?.replace(/^ilike\.%|%$/g, '').toLowerCase();
   const ur = q.get('id')?.match(/^in\.\((.*)\)$/)?.[1].split(',');
+  const valutor = q.get('valuta')?.match(/^in\.\((.*)\)$/)?.[1].split(',');
   const start = Number(q.get('offset') ?? 0);
   return rader
+    .filter((r) => !valutor || valutor.includes(r.valuta))
     .filter((r) => ['slag', 'grupp', 'isin'].every((k) => !vill(k) || r[k] === vill(k)))
     .filter((r) => (!text || r.namn.toLowerCase().includes(text)) && (!ur || ur.includes(r.id)))
     .filter((r) => q.get('poang') !== 'not.is.null' || r.poang !== null)

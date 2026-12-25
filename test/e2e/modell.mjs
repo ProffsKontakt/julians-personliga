@@ -108,6 +108,22 @@ export function modell(fraga, res) {
     res.setHeader('content-type', 'application/json');
     return res.end(JSON.stringify({ ...svar, content: [{ type: 'text', text: JSON.stringify(ut) }], stop_reason: 'end_turn' }));
   }
+  if (String(fraga.system).startsWith('Du sköter ett simulerat')) {
+    const fick = fraga.messages[0].content;
+    const agt = fick.match(/^- id (\d+) · .* av kontot/m)?.[1];
+    const aktie = fick.match(/^- id (\d+) · .* poäng/m)[1];
+    const kop = (id, o) => ({
+      id, andel: 15, stopp: 12, tes: 'Marknaden underskattar hur länge efterfrågan håller i sig efter rapporten.', skal: ['Ordrarna växte.', 'Marginalen steg.'],
+      fel: 'Om ordrarna krymper i nästa rapport.', dagar: 90, overtygelse: 'medel', kallor: [1], ...o,
+    });
+    const ut = {
+      laget: 'Räntorna faller och börserna stiger.', lardom: null, avstod: [{ namn: 'Guld', varfor: 'Har redan stigit.' }],
+      salj: agt ? [{ id: agt, varfor: 'Tesen har slagit in.' }] : [],
+      kop: agt ? [] : [kop(aktie), kop('384747', { andel: 50 }), kop('BTC', { kallor: [] }), kop('123456789')],
+    };
+    res.setHeader('content-type', 'application/json');
+    return res.end(JSON.stringify({ ...svar, content: [{ type: 'text', text: JSON.stringify(ut) }], stop_reason: 'end_turn' }));
+  }
   const ids = [...fraga.messages[0].content.matchAll(/^- id (\d+) · /gm)].map((m) => m[1]);
   const ut =
     ids.length > 0

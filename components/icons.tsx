@@ -139,3 +139,10 @@ export const IconArrowRight = ({ className, style }: P) => (
     <path d="M5 12h14M13 6l6 6-6 6" />
   </svg>
 );
+
+/** Trappa uppåt: det simulerade handelskontot. */
+export const IconTrend = ({ className, style }: P) => (
+  <svg {...base(className, style)}>
+    <path d="M3.5 17.5 9 12l4 4 7.5-8.5M15 7.5h5.5V13" />
+  </svg>
+);

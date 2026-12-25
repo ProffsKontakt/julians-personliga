@@ -524,6 +524,17 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
     Gratisplanen tillåter inte att kurser eller resultat sparas, inte ens i en cache. Därför räknas testet om varje gång.
   - En lucka eller ett orimligt hopp i kurserna stoppar testet. Yahoo förbjuder automatisk hämtning och används inte.
   - Appen lägger aldrig en order.
+- **Algoritmen** (`/kapital/algoritm`, `lib/algoritm/`) är ett simulerat konto på 2 000 dollar. Modellen föreslår, koden avgör.
+  - `konto.ts` är ren bokföring: kurs, avgift, stopp och värde. `granska()` i `beslut.ts` stoppar köp utan tes, skäl, motbevis eller
+    källa, och allt över taken. Lägg aldrig en gräns bara i instruktionen till modellen.
+  - Ett köp får öppningen en senare dag än beslutet. Stoppet prövas bara på dagar som är slut. `test/algoritm.test.mjs` räknar dag för
+    dag och allt på en gång, och svaren ska bli lika.
+  - **Det som hänt skrivs aldrig om.** En trigger låser beslutet och köpet, rättigheterna saknar delete, och kontot går inte att börja om.
+    Ändras reglerna eller instruktionen höjs `VERSION`, så att utfallet går att dela upp.
+  - Nya omgångar körs när appen är öppen (`Algoritmvakt`, `takt`), eftersom det inte finns någon secret-nyckel. Raden i `algoritmkonton`
+    är låset. En automatisk omgång som misslyckas provas inte om samma dag, annars kostar ett fel pengar varje gång appen öppnas.
+  - Vad omgångarna kostar hos Anthropic räknas och visas. `PRIS` i rutten ska följa med om `MODEL` byts.
+  - Krypto visas för modellen utan kurs och utan utveckling, se `kontotext()`.
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
   webbläsaren, och där ligger bara Supabase-URL och den publika nyckeln.
 
