@@ -224,6 +224,7 @@ Reglerna står i `components/charts.tsx` och gäller varje nytt diagram:
 ## Anthropic-anrop
 
 - Modell: `claude-opus-5` (konstanten `MODEL` i `lib/anthropic.ts`).
+- Algoritmens beslut tas av `BESLUT` (`claude-opus-5-6`), ett enda anrop per omgång.
 - Följdfrågorna under ett svar skrivs av `SNABB` (`claude-haiku-5-5`), den billigaste modellen,
   i `lib/foljdfragor.ts`. Den får frågan och svaret, aldrig underlaget, och beloppen är utbytta.
 - Strukturerad utdata via `messages.parse()` + `zodOutputFormat`, i
@@ -554,7 +555,10 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
     en kurs är känd: då väljer man bort det som gick dåligt.
   - Nya omgångar körs när appen är öppen (`Algoritmvakt`, `takt`), eftersom det inte finns någon secret-nyckel. Raden i `algoritmkonton`
     är låset. En automatisk omgång som misslyckas provas inte om samma dag, annars kostar ett fel pengar varje gång appen öppnas.
-  - Vad omgångarna kostar hos Anthropic räknas och visas. `PRIS` i rutten ska följa med om `MODEL` byts.
+  - **Den billiga modellen läser, den starka beslutar.** Uppskattningsvis två tredjedelar av kostnaden var sökträffar som lästes om och om igen, så sökningarna görs av
+    `SNABB` och bara beslutet av `BESLUT`. Bolagen delas på tre sökare, så att alla kandidater granskas. Beslutsfattaren får källans egna ord
+    (`kortCitat()`) att pröva sammanfattningarna mot. Taket på antalet källor måste rymma alla sökare: en källa utan nummer räknas som saknad.
+  - Vad varje steg kostar räknas i `lib/modellpris.ts` och visas på omgången. Byts en modell ska priset in där, annars stoppar koden.
   - Krypto visas för modellen utan kurs och utan utveckling, se `kontotext()`.
 - Nycklar till externa källor stannar på servern. Bara `NEXT_PUBLIC_*` når
   webbläsaren, och där ligger bara Supabase-URL och den publika nyckeln.

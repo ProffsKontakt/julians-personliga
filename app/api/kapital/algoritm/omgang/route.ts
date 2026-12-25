@@ -1,15 +1,16 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { BeslutSchema, granska, kontotext, SYSTEM, turochretur, VERSION, type Kandidat } from '@/lib/algoritm/beslut';
+import { BeslutSchema, granska, kontotext, kortCitat, SYSTEM, turochretur, VERSION, type Kandidat } from '@/lib/algoritm/beslut';
 import { dagsljus, KORTID, lasAlgoritmen } from '@/lib/algoritm/hamta';
 import { TAK, type Valuta } from '@/lib/algoritm/konto';
 import { FONDER, KRYPTO } from '@/lib/algoritm/utbud';
-import { client, errorResponse, MODEL } from '@/lib/anthropic';
+import { BESLUT, client, errorResponse, SNABB } from '@/lib/anthropic';
 import { marknadsfakta } from '@/lib/avanza';
-import { ForLangTid, sammanstall, sokAlla, type Matare, type Uppdrag } from '@/lib/forskning';
+import { ForLangTid, sammanstall, sokAlla, type Uppdrag } from '@/lib/forskning';
 import { MYNT } from '@/lib/krypto/mynt';
 import { bolagsfakta, iTur } from '@/lib/marknad/hamta';
 import { kortlista, type Papper } from '@/lib/marknad/papper';
 import { papperrad } from '@/lib/marknad/tipsfraga';
+import { kostnadssteg, summera, type Steg } from '@/lib/modellpris';
 import { jsonMedPuls } from '@/lib/puls';
 import type { Db } from '@/lib/repo';
 import { requireUser, supabaseServer } from '@/lib/supabase/server';
@@ -22,8 +23,9 @@ export const maxDuration = 300;
 const BUDGET = 270_000;
 const SOKTID = 150_000;
 const SAMMANSTALLNING = 95_000;
-/** Dollar per miljon token för MODEL, och per sökning. Används bara för att visa vad driften kostar. */
-const PRIS = { in: 5, ut: 25, sokning: 0.01 };
+/** Bolagen delas på så många sökare, så att alla hinner granskas och inte bara de första. */
+const GRUPPER = 3;
+const BOLAGEN = 'Bolagen';
 const VALUTOR = ['USD', 'EUR', 'SEK'];
 const DYGN = 86_400_000;
 
@@ -122,6 +124,8 @@ async function omgang(db: Db, anthropic: Anthropic): Promise<object> {
 Säkra siffror, hämtade nyss. Sök inte efter dem igen:
 ${fakta || 'Källorna svarade inte.'}`;
 
+  // Varannan rad, så att varje grupp får både höga poäng och starka kurser.
+  const grupper = Array.from({ length: GRUPPER }, (_, i) => aktier.filter((_, j) => j % GRUPPER === i)).filter((g) => g.length > 0);
   const uppdrag: Uppdrag[] = [
     {
       namn: 'Nyheterna',
@@ -130,13 +134,14 @@ ${fakta || 'Källorna svarade inte.'}`;
 hur kurserna redan reagerat, och vilka bolag eller branscher som påverkas i andra ledet utan att ha rört sig än. Ta med det viktigaste om
 kryptomarknaden. Lista sist det som är inplanerat de närmaste fyra veckorna, med datum.`,
     },
-    {
-      namn: 'Bolagen',
-      sokningar: 7,
-      fraga: `Granska bolagen nedan som en skeptiker. Vilka fyra eller fem har en nyhet, en rapport eller höjda prognoser de senaste
-månaderna som kursen inte tycks ha tagit in? Säg datum, siffror och vad som talar emot. Säg också vilka som ska väljas bort direkt.
-${aktier.map((p) => papperrad(p, idag)).join('\n')}`,
-    },
+    ...grupper.map((g, i) => ({
+      namn: `${BOLAGEN} ${i + 1}`,
+      sokningar: 5,
+      fraga: `Granska bolagen nedan som en skeptiker. Vilka två eller tre har en nyhet, en rapport eller höjda prognoser de senaste
+månaderna som kursen inte tycks ha tagit in? Säg datum, siffror och vad som talar emot. Står det något allvarligt i rubrikerna, som en
+stämning eller en vinstvarning, så sök efter vad som hänt. Säg också vilka som ska väljas bort direkt.
+${g.map((p) => `${papperrad(p, idag)}${om.get(p.id) ? `\n  ${om.get(p.id)}` : ''}`).join('\n')}`,
+    })),
   ];
   if (nu.lage.innehav.length > 0) {
     uppdrag.push({
@@ -148,16 +153,18 @@ ${nu.lage.innehav.map(({ post: p }) => `- ${p.namn}, köpt ${p.kopDag}. Tes: ${p
     });
   }
 
-  let kostnad = 0;
-  const mat: Matare = (u) => {
-    const inne = u.input_tokens + 1.25 * (u.cache_creation_input_tokens ?? 0) + 0.1 * (u.cache_read_input_tokens ?? 0);
-    kostnad += (inne * PRIS.in + u.output_tokens * PRIS.ut) / 1e6 + (u.server_tool_use?.web_search_requests ?? 0) * PRIS.sokning;
-  };
-  const { fynd: skrivet, kallor, citat, missade: tysta, obelagda } = await sokAlla(anthropic, bakgrund, uppdrag, Math.min(SOKTID, kvar() - SAMMANSTALLNING), mat);
+  // Att läsa sökträffar är det mesta av arbetet och kräver minst. Den billiga modellen läser, den starka beslutar.
+  const steg: Steg[] = [];
+  const mat = (...a: Parameters<typeof kostnadssteg>) => void steg.push(kostnadssteg(...a));
+  const { fynd: skrivet, kallor, citat, missade: tysta, obelagda } = await sokAlla(anthropic, bakgrund, uppdrag, Math.min(SOKTID, kvar() - SAMMANSTALLNING), {
+    modell: SNABB, effort: 'high', kallor: 100, mat,
+  });
   // Text utan en enda källa är minne eller en ursäkt, inte fynd. Den når aldrig den som beslutar.
   const fynd = skrivet.filter((f) => !obelagda.includes(f.namn));
   const missade = [...tysta, ...obelagda];
-  const saknas = missade.filter((n) => n !== 'Innehaven');
+  // Föll en av bolagsgrupperna stoppas de bolagen ändå, eftersom ingen källa nämner dem. Föll alla köps inga aktier.
+  const bolagsfall = missade.filter((n) => n.startsWith(BOLAGEN));
+  const saknas = [...missade.filter((n) => n === 'Nyheterna'), ...(bolagsfall.length === grupper.length ? [BOLAGEN] : [])];
   if (fynd.length === 0) throw new ForLangTid('Sökningarna gav inget underlag med källor. Försök igen.');
 
   const underlag = `${bakgrund}
@@ -177,22 +184,24 @@ ${kandidater.filter((k) => k.typ === 'etf').map((k) => `- id ${k.id} · ${k.namn
 ${kandidater.filter((k) => k.typ === 'krypto').map((k) => `- id ${k.id} · ${k.namn}`).join('\n')}
 
 ${fynd.map((f) => `# ${f.namn}\n${f.text}`).join('\n\n')}
-${saknas.length ? `\nSökningen ${saknas.join(' och ')} gav inget. Den här omgången går det bara att köpa börshandlade fonder.\n` : ''}
+${saknas.length ? `\nSökningen ${saknas.join(' och ')} gav inget. Den här omgången går det bara att köpa börshandlade fonder.\n` : ''}${!saknas.length && bolagsfall.length ? `\n${bolagsfall.join(' och ')} gav inget. De bolagen har inga källor och går inte att köpa den här omgången.\n` : ''}
 # Källor
-${kallor.map((k, i) => `[${i + 1}] ${k.titel}`).join('\n')}`;
-  const svar = await sammanstall(anthropic, { system: SYSTEM, schema: BeslutSchema, underlag, tid: kvar(), mat });
+${kallor.map((k, i) => `[${i + 1}] ${k.titel}${citat[i] ? `\n  Källans ord: ${kortCitat(citat[i])}` : ''}`).join('\n')}`;
+  const svar = await sammanstall(anthropic, { system: SYSTEM, schema: BeslutSchema, underlag, tid: kvar(), mat, modell: BESLUT });
 
   const { kop, salj, stoppade } = granska(svar, kandidater, nu.poster, nu.lage, kallor.map((k, i) => ({ ...k, citat: citat[i] })), idag, saknas);
+  const kostnader = summera(steg);
+  const kostnad = kostnader.reduce((a, s) => a + s.kostnad, 0);
   const { error } = await db.rpc('skriv_algoritmomgang', {
     p_omgang: {
-      version: VERSION, modell: MODEL, underlag, kostnad: Math.round(kostnad * 10_000) / 10_000,
-      innehall: { laget: svar.laget, lardom: svar.lardom, avstod: svar.avstod.slice(0, 4), stoppade, kallor, missade },
+      version: VERSION, modell: BESLUT, underlag, kostnad: Math.round(kostnad * 10_000) / 10_000,
+      innehall: { laget: svar.laget, lardom: svar.lardom, avstod: svar.avstod.slice(0, 4), stoppade, kallor, missade, kostnader },
     },
     p_kop: kop,
     p_salj: salj,
     p_dag: idag,
   });
   if (error) throw new Error(`Omgången gick inte att spara: ${error.message}`);
-  console.info('algoritm', { kop: kop.length, salj: salj.length, stoppade: stoppade.length, missade, kostnad, sekunder: Math.round((Date.now() - start) / 1000) });
+  console.info('algoritm', { kop: kop.length, salj: salj.length, stoppade: stoppade.length, missade, kostnad, steg: JSON.stringify(kostnader), sekunder: Math.round((Date.now() - start) / 1000) });
   return { kord: true, kop: kop.length, salj: salj.length };
 }

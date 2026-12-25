@@ -18,6 +18,12 @@ test('källorna får samma nummer hos alla sökare, och förspelet är borta', (
   assert.deepEqual(kallor.map((k) => k.url), ['https://a.se/1', 'https://a.se/2']);
 });
 
+test('en källa över taket får inget nummer, och taket går att höja', () => {
+  const sokare = [[t(LANG, 'https://a.se/1', 'https://a.se/2')], [t(LANG, 'https://a.se/3')]];
+  assert.deepEqual(numrera(sokare, 2).belagda, [true, false]);
+  assert.deepEqual(numrera(sokare, 3).belagda, [true, true]);
+});
+
 test('utan hänvisningar följer de lästa källorna med, och ett halvt svar räknas', () => {
   const { texter, belagda } = numrera([[sokning('https://a.se/1'), t(LANG)], [t(LANG), { type: 'server_tool_use' }], [t('För kort.')]]);
   assert.match(texter[0], /Lästa källor: \[1\] Titel 1$/);

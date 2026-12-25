@@ -41,10 +41,20 @@ test('det simulerade kontot: start, beslut, köp till nästa öppning och förs�
   const { underlag } = omgangar[0];
   expect(underlag).toContain('id BTC · Bitcoin\n');
   expect(underlag).toContain('RSI 14');
+  // Den som beslutar ser källans egna ord, och varje steg har sin kostnad.
+  expect(underlag).toContain('Källans ord: ');
+  const { kostnader } = omgangar[0].innehall;
+  expect(kostnader.map((k) => k.steg)).toEqual(expect.arrayContaining(['Nyheterna', 'Bolagen 1', 'Beslutet']));
+  expect([...new Set(kostnader.map((k) => (k.steg === 'Beslutet' ? 'beslut' : 'sök') + k.modell))].sort()).toEqual(['beslutclaude-opus-5-6', 'sökclaude-haiku-5-5']);
+  expect(Math.abs(kostnader.reduce((a, k) => a + k.kostnad, 0) - omgangar[0].kostnad)).toBeLessThan(0.0002);
 
   await page.reload();
   await expect(page.getByText(/^Köpt /)).toHaveCount(2);
   await expect(page.getByText('iShares Core MSCI World').first()).toBeVisible();
+  await page.getByText('Visa vad som kostade').click();
+  await expect(page.getByRole('listitem').filter({ hasText: /^Beslutet/ })).toContainText('läste');
+  await page.getByRole('listitem').filter({ hasText: /^Nyheterna/ }).scrollIntoViewIfNeeded();
+  await bild(page, 'algoritm-kostnad');
   await page.getByText('Visa skälen').first().click();
   await expect(page.getByText('Om ordrarna krymper i nästa rapport.').first()).toBeVisible();
   await bild(page, 'algoritm');

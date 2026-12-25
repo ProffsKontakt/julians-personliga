@@ -8,7 +8,7 @@ export interface Fynd {
   content?: unknown;
 }
 
-/** Så många källor får plats att läsa. */
+/** Så många källor får plats att läsa, om den som frågar inte sagt något annat. */
 const HOGST = 40;
 
 /** Text och tanke är svaret. Allt annat är verktyg som körs på vägen. */
@@ -21,7 +21,7 @@ const arSvar = (d: Fynd) => /^(text|thinking|redacted_thinking)$/.test(d.type);
  * Text med källhänvisning kommer uppdelad mitt i meningen, så delarna läggs
  * ihop utan skiljetecken. "Jag söker efter…" före den sista sökningen är inte fynd.
  */
-export function numrera(sokare: Fynd[][]): { texter: string[]; kallor: Kalla[]; citat: string[]; belagda: boolean[] } {
+export function numrera(sokare: Fynd[][], hogst = HOGST): { texter: string[]; kallor: Kalla[]; citat: string[]; belagda: boolean[] } {
   const nummer = new Map<string, number>();
   const kallor: Kalla[] = [];
   const citat: string[] = [];
@@ -29,7 +29,7 @@ export function numrera(sokare: Fynd[][]): { texter: string[]; kallor: Kalla[]; 
   const nr = (url: unknown, titel: unknown): number | null => {
     if (typeof url !== 'string' || !/^https?:\/\//.test(url)) return null;
     if (!nummer.has(url)) {
-      if (kallor.length >= HOGST) return null;
+      if (kallor.length >= hogst) return null;
       kallor.push({ titel: String(titel || url), url });
       citat.push('');
       nummer.set(url, kallor.length);
