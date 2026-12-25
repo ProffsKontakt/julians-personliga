@@ -523,6 +523,8 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
   - Högst tre verktyg på kursen och tre i egna rutor. En fjärde färg klarade inte provet, se `components/graf/farger.ts`.
   - **Fönstertestet** (`soka()` i `lib/teknik/provning.ts`) väljer på de första 65 procenten av tiden och visar resten som prov.
     Visa aldrig bara det bästa urvalet, och säg inget om en regel med färre än tio affärer i provet.
+    `swing` är den enda regeln med minne (fall och uppgång sedan senaste affären) och börjar med pappret köpt, så att den jämförs rättvist.
+  - **Courtaget** (`lib/teknik/courtage.ts`) är Avanzas fyra klasser med minimibelopp, från december 2026. De gäller bara svenska aktier.
   - Utseende, verktyg och egna streck är vyval och ligger i `localStorage`. De läses först när kurserna kommit.
 - **Krypto** (`lib/krypto/`): Binance Vision, öppna dagsfiler i UTC mot USDT. Villkoren tillåter eget bruk och lagring men
   kräver att en modell inte behåller datan. **Kryptokurser skickas därför aldrig till modellen**, inte heller som RSI eller procent.

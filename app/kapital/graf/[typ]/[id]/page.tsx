@@ -209,7 +209,7 @@ function Yta({ typ, id, g, u, laddar }: { typ: Graftyp; id: string; g: Grafdata;
         </p>
       </Block>
       <Block className="!mt-0 !mb-0 space-y-0">
-        <Fonstertest key={u} ljus={g.ljus} avgift={AVGIFT(typ, g.valuta)} onMarkera={setMarkeringar} />
+        <Fonstertest key={u} ljus={g.ljus} avgift={AVGIFT(typ, g.valuta)} klasser={typ === 'aktie' && g.valuta === 'SEK'} onMarkera={setMarkeringar} />
       </Block>
       <Verktygspanel opened={panel === 'verktyg'} onClose={() => setPanel(null)} valda={valda} onValda={(v) => setVy((x) => ({ ...x, valda: v }))} ljus={g.ljus} />
       <Jamforpanel
