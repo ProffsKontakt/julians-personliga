@@ -27,16 +27,23 @@ for (const [namn, viewport] of [['telefon', { width: 393, height: 852 }], ['dato
     await page.setViewportSize(viewport);
     await page.goto('/foretag/affarer');
     const kort = page.getByRole('dialog', { name: 'Kundkort' });
-    await page.getByRole('button', { name: /^Kund 0 / }).click();
-    // Animationen fryses i början: hela kortet ligger då till höger om skärmen.
-    const start = await kort.evaluate((el) => {
-      const [a] = el.getAnimations();
-      a.pause();
-      a.currentTime = 0;
-      const x = el.getBoundingClientRect();
-      a.play();
-      return { vanster: x.left, topp: x.top };
+    // Mäts i samma stund som animationen startar. Efteråt kan den redan vara slut.
+    // Den spolas till början: hela kortet ligger då till höger om skärmen.
+    await page.evaluate(() => {
+      window.kortetsStart = new Promise((klar) => {
+        document.addEventListener('animationstart', ({ target: el, animationName }) => {
+          if (animationName !== 'fran-hoger') return;
+          const [a] = el.getAnimations();
+          a.pause();
+          a.currentTime = 0;
+          const x = el.getBoundingClientRect();
+          a.play();
+          klar({ vanster: x.left, topp: x.top });
+        });
+      });
     });
+    await page.getByRole('button', { name: /^Kund 0 / }).click();
+    const start = await page.evaluate(() => window.kortetsStart);
     expect(start).toEqual({ vanster: viewport.width, topp: 0 });
     await expect.poll(async () => (await kort.boundingBox()).x + (await kort.boundingBox()).width).toBe(viewport.width);
     expect((await kort.boundingBox()).height).toBe(viewport.height);

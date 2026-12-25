@@ -62,3 +62,10 @@ test('varje sida har CSP och fungerar under den', async ({ page }) => {
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => window.hackad)).toBeUndefined();
 });
+
+test('sidoraden visar det inloggade kontots egen bokstav', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await loggaIn(page, `v${randomUUID()}@example.com`);
+  await page.waitForURL('/');
+  await expect(page.getByRole('complementary').getByRole('link', { name: 'Konto' })).toHaveText('V');
+});
