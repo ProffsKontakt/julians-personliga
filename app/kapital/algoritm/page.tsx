@@ -7,7 +7,9 @@ import Larande from '@/components/algoritm/Larande';
 import { LineChart } from '@/components/charts';
 import Shell from '@/components/Shell';
 import { Chip, GlassCard, Row, SectionTitle, StatTile, Tabs } from '@/components/ui';
+import { BREDD, VIDARE } from '@/lib/algoritm/bredd-tal';
 import type { Algoritmsvar, Omgang } from '@/lib/algoritm/hamta';
+import { korOmgang } from '@/lib/algoritm/kor';
 import { AVGIFT, HOGST_INNEHAV, HOGST_NYA, KRYPTOTAK, MINSTA_AFFAR, resultat, TAK, type Post } from '@/lib/algoritm/konto';
 import { num, pct } from '@/lib/utils';
 
@@ -22,7 +24,7 @@ const MINST_AVSLUT = 20;
 export default function AlgoritmPage() {
   const [svar, setSvar] = useState<Algoritmsvar | null | undefined>(undefined);
   const [fel, setFel] = useState<string | null>(null);
-  const [korNu, setKorNu] = useState(false);
+  const [korNu, setKorNu] = useState<false | 'bredd' | 'omgang'>(false);
   const [omgangsfel, setOmgangsfel] = useState<string | null>(null);
 
   const fraga = useCallback(async (kropp: object) => {
@@ -49,14 +51,13 @@ export default function AlgoritmPage() {
   }, [svar?.konto.kor, korNu, fraga]);
 
   const kor = async () => {
-    setKorNu(true);
+    setKorNu('bredd');
     setOmgangsfel(null);
     try {
-      const res = await fetch('/api/kapital/algoritm/omgang', { method: 'POST', body: '{}' });
-      const ut = await res.json();
-      if (ut.error) setOmgangsfel(ut.message);
+      const ut = await korOmgang(false, () => setKorNu('omgang'));
+      if (ut.error) setOmgangsfel(ut.message ?? 'Något gick fel. Försök igen.');
     } catch {
-      setOmgangsfel('Anslutningen bröts. Omgången fortsätter ändå, och syns här när den är klar.');
+      setOmgangsfel('Anslutningen bröts. Det som hunnit börja görs klart ändå och syns här. Saknas dagens omgång om en stund, kör den igen.');
     }
     await fraga({ gor: 'las' });
     setKorNu(false);
@@ -82,12 +83,14 @@ export default function AlgoritmPage() {
           <>
             <Kontot s={svar} />
             <GlassCard className="space-y-3">
-              <Button rounded className="btn-tron" disabled={pagar} onClick={() => void kor()}>
+              <Button rounded className="btn-tron" disabled={!!pagar} onClick={() => void kor()}>
                 {pagar ? 'Omgången pågår' : 'Kör en omgång nu'}
               </Button>
               {pagar ? (
                 <p role="status" className="text-[13px] leading-relaxed text-[var(--ink-2)]">
-                  Den söker nyheter, granskar kandidaterna och prövar sina egna innehav. Det tar några minuter, och går klart även om du lämnar sidan.
+                  {korNu === 'bredd'
+                    ? `Steg 1 av 2: betygsätter ${BREDD} aktier. Det tar några minuter. Låt appen vara öppen tills steg 2 börjar.`
+                    : `${korNu ? 'Steg 2 av 2: söker' : 'Söker'} nyheter om de högst betygsatta, prövar innehaven och beslutar. Det går klart även om du lämnar sidan.`}
                 </p>
               ) : (
                 <p className="tnum text-[13px] leading-relaxed text-[var(--ink-3)]">
@@ -101,7 +104,7 @@ export default function AlgoritmPage() {
                 options={[['7', 'Varje vecka'], ['1', 'Börsdagar'], ['paus', 'Pausad']] as const}
               />
               <p className="text-[12px] leading-relaxed text-[var(--ink-3)]">
-                Nya beslut tas när appen varit öppen i 15 sekunder, de dagar en börs är öppen. Stopp och beställda affärer räknas till rätt dag även om appen varit stängd.
+                Nya beslut börjar när appen varit öppen i 15 sekunder, de dagar en börs är öppen. Låt den helst vara öppen några minuter: stängs den efter första steget tas besluten nästa gång du öppnar den samma dag. Stopp och beställda affärer räknas till rätt dag även om appen varit stängd.
               </p>
             </GlassCard>
             <Innehaven s={svar} />
@@ -296,6 +299,8 @@ function Besluten({ omgangar, poster }: { omgangar: Omgang[]; poster: Post[] }) 
               <Lista rubrik="Strukna köp" rader={strukna} />
               <Lista rubrik="Stoppades av reglerna" rader={stoppade} />
               {missade.length > 0 && <p className="text-[12px] text-[var(--ink-3)]">Sökningar som inte gav något: {missade.join(', ').toLowerCase()}.</p>}
+              {typeof o.innehall.bredd === 'number' && <p className="tnum text-[12px] text-[var(--ink-3)]">Valde ur de högst betygsatta av {o.innehall.bredd} aktier.</p>}
+              {o.innehall.bredd === null && <p className="text-[12px] text-[var(--ink-3)]">Den breda granskningen saknades. Aktierna valdes på poäng och kursutveckling i stället.</p>}
               <Omgangskostnad o={o} />
             </GlassCard>
           );
@@ -388,6 +393,7 @@ function Regler() {
             Aktier och fonder kostar {num(AVGIFT.courtage, 2)} % i courtage, minst {AVGIFT.minst} i papprets valuta, och {num(AVGIFT.vaxling, 2)} % i
             växling utanför dollar. Krypto kostar {num(AVGIFT.krypto, 1)} %. Därtill {num(AVGIFT.spread, 1)} % i spread. Det är antaganden om vad en vanlig kund betalar.
           </li>
+          <li>Varje omgång börjar med att upp till {BREDD} av de största bolagen får betyg av en billig modell, tre gånger var. De {VIDARE} högsta går vidare, högst fem ur samma bransch.</li>
           <li>Aktier köps bara om modellen själv gett dem mer än 50 % chans att slå index. Håller inte betygen sänker koden taket för en aktie, vad modellen än tycker.</li>
           <li className="tnum">
             Högst {TAK.aktie * 100} % i en aktie, {TAK.etf * 100} % i en börshandlad fond, {TAK.krypto * 100} % i en kryptovaluta och {KRYPTOTAK * 100} % i krypto totalt.

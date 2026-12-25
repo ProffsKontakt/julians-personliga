@@ -10,13 +10,16 @@
  * POST /gammal/<adress> gör hämtningen från hubben gammal.
  * POST /stryk/<adress> stryker algoritmens väntande köp, så att en ny omgång går att köra samma dag.
  * POST /larande/<adress> lägger in fem omgångar med mätta betyg, där höga betyg gick sämst.
- * POST /tyst/nyheterna låter algoritmens nyhetssökning svara utan källor från och med då.
+ * POST /bredd/<adress> lägger in tre breda granskningar med mätta fyraveckorsutfall, där höga betyg gick bäst.
+ * POST /breddfel/<adress> gör som om dagens breda granskning dött på vägen.
+ * GET /breda ger frågorna i den breda granskningen.
+ * POST /tyst/nyheterna låter algoritmens nyhetssökning svara utan källor från och med då, tills den tas bort med DELETE.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { avanza, fragaMarknad, gammaltTips } from './avanza.mjs';
 import { vision } from './vision.mjs';
-import { modell, tillJarvis, tysta } from './modell.mjs';
+import { breda, modell, tillJarvis, tysta } from './modell.mjs';
 
 const PORT = Number(process.env.STUB_PORT ?? 54999);
 const databaser = new Map();
@@ -215,8 +218,8 @@ http
           p.beslutad = bak(p.beslutad).slice(0, 10);
           if (p.salj_beslutad) p.salj_beslutad = new Date(Date.parse(p.salj_beslutad) - 5 * 86_400_000).toISOString().slice(0, 10);
         }
-        for (const b of db.algoritmbetyg ?? []) b.dag = bak(b.dag).slice(0, 10);
-        return svara({ betyg: db.algoritmbetyg ?? [], facit: db.algoritmfacit ?? [], omgangar: db.algoritmomgangar ?? [], poster: db.algoritmposter ?? [] });
+        for (const b of [...(db.algoritmbetyg ?? []), ...(db.algoritmbredd ?? [])]) b.dag = bak(b.dag).slice(0, 10);
+        return svara({ bredd: db.algoritmbredd ?? [], betyg: db.algoritmbetyg ?? [], facit: db.algoritmfacit ?? [], omgangar: db.algoritmomgangar ?? [], poster: db.algoritmposter ?? [] });
       }
 
       if (url.pathname.startsWith('/larande/')) {
@@ -227,6 +230,23 @@ http
             id: randomUUID(), omgang: `o${n}`, dag, papper: String(5000 + i), namn: `Bolag ${i + 1}`, valuta: 'SEK', sannolikhet: 35 + i * 4, poang: 90 - i,
             skal: i % 2 ? 'rapport' : 'trend', utfall_7: 1, utfall_28: 3.4 - i, utfall_84: null,
           }));
+        });
+        return svara({});
+      }
+      if (url.pathname === '/breda') return svara(breda);
+      if (url.pathname.startsWith('/breddfel/')) {
+        const db = databas(idFor(decodeURIComponent(url.pathname.slice(10))));
+        db.algoritmbredd = [{ id: randomUUID(), dag: iDag, status: 'kor', kors_sedan: new Date(Date.now() - 3_600_000).toISOString(), modell: null, kostnad: 0, rader: null, utfall_7: null, utfall_28: null, utfall_84: null }];
+        return svara({});
+      }
+      if (url.pathname.startsWith('/bredd/')) {
+        const db = databas(idFor(decodeURIComponent(url.pathname.slice(7))));
+        db.algoritmbredd = [3, 2, 1].map((n) => {
+          const rader = Array.from({ length: 28 }, (_, i) => [String(5000 + i), 'SEK', [70 - i, 72 - i, 68 - i], 40 + i]);
+          return {
+            id: randomUUID(), dag: new Date(Date.now() - (n * 28 + 5) * 86_400_000).toISOString().slice(0, 10), status: 'klar', kors_sedan: null, modell: 'x', kostnad: 0.2,
+            rader, utfall_7: null, utfall_28: Object.fromEntries(rader.map(([p], i) => [p, i === 27 ? null : 5 - i + ((i + n) % 3)])), utfall_84: null,
+          };
         });
         return svara({});
       }
@@ -271,7 +291,10 @@ http
       }
 
       if (url.pathname.startsWith('/anthropic')) return modell(kropp, res);
-      if (url.pathname.startsWith('/tyst/')) return void res.end(String(tysta.add(url.pathname.slice(6)).size));
+      if (url.pathname.startsWith('/tyst/')) {
+        tysta[req.method === 'DELETE' ? 'delete' : 'add'](url.pathname.slice(6));
+        return svara({});
+      }
       // Det Jarvis fick läsa, per fråga, så att testerna kan leta efter det som inte får vara med.
       if (url.pathname.startsWith('/jarvis/')) return svara(tillJarvis.get(decodeURIComponent(url.pathname.slice(8))) ?? null);
 
@@ -367,6 +390,14 @@ http
         Object.assign(db.algoritmkonton[0], { senaste: kropp.p_dag, kors_sedan: null });
         return svara(omgang);
       }
+      if (tabell === 'ta_algoritmbredd') {
+        const rader = (db.algoritmbredd ??= []);
+        const rad = rader.find((r) => r.dag === kropp.p_dag);
+        if (rad && (kropp.p_auto || rad.status !== 'fel')) return svara(null);
+        if (rad) Object.assign(rad, { status: 'kor', kors_sedan: new Date().toISOString() });
+        else rader.push({ id: randomUUID(), dag: kropp.p_dag, status: 'kor', kors_sedan: new Date().toISOString(), modell: null, kostnad: 0, rader: null, utfall_7: null, utfall_28: null, utfall_84: null });
+        return svara((rad ?? rader.at(-1)).id);
+      }
       if (tabell === 'mat_algoritmbetyg') {
         for (const { id, ...u } of kropp.p_rader) {
           const b = db.algoritmbetyg.find((r) => r.id === id);
@@ -446,6 +477,10 @@ http
         if (tabell === 'samtal') {
           const trad = url.searchParams.get('trad')?.slice(3);
           return svara(rader.filter((r) => !trad || r.trad === trad).toReversed().slice(0, Number(url.searchParams.get('limit'))));
+        }
+        if (tabell === 'algoritmbredd') {
+          const dag = url.searchParams.get('dag')?.slice(3);
+          return svara(rader.filter((r) => (!dag || r.dag === dag) && (!id || r.id === id)).sort((a, b) => a.dag.localeCompare(b.dag)));
         }
         // Som databasen: högst 1 000 rader, utan att säga till.
         const fran = Number(url.searchParams.get('offset') ?? 0);

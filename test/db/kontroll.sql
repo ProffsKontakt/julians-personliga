@@ -525,8 +525,45 @@ begin
   end loop;
   assert (select count(*) from algoritmomgangar) = 3, 'en halv omgång blev kvar';
 end $$;
+-- Den breda granskningen: ett försök per dag, betygen och utfallen skrivs en gång.
+do $$
+declare
+  v_id uuid;
+  v_sql text;
+  v_fel text;
+begin
+  v_id := ta_algoritmbredd(current_date - 10, true);
+  assert v_id is not null, 'den första fick inte köra';
+  assert ta_algoritmbredd(current_date - 10, true) is null and ta_algoritmbredd(current_date - 10, false) is null, 'två fick köra samtidigt';
+  update algoritmbredd set status = 'fel', kostnad = 0.1;
+  assert ta_algoritmbredd(current_date - 10, true) is null, 'en automatisk fick ett försök till';
+  assert ta_algoritmbredd(current_date - 10, false) = v_id, 'det gick inte att försöka om för hand';
+  update algoritmbredd set status = 'klar', rader = '[["5269","SEK",[60,62],80]]', modell = 'm', kostnad = 0.2;
+  assert ta_algoritmbredd(current_date - 10, false) is null, 'en klar granskning gick att köra om';
+  update algoritmbredd set utfall_7 = '{"5269": 1.5}';
+  foreach v_sql in array array[
+    'update algoritmbredd set rader = ''[]''',
+    'update algoritmbredd set status = ''fel'', rader = null',
+    'update algoritmbredd set kostnad = 0',
+    'update algoritmbredd set utfall_7 = ''{}''',
+    'update algoritmbredd set utfall_7 = null',
+    'update algoritmbredd set utfall_28 = ''{}''',
+    'update algoritmbredd set dag = current_date',
+    'insert into algoritmbredd (user_id, dag, rader, status) values (auth.uid(), current_date, ''[]'', ''klar'')',
+    'insert into algoritmbredd (user_id, dag) values (''00000000-0000-0000-0000-00000000000b'', current_date)',
+    'delete from algoritmbredd'
+  ] loop
+    begin
+      execute v_sql;
+      v_fel := v_sql;
+    exception when others then v_fel := null;
+    end;
+    assert v_fel is null, format('gick igenom: %s', v_fel);
+  end loop;
+end $$;
 set test.uid = '00000000-0000-0000-0000-00000000000b';
 do $$ begin
+  assert (select count(*) from algoritmbredd) = 0, 'B ser A:s breda granskning';
   assert (select count(*) from algoritmposter) + (select count(*) from algoritmkonton) + (select count(*) from algoritmomgangar)
     + (select count(*) from algoritmbetyg) + (select count(*) from algoritmfacit) = 0, 'B ser A:s simulerade konto';
 end $$;
@@ -544,6 +581,7 @@ do $$ begin
   assert not has_function_privilege('skriv_marknad(papper_slag, jsonb)', 'execute'), 'anonym får skriva marknaden';
   assert not has_function_privilege('poangens_facit(date)', 'execute'), 'anonym får läsa facit';
   assert not has_function_privilege('skriv_algoritmomgang(jsonb, jsonb, jsonb, date, jsonb, jsonb)', 'execute'), 'anonym får skriva omgångar';
+  assert not has_function_privilege('ta_algoritmbredd(date, boolean)', 'execute'), 'anonym får starta en granskning';
   assert not has_function_privilege('mat_algoritmbetyg(jsonb)', 'execute'), 'anonym får skriva utfall';
   assert not has_function_privilege('samtalslista(text, timestamptz, integer)', 'execute'), 'anonym får läsa biblioteket';
   assert not has_function_privilege('samtalsminne(text, uuid)', 'execute'), 'anonym får läsa minnet';

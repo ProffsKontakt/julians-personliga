@@ -32,7 +32,8 @@ export interface Betyg {
   sannolikhet: number;
   /** Poängen utan modell. */
   poang: number | null;
-  skal: Skal;
+  /** Bara betygen efter sökningarna har ett skäl. */
+  skal: Skal | null;
   /** Procentenheter mot världsindex. `null` tills tiden gått. */
   utfall: Record<Horisont, number | null>;
 }
@@ -49,7 +50,8 @@ export interface Affarsfacit {
 const MINST_I_OMGANG = 8;
 /** Omgångar nära varandra mäter samma veckor. Bara skilda perioder räknas som nya försök. */
 export const MINST_PERIODER = 3;
-const TOPP = 3;
+/** Så många räknas som toppen: bland dem som gick vidare, och bland alla i den breda granskningen. */
+export const TOPP = { djup: 3, bred: 20 } as const;
 
 const plus = (dag: string, n: number) => dagUr(Date.parse(dag) + n * 86_400_000);
 const snitt = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
@@ -108,7 +110,7 @@ export interface Matning {
   /** Hur många gånger större än slumpen sambandet är. Under två går det inte att skilja från tur. */
   styrka: number | null;
   sambandPoang: number | null;
-  /** Snittet mot index för de tre aktier som stod högst. */
+  /** Snittet mot index för de aktier som stod högst. */
   topp: { modell: number | null; poang: number | null; alla: number | null };
   /** Andelen som slog index bland dem den trodde på, och bland dem den inte trodde på. */
   trodde: { antal: number; sagt: number; slog: number } | null;
@@ -118,7 +120,7 @@ export interface Matning {
 
 export type Larande = Record<Horisont, Matning>;
 
-function mat(alla: Betyg[], h: Horisont): Matning {
+function mat(alla: Betyg[], h: Horisont, topp: number): Matning {
   const matta = alla.filter((b) => b.utfall[h] !== null);
   const u = (b: Betyg) => b.utfall[h]!;
   const omgangar = [...Map.groupBy(matta, (b) => b.omgang).values()].filter((o) => o.length >= MINST_I_OMGANG);
@@ -138,7 +140,7 @@ function mat(alla: Betyg[], h: Horisont): Matning {
   const m = ellerNull(samband);
   const spridning = m !== null && samband.length > 1 ? Math.sqrt(samband.reduce((a, x) => a + (x - m) ** 2, 0) / (samband.length - 1)) : 0;
   const hogst = (o: Betyg[], pa: (b: Betyg) => number) =>
-    snitt(o.toSorted((a, b) => pa(b) - pa(a) || a.papper.localeCompare(b.papper)).slice(0, TOPP).map(u));
+    snitt(o.toSorted((a, b) => pa(b) - pa(a) || a.papper.localeCompare(b.papper)).slice(0, topp).map(u));
   const andel = (rader: Betyg[]) =>
     rader.length === 0 ? null : { antal: rader.length, sagt: snitt(rader.map((b) => b.sannolikhet)), slog: (rader.filter((b) => u(b) > 0).length / rader.length) * 100 };
 
@@ -150,7 +152,7 @@ function mat(alla: Betyg[], h: Horisont): Matning {
     sambandPoang: ellerNull(perPeriod((o) => (medPoang(o).length < MINST_I_OMGANG ? null : rangsamband(medPoang(o).map((b) => b.poang!), medPoang(o).map(u))))),
     topp: {
       modell: ellerNull(perPeriod((o) => hogst(o, (b) => b.sannolikhet))),
-      poang: ellerNull(perPeriod((o) => (medPoang(o).length < TOPP ? null : hogst(medPoang(o), (b) => b.poang!)))),
+      poang: ellerNull(perPeriod((o) => (medPoang(o).length < topp ? null : hogst(medPoang(o), (b) => b.poang!)))),
       alla: ellerNull(perPeriod((o) => snitt(o.map(u)))),
     },
     trodde: andel(matta.filter((b) => b.sannolikhet >= 55)),
@@ -162,7 +164,7 @@ function mat(alla: Betyg[], h: Horisont): Matning {
   };
 }
 
-export const larandet = (alla: Betyg[]): Larande => ({ 7: mat(alla, 7), 28: mat(alla, 28), 84: mat(alla, 84) });
+export const larandet = (alla: Betyg[], topp: number = TOPP.djup): Larande => ({ 7: mat(alla, 7, topp), 28: mat(alla, 28, topp), 84: mat(alla, 84, topp) });
 
 /**
  * Hur mycket en aktie får ta av kontot. Det här är självrättningen som modellen inte kan prata bort:
@@ -197,14 +199,14 @@ const tal = (v: number, d = 1) => v.toLocaleString('sv-SE', { maximumFractionDig
 const pe = (v: number | null) => (v === null ? 'okänt' : `${v > 0 ? '+' : ''}${tal(v)} procentenheter`);
 
 /** Det modellen får läsa om sina egna betyg. Krypto får aldrig betyg, så inga sådana kurser finns med. */
-export function larandetext(l: Larande, lardomar: string[]): string {
+export function larandetext(l: Larande, lardomar: string[], topp: 'tre' | 'tjugo' = 'tre'): string {
   const rader = HORISONTER.flatMap((h) => {
     const m = l[h];
     if (m.perioder === 0) return [];
     const { modell, poang, alla } = m.topp;
     const grupp = (g: Matning['trodde'], ord: string) => (g ? ` ${ord} (${g.antal} st, du sa ${tal(g.sagt, 0)} %) slog ${tal(g.slog, 0)} % index.` : '');
     return [
-      `Efter ${h} dagar, ${m.betyg} betyg i ${m.perioder} ${m.perioder === 1 ? 'period' : 'skilda perioder'}: dina tre högsta gav ${pe(modell)} mot index, poängens tre högsta ${pe(poang)}, alla i snitt ${pe(alla)}.${grupp(m.trodde, 'Av dem du trodde på')}${grupp(m.tvivlade, 'Av dem du tvivlade på')}${m.perioder >= MINST_PERIODER && m.skal.length > 1 ? ` Bäst skäl: ${SKALNAMN[m.skal[0].skal]}, ${pe(m.skal[0].snitt)}. Sämst: ${SKALNAMN[m.skal.at(-1)!.skal]}, ${pe(m.skal.at(-1)!.snitt)}.` : ''}`,
+      `Efter ${h} dagar, ${m.betyg} betyg i ${m.perioder} ${m.perioder === 1 ? 'period' : 'skilda perioder'}: dina ${topp} högsta gav ${pe(modell)} mot index, poängens ${topp} högsta ${pe(poang)}, alla i snitt ${pe(alla)}.${grupp(m.trodde, 'Av dem du trodde på')}${grupp(m.tvivlade, 'Av dem du tvivlade på')}${m.perioder >= MINST_PERIODER && m.skal.length > 1 ? ` Bäst skäl: ${SKALNAMN[m.skal[0].skal]}, ${pe(m.skal[0].snitt)}. Sämst: ${SKALNAMN[m.skal.at(-1)!.skal]}, ${pe(m.skal.at(-1)!.snitt)}.` : ''}`,
     ];
   });
   return [
@@ -235,8 +237,8 @@ export function kraven(
 ): Krav[] {
   const m = l[STYRANDE];
   const s = (id: string) => skuggor?.find((x) => x.id === id);
-  const [lugn, poang, slump] = [s('modell-lugn'), s('poang'), s('slump')];
-  const avslut = Math.max(kontot.avslutade, lugn?.avslutade ?? 0, s('modell-snabb')?.avslutade ?? 0);
+  const [lugn, poang, slump] = [s('modell-lugn'), s('bred-poang'), s('bred-slump')];
+  const avslut = Math.max(kontot.avslutade, ...['modell-lugn', 'bred-lugn', 'bred-snabb'].map((id) => s(id)?.avslutade ?? 0));
   const p = (v: number) => `${tal(v)} %`;
   return [
     {
@@ -255,7 +257,7 @@ export function kraven(
       klart: kontot.utveckling > kontot.index,
     },
     {
-      text: 'Modellens lugna skuggkonto slår index, poängen utan AI och slumpen.',
+      text: 'Skuggkontot efter sökningarna slår index, poängen utan AI och slumpen.',
       nu: lugn && poang && slump ? `${p(lugn.utveckling)} mot ${p(lugn.index)}, ${p(poang.utveckling)} och ${p(slump.utveckling)}.` : 'Går inte att räkna än.',
       klart: !!lugn && !!poang && !!slump && lugn.avslutade > 0 && lugn.utveckling > Math.max(lugn.index, poang.utveckling, slump.utveckling),
     },

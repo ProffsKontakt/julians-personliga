@@ -109,12 +109,12 @@ const VISA: [string, string, string][] = [
   ['blankning', 'blankning', ' %'],
 ];
 
-/** En kandidat på en rad. Tal som saknas nämns inte. */
-export function papperrad(p: Papper, idag: string): string {
+/** En kandidat på en rad. Tal som saknas nämns inte. `utanPoang` är för den som ska jämföras med poängen och inte får se den. */
+export function papperrad(p: Papper, idag: string, utanPoang = false): string {
   const tal = VISA.flatMap(([k, namn, enhet]) =>
     p.tal[k] === undefined ? [] : [`${namn} ${p.tal[k].toFixed(k === 'avgift' || k === 'sharpe' ? 2 : 1).replace('.', ',')}${enhet}`],
   );
   if (p.tal.borsvarde) tal.push(`börsvärde ${Math.round(p.tal.borsvarde / 1000)} mdkr`);
   if (p.rapport && p.rapport >= idag) tal.push(`rapport ${p.rapport}`);
-  return `- id ${p.id} · ${p.namn} · ${p.slag}${p.land ? ` ${p.land}` : ''} · ${p.grupp} · ${p.valuta} · poäng ${p.poang} · ${tal.join(', ')}`;
+  return `- id ${p.id} · ${p.namn} · ${p.slag}${p.land ? ` ${p.land}` : ''} · ${p.grupp} · ${p.valuta}${utanPoang ? '' : ` · poäng ${p.poang}`} · ${tal.join(', ')}`;
 }

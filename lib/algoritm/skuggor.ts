@@ -1,9 +1,12 @@
 import type { Ljus } from '../teknik/verktyg.ts';
 import { avrakna, dagarMellan, kontanter, laget, resultat, VILA, type Kurser, type Motiv, type Post, type Vaxel } from './konto.ts';
 import type { Betyg } from './larande.ts';
+import { lott } from './lott.ts';
 
 /*
- * Fyra skuggkonton som handlar på samma betyg, samma dagar och med samma avgifter, efter fasta regler.
+ * Fem skuggkonton som handlar samma dagar och med samma avgifter, efter fasta regler. Fyra väljer bland alla
+ * aktier i den breda granskningen. Ett väljer bland dem som gick vidare till sökningarna, med de betyg de fick
+ * efteråt: slår det inte de andra är sökningarna inte värda sin kostnad.
  *
  * De kostar inget extra hos modellen och räknas om från början varje gång, ur betyg som inte går att
  * ändra. Reglerna är bestämda innan något är känt. Ändras en regel är det ett nytt konto med ett nytt
@@ -16,30 +19,30 @@ const NYA = 3;
 /** Bara de högst rankade per omgång är valbara, så att antalet kurser att hämta hålls nere. */
 const VALBARA = 8;
 
-/** Ett tal ur texten, lika varje gång. */
-export function lott(text: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  // Blandas en gång till, annars följer lotten den sista siffran i id:t.
-  h = Math.imul(h ^ (h >>> 15), 2246822507);
-  return ((h ^ (h >>> 13)) >>> 0) / 2 ** 32;
+/** Betygen från den breda granskningen, och de som sattes efter sökningarna. */
+export interface Underlag {
+  bred: Betyg[];
+  djup: Betyg[];
 }
 
 interface Regel {
   id: string;
   namn: string;
   text: string;
+  kalla: keyof Underlag;
   /** Högst först. `null` betyder att aktien inte går att köpa. */
   rang: (b: Betyg) => number | null;
   dagar: number;
   stopp: number;
 }
 
+const trodd = (b: Betyg) => (b.sannolikhet > 50 ? b.sannolikhet : null);
 export const REGLER: Regel[] = [
-  { id: 'modell-lugn', namn: 'Modellen, lugn', text: 'Modellens högsta betyg. Behåller i tolv veckor.', rang: (b) => (b.sannolikhet > 50 ? b.sannolikhet : null), dagar: 84, stopp: 20 },
-  { id: 'modell-snabb', namn: 'Modellen, snabb', text: 'Samma betyg. Behåller i fyra veckor, med tätare stopp.', rang: (b) => (b.sannolikhet > 50 ? b.sannolikhet : null), dagar: 28, stopp: 12 },
-  { id: 'poang', namn: 'Poängen, utan AI', text: 'Högst poäng i marknadslistan. Behåller i tolv veckor.', rang: (b) => b.poang, dagar: 84, stopp: 20 },
-  { id: 'slump', namn: 'Slumpen', text: 'Lottar bland samma aktier. Behåller i tolv veckor.', rang: (b) => lott(`${b.dag}:${b.papper}`), dagar: 84, stopp: 20 },
+  { id: 'modell-lugn', namn: 'Efter sökningarna', text: 'De högsta betygen när nyheterna är lästa. Behåller i tolv veckor.', kalla: 'djup', rang: trodd, dagar: 84, stopp: 20 },
+  { id: 'bred-lugn', namn: 'Breda betyg, lugn', text: 'De högsta betygen av alla. Behåller i tolv veckor.', kalla: 'bred', rang: trodd, dagar: 84, stopp: 20 },
+  { id: 'bred-snabb', namn: 'Breda betyg, snabb', text: 'Samma betyg. Behåller i fyra veckor, med tätare stopp.', kalla: 'bred', rang: trodd, dagar: 28, stopp: 12 },
+  { id: 'bred-poang', namn: 'Poängen, utan AI', text: 'Högst poäng av alla. Behåller i tolv veckor.', kalla: 'bred', rang: (b) => b.poang, dagar: 84, stopp: 20 },
+  { id: 'bred-slump', namn: 'Slumpen', text: 'Lottar bland alla. Behåller i tolv veckor.', kalla: 'bred', rang: (b) => lott(`${b.dag}:${b.papper}`), dagar: 84, stopp: 20 },
 ];
 
 export interface Skugga {
@@ -63,16 +66,18 @@ const valbara = (o: Betyg[], r: Regel): Betyg[] =>
     .slice(0, VALBARA)
     .map((x) => x.b);
 
+const perOmgang = (betyg: Betyg[]) => [...Map.groupBy(betyg, (b) => b.omgang).values()];
+
 /** Papperen som något av kontona kan ha köpt. */
-export const skuggpapper = (betyg: Betyg[]): string[] => {
-  const omgangar = [...Map.groupBy(betyg, (b) => b.omgang).values()];
-  return [...new Set(REGLER.flatMap((r) => omgangar.flatMap((o) => valbara(o, r).map((b) => b.papper))))];
+export const skuggpapper = (u: Underlag): string[] => {
+  const omgangar = { bred: perOmgang(u.bred), djup: perOmgang(u.djup) };
+  return [...new Set(REGLER.flatMap((r) => omgangar[r.kalla].flatMap((o) => valbara(o, r).map((b) => b.papper))))];
 };
 
 const MOTIV: Motiv = { tes: '', skal: [], fel: '', dagar: 0, overtygelse: 'medel', kallor: [] };
 
 export function skuggkonto(r: Regel, betyg: Betyg[], kurser: Kurser, index: Ljus[], vaxel: Vaxel, idag: string): Skugga | null {
-  const omgangar = [...Map.groupBy(betyg, (b) => b.omgang).values()].sort((a, b) => a[0].dag.localeCompare(b[0].dag));
+  const omgangar = perOmgang(betyg).sort((a, b) => a[0].dag.localeCompare(b[0].dag));
   if (omgangar.length === 0) return null;
   const start = omgangar[0][0].dag;
   let poster: Post[] = [];
@@ -116,11 +121,12 @@ export function skuggkonto(r: Regel, betyg: Betyg[], kurser: Kurser, index: Ljus
 }
 
 /** Alla konton, eller `null` om för många kurser saknas för att räkna rätt. */
-export function skuggorna(betyg: Betyg[], kurser: Kurser, index: Ljus[], vaxel: Vaxel, idag: string): Skugga[] | null {
-  const behovs = skuggpapper(betyg);
+export function skuggorna(u: Underlag, kurser: Kurser, index: Ljus[], vaxel: Vaxel, idag: string): Skugga[] | null {
+  const behovs = skuggpapper(u);
   if (behovs.length === 0 || behovs.filter((p) => !kurser.get(p)?.length).length > behovs.length * 0.05) return null;
-  const fran = Date.parse(betyg.reduce((a, b) => (b.dag < a ? b.dag : a), idag)) - 7 * 86_400_000;
-  // Fem års kurser per aktie räknas igenom för varje dag. Det mesta är före starten.
+  const forst = [...u.bred, ...u.djup].reduce((a, b) => (b.dag < a ? b.dag : a), idag);
+  const fran = Date.parse(forst) - 7 * 86_400_000;
+  // Åratal av kurser per aktie räknas igenom för varje dag. Det mesta är före starten.
   const korta = new Map([...kurser].map(([id, l]) => [id, l.filter((x) => x.t >= fran)]));
-  return REGLER.flatMap((r) => skuggkonto(r, betyg, korta, index, vaxel, idag) ?? []);
+  return REGLER.flatMap((r) => skuggkonto(r, u[r.kalla], korta, index, vaxel, idag) ?? []);
 }

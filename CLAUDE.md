@@ -560,6 +560,14 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
     (`kortCitat()`) att pröva sammanfattningarna mot. Taket på antalet källor måste rymma alla sökare: en källa utan nummer räknas som saknad.
   - Vad varje steg kostar räknas i `lib/modellpris.ts` och visas på omgången. Byts en modell ska priset in där, annars stoppar koden.
   - Krypto visas för modellen utan kurs och utan utveckling, se `kontotext()`.
+  - **Den breda granskningen** (`bredd.ts`, `breddhamta.ts`, `/api/kapital/algoritm/bredd`, tabellen `algoritmbredd`) går före varje omgång.
+    `SNABB` betygsätter upp till 300 aktier i tre varv, och de 24 högsta går vidare till sökningarna.
+    - Den är ett eget anrop, eftersom den och omgången inte ryms i en funktion. `korOmgang()` i `kor.ts` kör dem i ordning. Appen minns att
+      dagens fråga är ställd först när omgången är beställd, annars tappas dagen om den stängs mitt emellan.
+    - Urvalet är storlek, aldrig poäng: annars mäts betygen bara på det som redan såg bra ut. Modellen får inte se poängen den jämförs med.
+    - Snittet av varven är betyget. Saknas var femte aktie sparas ingenting. Då väljs aktierna på poäng, och `innehall.bredd` är `null`.
+    - Beslutsfattaren får veta att aktierna stod högst, aldrig betyget. Annars upprepar den bara siffran.
+    - En rad per dag, inte per aktie. Betyg och utfall skrivs en gång och låses av en trigger. Utfallet för hela dagen skrivs på en gång.
   - **Självrättningen** (`larande.ts`, `skuggor.ts`, sidan hämtar den från `/api/kapital/algoritm/larande`). Köpen är för få för att säga något
     på flera år. Därför får varje aktie i listan ett betyg varje omgång, även de som inte köps, och kod mäter dem mot världsindex efter 7, 28
     och 84 dagar. Betyg och utfall skrivs en gång och låses av en trigger.
@@ -568,8 +576,9 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
       modellen själv gett 50 eller mindre köps inte.
     - Ett utfall får bara mätas med `farskaljus()`, aldrig ur en cache, och först när det finns en kurs efter periodens slut.
     - Betyg från en omgång utan nyheter eller bolagssökningar sparas inte: de mäter något annat.
-    - `REGLER` i `skuggor.ts` är fyra skuggkonton på samma betyg: två för modellen, poängen utan AI och slumpen. De räknas om från betygen varje
-      gång och kostar inget. Ändra aldrig en regel, lägg till en ny med ett nytt id.
+    - `REGLER` i `skuggor.ts` är fem skuggkonton. Fyra väljer bland alla betygsatta: två för modellen, poängen utan AI och slumpen. Det femte
+      väljer bland dem som gått vidare och visar om sökningarna är värda sin kostnad. De räknas om från betygen varje gång och kostar inget.
+      Ändra aldrig en regel, lägg till en ny med ett nytt id.
     - En avslutad affär stäms av en gång: slog tesen in, eller var det tur? Krypto stäms inte av, eftersom modellen inte får se kursen.
     - `kraven()` är vad som ska stämma innan riktiga pengar är värt att tala om. Sänk dem inte för att de tar tid.
   - Automatiska omgångar körs bara på börsdagar (`borsdag()`).

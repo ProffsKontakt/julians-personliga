@@ -78,6 +78,7 @@ const TABELLER = [
   'algoritmposter',
   'algoritmbetyg',
   'algoritmfacit',
+  'algoritmbredd',
   'omvarldsbilder',
   'receipts',
   'receipt_items',

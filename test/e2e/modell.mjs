@@ -63,6 +63,8 @@ async function pappersvar(fraga, res, e, svar) {
 export const tillJarvis = new Map();
 /** Namnen på de sökningar i algoritmen som ska svara utan en enda källa. */
 export const tysta = new Set();
+/** Frågorna i den breda granskningen, i den ordning de kom. */
+export const breda = [];
 
 /** Jarvis svarar med ett belopp som inte finns och ett som delas mitt i namnet. */
 async function jarvissvar(fraga, res, e, svar) {
@@ -106,6 +108,14 @@ export function modell(fraga, res) {
     e('message_delta', { delta: { stop_reason: 'end_turn' }, usage });
     e('message_stop', {});
     return res.end();
+  }
+  if (String(fraga.system).startsWith('Du betygsätter aktier')) {
+    const fick = fraga.messages[0].content;
+    breda.push({ model: fraga.model, system: fraga.system, fick });
+    // Lägre id ger högre betyg, med lite olika svar varje gång. Bolag 30 glöms alltid bort.
+    const betyg = [...fick.matchAll(/^- id (\d+) · /gm)].filter((m) => m[1] !== '5029').map((m) => ({ id: m[1], sannolikhet: 75 - (Number(m[1]) - 5000) + (breda.length % 3) }));
+    res.setHeader('content-type', 'application/json');
+    return res.end(JSON.stringify({ ...svar, content: [{ type: 'text', text: JSON.stringify({ betyg }) }], stop_reason: 'end_turn' }));
   }
   if (String(fraga.system).startsWith('Du föreslår')) {
     const fick = fraga.messages[0].content;

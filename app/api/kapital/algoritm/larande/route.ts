@@ -3,7 +3,7 @@ import { larsvaret } from '@/lib/algoritm/larhamta';
 import { requireUser, supabaseServer } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 /** Betygen, skuggkontona och kraven. En egen rutt, eftersom den läser många kurser och kontot inte ska vänta på dem. */
 export async function POST() {

@@ -111,13 +111,24 @@ interface Insynsaffar {
   insiderPosition?: string;
 }
 
+/** Rubriker om bolaget sedan `fran`. Börsens dagliga sammandrag nämner bolaget men handlar inte om det. */
+export async function rubriker(id: string, fran: string, hogst: number): Promise<string[]> {
+  const nyheter = await json(`/stock-guide/news/${id}`);
+  if (!Array.isArray(nyheter)) return [];
+  return nyheter
+    .filter((n) => typeof n?.headline === 'string' && String(n.timePublished).slice(0, 10) >= fran)
+    .filter((n) => !/OMXS|VINX|\(OMS\)|INDEXEN|S&P 500|DOW JONES|MEST BLANKADE/i.test(n.headline))
+    .slice(0, hogst)
+    .map((n) => `${String(n.timePublished).slice(0, 10)} ${n.headline.replace(/\s+/g, ' ').trim().slice(0, 160)}`);
+}
+
 /** Insynsaffärer, senaste rapporten och rubriker, som text. Det som inte svarar utelämnas. */
 export async function bolagsfakta(id: string, fran: string): Promise<string> {
   const prova = (vag: string) => json(vag).catch(() => null);
   const [insyn, detaljer, nyheter] = await Promise.all([
     prova(`/market-insider-transactions/transactions/${id}`),
     prova(`/stock-guide/${id}/details`),
-    prova(`/stock-guide/news/${id}`),
+    rubriker(id, fran, 5).catch((): string[] => []),
   ]);
   const rader: string[] = [];
 
@@ -142,15 +153,7 @@ export async function bolagsfakta(id: string, fran: string): Promise<string> {
     rader.push(`Senaste rapporten ${period?.reportPeriod ?? ''} ${period?.financialYear ?? ''}: ${rapport.summary.replace(/<sup>.*?<\/sup>|<[^>]+>/g, '').slice(0, 700)}`);
   }
 
-  if (Array.isArray(nyheter)) {
-    const rubriker = nyheter
-      .filter((n) => typeof n?.headline === 'string' && String(n.timePublished).slice(0, 10) >= fran)
-      // Börsens dagliga sammandrag nämner bolaget men handlar inte om det.
-      .filter((n) => !/OMXS|VINX|\(OMS\)|INDEXEN/.test(n.headline))
-      .slice(0, 5)
-      .map((n) => `${String(n.timePublished).slice(0, 10)} ${n.headline.trim()}`);
-    if (rubriker.length) rader.push(`Rubriker: ${rubriker.join(' | ')}`);
-  }
+  if (nyheter.length) rader.push(`Rubriker: ${nyheter.join(' | ')}`);
   return rader.join('\n  ');
 }
 
