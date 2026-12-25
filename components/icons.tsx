@@ -72,6 +72,14 @@ export const IconJarvis = ({ className, style }: P) => (
   </svg>
 );
 
+/** Alla samtal: två pratbubblor. */
+export const IconSamtal = ({ className, style }: P) => (
+  <svg {...base(className, style)}>
+    <path d="M3.5 6.6A2.1 2.1 0 0 1 5.6 4.5h7.8a2.1 2.1 0 0 1 2.1 2.1v4.8a2.1 2.1 0 0 1-2.1 2.1H8.2L5 16.2v-2.8a2.1 2.1 0 0 1-1.5-2Z" />
+    <path d="M18.5 9.2a2.1 2.1 0 0 1 2 2.1v4.6a2.1 2.1 0 0 1-1.5 2v2.6l-3-2.5h-4.4a2.1 2.1 0 0 1-1.9-1.2" />
+  </svg>
+);
+
 export const IconBulb = ({ className, style }: P) => (
   <svg {...base(className, style)}>
     <path d="M9 17.25h6M10 20.5h4" />

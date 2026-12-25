@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { anvanda, fyllI } from '../lib/jarvis/belopp.ts';
+import { markera, perTid, utanBelopp, utdrag } from '../lib/jarvis/bibliotek.ts';
 import { sidnamn, tolkaJarvisfraga } from '../lib/jarvis/fraga.ts';
 import { jarvisunderlag } from '../lib/jarvis/underlag.ts';
 import { EMPTY_STATE } from '../lib/types.ts';
@@ -98,7 +99,34 @@ test('beloppen sätts in, också medan svaret strömmar', () => {
 
 test('frågan: bara kända fält går vidare', () => {
   const f = tolkaJarvisfraga({ id, fraga: ' Hur går det? ', sida: '/foretag/mal', genom: { lander: [{ namn: 'USA', andel: 0.6 }, { namn: 'X', andel: 5000 }] }, summa: 5 });
-  assert.deepEqual(f, { id, fraga: 'Hur går det?', sida: 'Företag', foretag: undefined, genomlysning: ['Länder genom fonderna: USA 60,0 %'] });
+  assert.deepEqual(f, { id, trad: id, fraga: 'Hur går det?', sida: 'Företag', foretag: undefined, genomlysning: ['Länder genom fonderna: USA 60,0 %'] });
+  const trad = '00000000-0000-4000-8000-000000000002';
+  assert.equal(tolkaJarvisfraga({ id, fraga: 'a', trad }).trad, trad);
+  assert.equal(tolkaJarvisfraga({ id, fraga: 'a', trad: 'x' }).trad, id);
   assert.equal(sidnamn('/tankar'), 'Hem');
   for (const fel of [null, {}, { id, fraga: ' ' }, { id: 'x', fraga: 'a' }, { id, fraga: 'a'.repeat(1501) }]) assert.equal(tolkaJarvisfraga(fel), null);
+});
+
+test('ett äldre svar bär aldrig ett namn som kan ge fel belopp i dag', () => {
+  assert.equal(utanBelopp('Du hade {{innehav.3.varde}} i **fonden** [2], {{kapital.totalt}}.'), 'Du hade (beloppet då) i **fonden**, (beloppet då).');
+});
+
+test('utdraget: runt träffen, utan formatering och med beloppen ifyllda', () => {
+  const lang = `${'Inledning som inte säger något särskilt. '.repeat(8)}Avgiften (0,2 %) är **låg** [1].\n- Du har {{kapital.totalt}}.`;
+  const r = { fraga: 'Vad kostar fonden?', svar: lang, belopp: { 'kapital.totalt': 1234 } };
+  const text = (sok) => slat(utdrag(r, sok).map((b) => (b.traff ? `<${b.text}>` : b.text)).join(''));
+  assert.match(text(''), /^Inledning som .* …$/);
+  assert.match(text('avgift'), /^… .*<Avgift>en \(0,2 %\) är låg\. Du har 1 234 kr\.$/);
+  assert.equal(text('kostar'), 'Vad <kostar> fonden?');
+  assert.ok(text('').length < 170 && text('avgift').length < 170);
+  // Tecken med egen betydelse i ett sökmönster är vanliga tecken här.
+  assert.deepEqual(markera('100 % (a+b)', '(a+b) %'), [
+    { text: '100 ', traff: false }, { text: '%', traff: true }, { text: ' ', traff: false }, { text: '(a+b)', traff: true },
+  ]);
+});
+
+test('biblioteket delas efter svensk tid', () => {
+  const rader = ['2026-08-15T10:00:00Z', '2026-08-14T22:30:00Z', '2026-08-14T08:00:00Z', '2026-08-02T08:00:00Z', '2026-07-31T22:30:00Z', '2025-08-01T08:00:00Z'];
+  const ut = perTid(rader.map((senast) => ({ senast })), '2026-08-15').map(([namn, r]) => [namn, r.length]);
+  assert.deepEqual(ut, [['I dag', 2], ['I går', 1], ['Augusti 2026', 2], ['Augusti 2025', 1]]);
 });

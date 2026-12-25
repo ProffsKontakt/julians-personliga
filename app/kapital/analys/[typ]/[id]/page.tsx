@@ -63,7 +63,8 @@ export default function AnalysPage() {
 type Vy = 'oversikt' | 'siffror' | 'inuti' | 'fraga';
 
 function Papper({ analys: a, grupp }: { analys: Analys; grupp: Grupp | null }) {
-  const [vy, setVy] = useState<Vy>('oversikt');
+  // Biblioteket leder rakt till frågorna. Pappret ritas först när källan svarat, så adressen finns att läsa.
+  const [vy, setVy] = useState<Vy>(() => (new URLSearchParams(window.location.search).has('fraga') ? 'fraga' : 'oversikt'));
   const samtal = useSamtal(a);
   // Svaret kan bli klart medan man läser något annat.
   const senaste = samtal.fragor?.findLast((f) => f.bedomning);

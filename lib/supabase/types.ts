@@ -206,6 +206,7 @@ export type FragaRow = {
 export type SamtalRow = {
   id: string;
   user_id: string;
+  trad: string;
   skapad: string;
   fraga: string;
   svar: string;
@@ -415,6 +416,17 @@ export type Database = {
       marknadslage: {
         Args: Record<never, never>;
         Returns: { slag: SlagCode; grupp: string; antal: number; bedomda: number; uppdaterad: string }[];
+      };
+      samtalslista: {
+        Args: { p_sok: string; p_fore: string | null; p_antal: number };
+        Returns: {
+          sort: 'jarvis' | 'papper'; id: string; typ: string | null; rubrik: string; antal: number; senast: string;
+          fraga: string; svar: string; belopp: Record<string, number>;
+        }[];
+      };
+      samtalsminne: {
+        Args: { p_fraga: string; p_trad: string };
+        Returns: { skapad: string; namn: string | null; fraga: string; svar: string }[];
       };
       facitveckor: { Args: Record<never, never>; Returns: string[] };
       poangens_facit: {

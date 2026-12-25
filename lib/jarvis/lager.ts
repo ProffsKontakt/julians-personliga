@@ -3,18 +3,27 @@ import type { Papper } from '../marknad/papper';
 import type { Db } from '../repo';
 import type { SamtalRow } from '../supabase/types';
 import type { Holding, Tips } from '../types';
+import type { Samtalsrad } from './bibliotek';
 
 export type Replik = Omit<SamtalRow, 'user_id'>;
+export interface Minne {
+  skapad: string;
+  /** Pappret, när frågan ställdes i analysen. */
+  namn: string | null;
+  fraga: string;
+  svar: string;
+}
 
 function check(error: { message: string } | null, vad: string): void {
   if (error) throw new Error(`${vad}: ${error.message}`);
 }
 
-/** De senaste frågorna och svaren, äldst först. */
-export async function lasSamtal(db: Db, antal = 40): Promise<Replik[]> {
+/** Ett samtal, äldst först. */
+export async function lasSamtal(db: Db, trad: string, antal = 60): Promise<Replik[]> {
   const { data, error } = await db
     .from('samtal')
-    .select('id, skapad, fraga, svar, belopp, kallor')
+    .select('id, trad, skapad, fraga, svar, belopp, kallor')
+    .eq('trad', trad)
     .order('skapad', { ascending: false })
     .order('id')
     .limit(antal);
@@ -22,10 +31,32 @@ export async function lasSamtal(db: Db, antal = 40): Promise<Replik[]> {
   return (data ?? []).reverse();
 }
 
-export async function rensaSamtal(db: Db): Promise<void> {
-  // Databasen kräver ett villkor, och RLS begränsar till de egna raderna.
-  const { error } = await db.from('samtal').delete().not('id', 'is', null);
-  check(error, 'Kunde inte rensa samtalet');
+/** Det senaste samtalet, om det finns något. */
+export async function senasteSamtalet(db: Db): Promise<{ trad: string; skapad: string } | null> {
+  const { data, error } = await db.from('samtal').select('trad, skapad').order('skapad', { ascending: false }).order('id').limit(1);
+  check(error, 'Kunde inte läsa samtalen');
+  return data?.[0] ?? null;
+}
+
+export async function raderaSamtal(db: Db, trad: string): Promise<void> {
+  const { error } = await db.from('samtal').delete().eq('trad', trad);
+  check(error, 'Kunde inte ta bort samtalet');
+}
+
+export const SAMTAL_PER_SIDA = 40;
+
+/** Biblioteket, senaste först. `fore` är `senast` på den sista raden man redan har. */
+export async function lasBiblioteket(db: Db, sok: string, fore: string | null): Promise<Samtalsrad[]> {
+  const { data, error } = await db.rpc('samtalslista', { p_sok: sok.trim(), p_fore: fore, p_antal: SAMTAL_PER_SIDA });
+  check(error, 'Kunde inte läsa biblioteket');
+  return data ?? [];
+}
+
+/** Det som sagts tidigare om samma sak, i andra samtal. Går det inte att läsa svaras det ändå. */
+export async function lasMinnet(db: Db, fraga: string, trad: string): Promise<Minne[]> {
+  const { data, error } = await db.rpc('samtalsminne', { p_fraga: fraga, p_trad: trad });
+  if (error) console.error('samtalsminne', error.code, error.message);
+  return data ?? [];
 }
 
 /** Listornas siffror om det som ägs, och de senaste tipsen. Saknas de går det att svara ändå. */

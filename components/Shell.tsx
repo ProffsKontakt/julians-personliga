@@ -118,7 +118,7 @@ function Topprad({
           </span>
           {jarvis && (
             <div className="glas tryck toppknapp pointer-events-auto flex h-11 min-w-11 items-center justify-center">
-              <button type="button" onClick={oppnaJarvis} aria-label="Fråga Jarvis" className="text-[var(--accent)]">
+              <button type="button" onClick={() => oppnaJarvis()} aria-label="Fråga Jarvis" className="text-[var(--accent)]">
                 <IconJarvis className="h-6 w-6" />
               </button>
               {right}
@@ -235,7 +235,7 @@ function Rail({ pathname }: { pathname: string }) {
 
       <button
         type="button"
-        onClick={oppnaJarvis}
+        onClick={() => oppnaJarvis()}
         aria-label="Fråga Jarvis"
         className="mt-auto flex w-full flex-col items-center gap-1.5 py-3 text-white opacity-45 transition-opacity hover:opacity-100"
       >

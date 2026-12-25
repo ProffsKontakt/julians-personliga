@@ -388,6 +388,11 @@ Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från topp
   `test/jarvis.test.mjs` fäller ett underlag där något av det syns.
 - Servern läser datan själv genom RLS. Telefonen skickar frågan, sidan, bolaget och fondernas innehåll i andelar.
 - Den kan läsa och svara, aldrig ändra. Får den verktyg som skriver krävs ett ja per ändring.
+- **Varje samtal är en tråd** (`samtal.trad`), och en ny dag börjar en ny. Inget tas bort av sig självt.
+- **Biblioteket** (`/samtal`, `samtalslista()`) visar alla trådar och frågorna om papper. Sökningen görs i databasen:
+  varje ord måste finnas i samma samtal. Namnen på belopp ger aldrig träffar.
+- Jarvis får med sig de tre äldre svar som ligger närmast frågan (`samtalsminne()`). Ett svar från en annan dag går
+  alltid genom `utanBelopp()`: `{{innehav.3.varde}}` kan vara ett annat innehav i dag.
 - `<JarvisProvider>` ligger i layouten så att ett svar överlever ett flikbyte. `Ruta` hämtas först när den öppnas.
 - `lib/modellstrom.ts` och `useStromsvar()` delas med frågorna om ett papper.
 

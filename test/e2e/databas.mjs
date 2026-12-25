@@ -6,6 +6,7 @@
  * POST /nere/<adress> och på igen med POST /uppe/<adress>.
  * POST /fyll/<adress> lägger in 300 vunna affärer den här månaden.
  * POST /tips/<adress> lägger in ett köptips och en mätpunkt från i somras.
+ * POST /aldre/<adress> lägger in 45 samtal från förra året och en fråga om ett papper.
  * POST /gammal/<adress> gör hämtningen från hubben gammal.
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -29,7 +30,7 @@ const nere = new Set();
 const FORVAL = {
   tips: () => TIPSFORVAL(),
   fragor: () => ({ skapad: new Date().toISOString() }),
-  samtal: () => ({ skapad: new Date().toISOString() }),
+  samtal: () => ({ skapad: new Date().toISOString(), trad: randomUUID() }),
   konton: () => ({ saldo_satt: new Date().toISOString() }),
 };
 /** Som databasens funktion med samma namn, för det testerna behöver. */
@@ -181,6 +182,19 @@ http
         return svara({});
       }
 
+      const aldre = url.pathname.match(/^\/aldre\/(.+)$/);
+      if (aldre) {
+        const db = databas(idFor(decodeURIComponent(aldre[1])));
+        const rad = (dag, o) => ({ id: randomUUID(), trad: randomUUID(), skapad: `2025-${dag}T12:00:00+00:00`, belopp: {}, kallor: [], ...o });
+        const trad = randomUUID();
+        db.fragor = [rad('01-05', { papper: '1', typ: 'aktie', namn: 'Bolag 1', fraga: 'Är den dyr?', svar: 'Ja, mot gruppen.', bedomning: 'vanta', kurs: 100, valuta: 'SEK' })];
+        db.samtal = [
+          ...Array.from({ length: 44 }, (_, i) => rad('02-01', { skapad: `2025-02-01T12:00:${String(i).padStart(2, '0')}+00:00`, fraga: `Gammal fråga ${i + 1}`, svar: 'Ett svar.' })),
+          rad('03-01', { trad, fraga: 'Vilken fond är störst?', svar: 'Indexfonden, med {{innehav.1.varde}}.', belopp: { 'innehav.1.varde': 4321 } }),
+          rad('03-02', { trad, fraga: 'Och den minsta?', svar: 'Skogsfonden.' }),
+        ];
+        return svara({});
+      }
       const fyll = url.pathname.match(/^\/fyll\/(.+)$/);
       if (fyll) {
         const db = databas(idFor(decodeURIComponent(fyll[1])));
@@ -294,6 +308,30 @@ http
           })),
         );
       }
+      // Förenklat: sökningen och urvalet provas på riktigt i test/db/kontroll.sql.
+      if (tabell === 'samtalslista' || tabell === 'samtalsminne') {
+        const alla = [
+          ...(db.samtal ?? []).map((r) => ({ ...r, sort: 'jarvis', grupp: r.trad, namn: null, typ: null })),
+          ...(db.fragor ?? []).map((r) => ({ ...r, sort: 'papper', grupp: r.papper, belopp: {} })),
+        ];
+        const text = (r) => `${r.namn ?? ''} ${r.fraga} ${r.svar}`.toLowerCase();
+        if (tabell === 'samtalsminne') {
+          const ord = kropp.p_fraga.toLowerCase().match(/\p{L}{5,}/gu) ?? [];
+          return svara(alla.filter((r) => r.grupp !== kropp.p_trad && ord.some((o) => text(r).includes(o))).slice(-3));
+        }
+        const ord = kropp.p_sok.toLowerCase().split(/\s+/).filter(Boolean);
+        return svara(
+          Object.values(Object.groupBy(alla, (r) => r.grupp))
+            .filter((g) => ord.every((o) => g.some((r) => text(r).includes(o))))
+            .map((g) => {
+              const { sort, grupp, typ, namn, fraga, svar, belopp, skapad } = g.findLast((r) => ord.every((o) => text(r).includes(o))) ?? g.at(-1);
+              return { sort, id: grupp, typ, rubrik: namn ?? g[0].fraga, antal: g.length, senast: g.at(-1).skapad ?? skapad, fraga, svar, belopp: belopp ?? {} };
+            })
+            .filter((r) => !kropp.p_fore || r.senast < kropp.p_fore)
+            .sort((a, b) => b.senast.localeCompare(a.senast))
+            .slice(0, kropp.p_antal),
+        );
+      }
       if (tabell === 'facitveckor') return svara(db.facitveckor ?? []);
       if (tabell === 'poangens_facit') {
         return svara([1, 2, 3, 4, 5].map((f) => ({ slag: 'fond', femtedel: f, antal: 12, utveckling: 12 - f * 2 })));
@@ -324,7 +362,10 @@ http
           const papper = url.searchParams.get('papper')?.slice(3);
           return svara(rader.filter((r) => !papper || r.papper === papper).toReversed());
         }
-        if (tabell === 'samtal') return svara(rader.toReversed().slice(0, Number(url.searchParams.get('limit'))));
+        if (tabell === 'samtal') {
+          const trad = url.searchParams.get('trad')?.slice(3);
+          return svara(rader.filter((r) => !trad || r.trad === trad).toReversed().slice(0, Number(url.searchParams.get('limit'))));
+        }
         // Som databasen: högst 1 000 rader, utan att säga till.
         const fran = Number(url.searchParams.get('offset') ?? 0);
         return svara(rader.slice(fran, fran + 1000));
@@ -344,8 +385,8 @@ http
         return svara([]);
       }
       if (req.method === 'DELETE') {
-        if (tabell === 'samtal' && id === 'not.is.null') {
-          db.samtal = [];
+        if (tabell === 'samtal') {
+          db.samtal = rader.filter((r) => r.trad !== url.searchParams.get('trad').slice(3));
           return svara([]);
         }
         // Frånkoppling: company_id=eq.X&ursprung=eq.crm
