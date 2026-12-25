@@ -179,6 +179,7 @@ function Statusrad() {
  * 1600 px bred skärm ser ut som en telefon som glömts kvar.
  */
 function Rail({ pathname }: { pathname: string }) {
+  const { user } = useStore();
   return (
     <aside className="relative z-40 hidden w-[92px] shrink-0 flex-col items-center border-r-[0.5px] border-[var(--hair)] py-7 lg:flex">
       <Link href="/" className="mb-8 block" aria-label="Hem">
@@ -243,7 +244,7 @@ function Rail({ pathname }: { pathname: string }) {
         aria-label="Konto"
       >
         <span className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--hair)] text-[12px] font-semibold text-white">
-          J
+          {user?.email?.charAt(0).toUpperCase()}
         </span>
       </Link>
     </aside>
