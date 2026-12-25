@@ -211,6 +211,33 @@ test('på dator nås Jarvis från sidoraden, och retur skickar', async ({ page }
   await bild(page, 'jarvis-dator');
 });
 
+test('ett svar som hinner före läsningen av samtalet försvinner inte', async ({ page }) => {
+  await loggaIn(page);
+  // Samtalet läses vid öppningen, men på en trög uppkoppling kommer det fram efter svaret.
+  let framme;
+  const last = new Promise((klar) => (framme = klar));
+  let forsta = true;
+  await page.route(/\/rest\/v1\/samtal\?.*trad=eq/, async (route) => {
+    if (!forsta || route.request().method() !== 'GET') return route.continue();
+    forsta = false;
+    const svar = await route.fetch();
+    await last;
+    await route.fulfill({ response: svar });
+  });
+  const lasning = page.waitForRequest(/\/rest\/v1\/samtal\?.*trad=eq/);
+  await oppna(page);
+  await lasning;
+  await skriv(page, 'Hej');
+  await expect(ruta(page).getByText('Ni har sålt för')).toBeVisible();
+  await expect(ruta(page).getByRole('region', { name: 'Fråga vidare' })).toBeVisible();
+  const kom = page.waitForResponse(/\/rest\/v1\/samtal\?.*trad=eq/);
+  framme();
+  await (await kom).finished();
+  await page.waitForTimeout(500);
+  await expect(ruta(page).getByText('Ni har sålt för')).toBeVisible();
+  await expect(ruta(page).getByRole('region', { name: 'Fråga vidare' })).toBeVisible();
+});
+
 test('utan inloggning svarar ingenting', async ({ request }) => {
   expect((await request.post('/api/jarvis', { data: {} })).status()).toBe(401);
 });

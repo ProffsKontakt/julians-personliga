@@ -93,11 +93,15 @@ export function useStromsvar<R extends { id: string; forslag: Forslag | null }>(
     };
   }, []);
 
+  /** Svaren som den här sidan själv tagit emot i samtalet. */
+  const egna = useRef<R[]>([]);
+
   // Ett svar som blir klart efter att man bytt samtal sparas, men visas inte i det nya.
   const galler = useCallback(() => kvar.current && nu.current === plats, [plats]);
   useEffect(() => {
     if (nu.current === plats) return;
     nu.current = plats;
+    egna.current = [];
     setRader(null);
     setPagar(null);
     setFel(null);
@@ -105,8 +109,11 @@ export function useStromsvar<R extends { id: string; forslag: Forslag | null }>(
   }, [plats]);
 
   const lasOm = useCallback(async () => {
+    const fore = egna.current;
     const r = await las();
-    if (galler()) setRader(r);
+    // Rader som kommit till medan läsningen pågick finns inte i den, och får inte försvinna.
+    const nyare = egna.current.filter((x) => !fore.includes(x));
+    if (galler()) setRader([...r.filter((x) => !nyare.some((n) => n.id === x.id)), ...nyare]);
     return r;
   }, [las, galler]);
 
@@ -204,6 +211,7 @@ export function useStromsvar<R extends { id: string; forslag: Forslag | null }>(
         } else if (rad.t === 'forslag') {
           sparad = false;
           if (!galler()) return;
+          egna.current = egna.current.map((x) => (x.id === id ? { ...x, forslag: rad.v } : x));
           setRader((r) => r && r.map((x) => (x.id === id ? { ...x, forslag: rad.v } : x)));
           slapp(id);
         } else if (rad.t === 'fel') {
@@ -214,7 +222,9 @@ export function useStromsvar<R extends { id: string; forslag: Forslag | null }>(
           glom(nyckel, id);
           vidKlar?.();
           if (!galler()) return;
-          setRader((r) => [...(r ?? []).filter((x) => x.id !== id), tillRad(id, text, rad, belopp, kropp.trad)]);
+          const ny = tillRad(id, text, rad, belopp, kropp.trad);
+          egna.current = [...egna.current, ny];
+          setRader((r) => [...(r ?? []).filter((x) => x.id !== id), ny]);
           setPagar(null);
           setForslagTill(id);
           if (rad.avkortad) setFel('Tiden tog slut innan hela svaret var skrivet.');
