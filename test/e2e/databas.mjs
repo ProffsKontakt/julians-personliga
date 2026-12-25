@@ -13,7 +13,7 @@
  * POST /bredd/<adress> lägger in tre breda granskningar med mätta fyraveckorsutfall, där höga betyg gick bäst.
  * POST /breddfel/<adress> gör som om dagens breda granskning dött på vägen.
  * GET /breda ger frågorna i den breda granskningen.
- * POST /tyst/nyheterna låter algoritmens nyhetssökning svara utan källor från och med då.
+ * POST /tyst/nyheterna låter algoritmens nyhetssökning svara utan källor från och med då, tills den tas bort med DELETE.
  */
 import { createHash, randomUUID } from 'node:crypto';
 import http from 'node:http';
@@ -291,7 +291,10 @@ http
       }
 
       if (url.pathname.startsWith('/anthropic')) return modell(kropp, res);
-      if (url.pathname.startsWith('/tyst/')) return void res.end(String(tysta.add(url.pathname.slice(6)).size));
+      if (url.pathname.startsWith('/tyst/')) {
+        tysta[req.method === 'DELETE' ? 'delete' : 'add'](url.pathname.slice(6));
+        return svara({});
+      }
       // Det Jarvis fick läsa, per fråga, så att testerna kan leta efter det som inte får vara med.
       if (url.pathname.startsWith('/jarvis/')) return svara(tillJarvis.get(decodeURIComponent(url.pathname.slice(8))) ?? null);
 

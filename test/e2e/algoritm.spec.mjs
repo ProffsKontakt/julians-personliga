@@ -17,6 +17,11 @@ const bild = async (page, namn) => {
   await page.screenshot({ path: `${process.env.BILD}/${namn}.png`, fullPage: true });
 };
 
+// Låtsasmodellen vet inte vilket konto som frågar, så en tystad sökning gäller alla. Därför körs testerna här
+// ett i taget, och tystnaden bryts efteråt.
+test.describe.configure({ mode: 'default' });
+test.afterEach(({ request }) => request.delete(`${DB}/tyst/nyheterna`));
+
 test('det simulerade kontot: start, beslut, köp till nästa öppning och försäljning', async ({ page, request }) => {
   test.slow();
   const mejl = await loggaIn(page);
