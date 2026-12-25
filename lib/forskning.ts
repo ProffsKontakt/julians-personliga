@@ -1,5 +1,5 @@
 import 'server-only';
-import type Anthropic from '@anthropic-ai/sdk';
+import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import type { z } from 'zod';
 import { MODEL, webbsokning } from './anthropic';
@@ -25,7 +25,15 @@ export interface Uppdrag {
 }
 
 /** Får antalet token och sökningar från varje anrop, för den som vill veta vad ett jobb kostat. */
-export type Matare = (usage: Anthropic.Usage) => void;
+export type Matare = (steg: string, modell: string, usage: Anthropic.Usage) => void;
+
+export interface Soksatt {
+  modell?: string;
+  effort?: 'medium' | 'high';
+  /** Källor utöver det här får inget nummer, och då räknas texten inte som belagd. */
+  kallor?: number;
+  mat?: Matare;
+}
 
 export class ForLangTid extends Error {}
 export class Avvisad extends Error {}
@@ -48,7 +56,7 @@ export async function sokAlla(
   bakgrund: string,
   uppdrag: Uppdrag[],
   tid: number,
-  mat?: Matare,
+  satt: Soksatt = {},
 ): Promise<{
   fynd: { namn: string; text: string }[];
   kallor: Kalla[];
@@ -59,7 +67,7 @@ export async function sokAlla(
   obelagda: string[];
   sokt: number;
 }> {
-  const svar = await Promise.allSettled(uppdrag.map((u) => sok(anthropic, bakgrund, u, tid, mat)));
+  const svar = await Promise.allSettled(uppdrag.map((u) => sok(anthropic, bakgrund, u, tid, satt)));
   const klara = svar.map((s, i) => {
     if (s.status === 'fulfilled') return s.value;
     console.error('sokning', uppdrag[i].namn, s.reason);
@@ -69,7 +77,7 @@ export async function sokAlla(
   const forsta = svar.find((s) => s.status === 'rejected');
   if (forsta && svar.every((s) => s.status === 'rejected')) throw forsta.reason;
 
-  const { texter, kallor, citat, belagda } = numrera(klara.map((k) => k.delar as Fynd[]));
+  const { texter, kallor, citat, belagda } = numrera(klara.map((k) => k.delar as Fynd[]), satt.kallor);
   return {
     fynd: uppdrag.flatMap((u, i) => (texter[i] ? [{ namn: u.namn, text: texter[i] }] : [])),
     kallor,
@@ -80,7 +88,7 @@ export async function sokAlla(
   };
 }
 
-async function sok(anthropic: Anthropic, bakgrund: string, u: Uppdrag, tid: number, mat?: Matare) {
+async function sok(anthropic: Anthropic, bakgrund: string, u: Uppdrag, tid: number, { modell = MODEL, effort = 'medium', mat }: Soksatt) {
   const slut = Date.now() + tid;
   const messages: Anthropic.MessageParam[] = [
     { role: 'user', content: `${bakgrund}\n\nDin uppgift: ${u.fraga}\n\nDu har högst ${u.sokningar} sökningar.` },
@@ -90,10 +98,10 @@ async function sok(anthropic: Anthropic, bakgrund: string, u: Uppdrag, tid: numb
   for (;;) {
     const strom = anthropic.messages.stream(
       {
-        model: MODEL,
+        model: modell,
         max_tokens: 12_000,
         system: SOKARE,
-        output_config: { effort: 'medium' },
+        output_config: { effort },
         tools: [webbsokning(u.sokningar - sokt)],
         messages,
       },
@@ -105,11 +113,11 @@ async function sok(anthropic: Anthropic, bakgrund: string, u: Uppdrag, tid: numb
     } catch (e) {
       // Tiden tog slut: det som hann skrivas är riktigt och räknas.
       if (Date.now() < slut - 1_000) throw e;
-      if (strom.currentMessage) mat?.(strom.currentMessage.usage);
+      if (strom.currentMessage) mat?.(u.namn, modell, strom.currentMessage.usage);
       delar.push(...(strom.currentMessage?.content ?? []));
       return { delar, sokt };
     }
-    mat?.(svar.usage);
+    mat?.(u.namn, modell, svar.usage);
     delar.push(...svar.content);
     sokt += svar.usage.server_tool_use?.web_search_requests ?? 0;
     if (svar.stop_reason !== 'pause_turn' || slut - Date.now() < 15_000) return { delar, sokt };
@@ -120,13 +128,13 @@ async function sok(anthropic: Anthropic, bakgrund: string, u: Uppdrag, tid: numb
 /** Väger ihop underlaget till ett svar i fast format. */
 export async function sammanstall<T extends z.ZodType>(
   anthropic: Anthropic,
-  { system, underlag, schema, tid, mat }: { system: string; underlag: string; schema: T; tid: number; mat?: Matare },
+  { system, underlag, schema, tid, mat, modell = MODEL }: { system: string; underlag: string; schema: T; tid: number; mat?: Matare; modell?: string },
 ): Promise<z.infer<T>> {
   const signal = AbortSignal.timeout(Math.max(tid, 1));
   try {
     const svar = await anthropic.messages.parse(
       {
-        model: MODEL,
+        model: modell,
         max_tokens: 16_000,
         system,
         output_config: { effort: 'medium', format: zodOutputFormat(schema) },
@@ -134,12 +142,14 @@ export async function sammanstall<T extends z.ZodType>(
       },
       { signal, timeout: tid, maxRetries: 1 },
     );
-    mat?.(svar.usage);
+    mat?.('Beslutet', modell, svar.usage);
     if (svar.stop_reason === 'refusal') throw new Avvisad('Modellen avböjde att svara på den här frågan.');
     if (!svar.parsed_output) throw new Error('Svaret blev inte komplett. Försök igen.');
     return svar.parsed_output;
   } catch (e) {
     if (signal.aborted) throw new ForLangTid('Analysen tog för lång tid och avbröts. Försök igen.');
+    // Svaret kom men gick inte att läsa: SDK:ns egen text är på engelska.
+    if (e instanceof Anthropic.AnthropicError && !(e instanceof Anthropic.APIError)) throw new Error('Svaret blev inte komplett. Försök igen.');
     throw e;
   }
 }

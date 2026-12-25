@@ -2,7 +2,9 @@ import Anthropic from '@anthropic-ai/sdk';
 
 /** Modellen hela hubben använder. Ett ställe att byta på. */
 export const MODEL = 'claude-opus-5';
-/** Den billigaste, för små sysslor där ett fel bara blir ett sämre förslag. */
+/** Algoritmens beslut. Ett enda anrop per omgång, så här lönar det sig att ha den starkaste. */
+export const BESLUT = 'claude-opus-5-6';
+/** Den billigaste, för små sysslor och för att läsa mycket text som något annat sedan prövar. */
 export const SNABB = 'claude-haiku-5-5';
 
 export class MissingKeyError extends Error {

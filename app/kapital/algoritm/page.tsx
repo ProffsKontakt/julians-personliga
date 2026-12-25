@@ -294,6 +294,7 @@ function Besluten({ omgangar, poster }: { omgangar: Omgang[]; poster: Post[] }) 
               <Lista rubrik="Strukna köp" rader={strukna} />
               <Lista rubrik="Stoppades av reglerna" rader={stoppade} />
               {missade.length > 0 && <p className="text-[12px] text-[var(--ink-3)]">Sökningar som inte gav något: {missade.join(', ').toLowerCase()}.</p>}
+              <Omgangskostnad o={o} />
             </GlassCard>
           );
         })}
@@ -304,6 +305,33 @@ function Besluten({ omgangar, poster }: { omgangar: Omgang[]; poster: Post[] }) 
         )}
       </div>
     </>
+  );
+}
+
+/** Vad pengarna gick till. Äldre omgångar sparade bara summan. */
+function Omgangskostnad({ o }: { o: Omgang }) {
+  const steg = o.innehall.kostnader;
+  const summa = <>Omgången kostade <span className="tnum">{usd(o.kostnad, 2)}</span>.</>;
+  if (!steg?.length) return <p className="text-[12px] text-[var(--ink-3)]">{summa}</p>;
+  return (
+    <details className="group text-[12px] leading-relaxed text-[var(--ink-3)]">
+      <summary className="cursor-pointer list-none py-1">
+        {summa} <span className="font-medium whitespace-nowrap text-[var(--accent)] group-open:hidden">Visa vad som kostade</span>
+      </summary>
+      <ul className="mt-1 space-y-1.5">
+        {steg.map((s) => (
+          <li key={s.steg} className="flex justify-between gap-3">
+            <span className="min-w-0">
+              <span className="text-[var(--ink-2)]">{s.steg}</span>
+              <span className="tnum block">
+                {s.sokningar > 0 && `${s.sokningar} sökningar, `}läste {num(s.in / 1000)} tusen token, skrev {num(s.ut / 1000, 1)} tusen
+              </span>
+            </span>
+            <span className="tnum shrink-0 text-[var(--ink-2)]">{usd(s.kostnad, 3)}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
