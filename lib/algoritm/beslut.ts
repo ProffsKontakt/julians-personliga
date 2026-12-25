@@ -5,7 +5,7 @@ import {
 } from './konto.ts';
 
 /** Höjs när reglerna eller instruktionen ändras, så att utfallet går att dela upp efteråt. */
-export const VERSION = 1;
+export const VERSION = 2;
 
 const Kop = z.object({
   id: z.string().describe('Id:t från kandidatlistan, exakt.'),
@@ -35,7 +35,7 @@ export interface Omgangsinnehall {
   avstod: Beslut['avstod'];
   stoppade: { namn: string; varfor: string }[];
   kallor: { titel: string; url: string }[];
-  /** Sökningar som inte blev klara. */
+  /** Sökningar som inte blev klara eller saknade källor. */
   missade: string[];
 }
 
@@ -55,13 +55,44 @@ export interface Granskat {
   stoppade: { namn: string; varfor: string }[];
 }
 
+/** Bolagsform, aktieslag och annat som står i listans namn men sällan i en artikel. */
+const TILLAGG = new Set(
+  'a b c d l n v s sa se ag ab nv plc inc corp corporation co company companies cie kgaa group groupe groep holding holdings international class share ser adr sdb pref prf reit trust ltd'.split(' '),
+);
+const ord = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/**
+ * Nämner källan bolaget? De två första orden i namnet räcker, utan tillägg som "A" och "Holding".
+ * Det är en lägsta nivå och inget bevis: den fäller en artikel om räntan, inte en slarvig tolkning.
+ */
+export function namnerBolaget(namn: string, kalla: { titel: string; url: string; citat?: string }): boolean {
+  let bolag = ord(namn);
+  if (bolag[0] === 'the') bolag = bolag.slice(1);
+  while (bolag.length > 1 && TILLAGG.has(bolag.at(-1)!) && bolag.slice(0, -1).join('').length > 1) bolag.pop();
+  // Initialer räknas inte som ord: "W.W. Grainger" söks i sin helhet.
+  const langa = bolag.flatMap((o, i) => (o.length > 1 ? [i] : []));
+  if (langa.length > 2) bolag = bolag.slice(0, langa[1] + 1);
+  const text = ord(`${kalla.titel} ${kalla.url} ${kalla.citat ?? ''}`);
+  // Listan kapar långa ord, som "Semicond". Korta måste stämma helt.
+  return text.some((_, i) => bolag.every((o, j) => (o.length > 5 ? text[i + j]?.startsWith(o) : text[i + j] === o)));
+}
+
 const klam = (v: number, [min, max]: readonly [number, number]) => Math.min(Math.max(v, min), max);
 
 /**
  * Modellen föreslår, koden avgör. Ett köp utan tes, skäl, motbevis eller källa blir aldrig av, och
  * inget köp får bli större än taken.
  */
-export function granska(b: Beslut, kandidater: Kandidat[], poster: Post[], lage: Lage, kallor: { titel: string; url: string }[], idag: string): Granskat {
+export function granska(
+  b: Beslut,
+  kandidater: Kandidat[],
+  poster: Post[],
+  lage: Lage,
+  kallor: { titel: string; url: string; citat?: string }[],
+  idag: string,
+  /** Sökningar som inte gav något. Då köps bara breda fonder. */
+  saknas: string[] = [],
+): Granskat {
   const stoppade: Granskat['stoppade'] = [];
   const agda = lage.innehav.map((i) => i.post);
   const salj = new Map<string, string>();
@@ -88,7 +119,9 @@ export function granska(b: Beslut, kandidater: Kandidat[], poster: Post[], lage:
     if (sald && dagarMellan(sald, idag) < VILA) { nej(`Såldes för mindre än ${VILA} dagar sedan.`); continue; }
     const kallista = [...new Set(k.kallor)].flatMap((n) => (kallor[n - 1] ? [kallor[n - 1]] : []));
     if (k.tes.trim().length < 40 || k.skal.filter((s) => s.trim()).length < 2 || k.fel.trim().length < 15) { nej('Motiveringen räckte inte.'); continue; }
+    if (c.typ !== 'etf' && saknas.length > 0) { nej(`Sökningen gav inget underlag: ${saknas.join(', ').toLowerCase()}.`); continue; }
     if (kallista.length === 0) { nej('Tesen saknade källa.'); continue; }
+    if (c.typ === 'aktie' && !kallista.some((x) => namnerBolaget(c.namn, x))) { nej('Ingen av källorna handlar om bolaget.'); continue; }
     if (kop.length >= HOGST_NYA) { nej(`Högst ${HOGST_NYA} köp per omgång.`); continue; }
     if (platser <= 0) { nej(`Högst ${HOGST_INNEHAV} innehav.`); continue; }
     const andel = Math.min(Math.max(k.andel, 0) / 100, TAK[c.typ], c.typ === 'krypto' ? KRYPTOTAK - krypto : 1);
@@ -99,7 +132,7 @@ export function granska(b: Beslut, kandidater: Kandidat[], poster: Post[], lage:
     platser--;
     const motiv: Motiv = {
       tes: k.tes.trim(), skal: k.skal.map((s) => s.trim()).filter(Boolean), fel: k.fel.trim(),
-      dagar: Math.round(klam(k.dagar, [1, 1000])), overtygelse: k.overtygelse, kallor: kallista,
+      dagar: Math.round(klam(k.dagar, [1, 1000])), overtygelse: k.overtygelse, kallor: kallista.map(({ titel, url }) => ({ titel, url })),
     };
     kop.push({ papper: c.id, typ: c.typ, namn: c.namn, valuta: c.valuta, belopp, stopp: klam(k.stopp, STOPP[c.typ]), motiv });
   }
@@ -157,7 +190,7 @@ SÅ TJÄNAR KONTOT PENGAR
 - Läs de avslutade affärerna. Upprepa inte ett misstag som syns där.
 
 KODEN STOPPAR
-- Köp utan tes, minst två skäl, motbevis och källa. Köp under ${MINSTA_AFFAR} dollar. Papper som redan ägs, och papper som sålts de senaste ${VILA} dagarna.
+- Köp utan tes, minst två skäl, motbevis och källa. Köp av en aktie där ingen av källorna nämner bolaget. Köp under ${MINSTA_AFFAR} dollar. Papper som redan ägs, och papper som sålts de senaste ${VILA} dagarna.
 - Mer än ${TAK.aktie * 100} % i en aktie, ${TAK.etf * 100} % i en börshandlad fond, ${TAK.krypto * 100} % i en kryptovaluta och ${KRYPTOTAK * 100} % i krypto totalt.
 - Fler än ${HOGST_NYA} köp per omgång eller ${HOGST_INNEHAV} innehav. Ingen belåning och ingen blankning.
 - Stoppet följer med uppåt. Aktier ${STOPP.aktie.join('–')} %, fonder ${STOPP.etf.join('–')} %, krypto ${STOPP.krypto.join('–')} %. Sätt det utanför normala rörelser, annars säljs du ut av brus.

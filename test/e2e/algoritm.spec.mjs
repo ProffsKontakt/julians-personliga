@@ -49,8 +49,12 @@ test('det simulerade kontot: start, beslut, köp till nästa öppning och förs�
   await expect(page.getByText('Om ordrarna krymper i nästa rapport.').first()).toBeVisible();
   await bild(page, 'algoritm');
 
+  // Utan källor i nyhetssökningen köps ingen aktie, men en försäljning går fram.
+  await request.post(`${DB}/tyst/nyheterna`);
   await page.getByRole('button', { name: 'Kör en omgång nu' }).click();
   await expect(page.getByText(/^Säljs vid nästa öppning/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/Sökningen gav inget underlag: nyheterna\./)).toBeVisible();
+  await expect(page.getByText('Sökningar som inte gav något: nyheterna.')).toBeVisible();
   await request.get(`${DB}/algoritm/${encodeURIComponent(mejl)}`);
   await page.getByRole('tab', { name: 'Pausad' }).click();
   await expect(page.getByText('Avslutade affärer')).toBeVisible();

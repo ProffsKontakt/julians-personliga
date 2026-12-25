@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { granska, kontotext } from '../lib/algoritm/beslut.ts';
+import { granska, namnerBolaget, kontotext } from '../lib/algoritm/beslut.ts';
 import { antalFor, avrakna, kontanter, kostnad, laget, MINSTA_AFFAR, resultat } from '../lib/algoritm/konto.ts';
 
 const dag = (n) => new Date(Date.UTC(2026, 0, 1 + n)).toISOString().slice(0, 10);
@@ -108,7 +108,7 @@ const kop = (id, o = {}) => ({
   id, andel: 20, stopp: 15, tes: 'Marknaden underskattar hur länge efterfrågan håller i sig efter rapporten.', skal: ['Ett skäl.', 'Ett till.'],
   fel: 'Om orderboken krymper i maj.', dagar: 90, overtygelse: 'medel', kallor: [1], ...o,
 });
-const kallor = [{ titel: 'K', url: 'https://example.com' }];
+const kallor = [{ titel: 'K', url: 'https://example.com', citat: 'Bolaget höjde prognosen. Dyrast sänkte sin.' }, { titel: 'Fed höjer räntan', url: 'https://example.com/fed', citat: 'Styrräntan höjdes.' }];
 const tomt = laget({ start: 2000, dag: dag(0) }, [], new Map(), [], ett, dag(0));
 const prova = (k, poster = [], lage = tomt) => granska({ laget: '', salj: [], kop: k, avstod: [], lardom: null }, kandidater, poster, lage, kallor, dag(9));
 
@@ -128,6 +128,29 @@ test('koden stoppar köp utan underlag och över taken', () => {
   assert.match(prova([kop('1'), kop('1')]).stoppade[0].varfor, /Ägs redan/);
   const sald = post({ status: 'stangd', kopDag: dag(1), saljDag: dag(5) });
   assert.match(prova([kop('1')], [sald]).stoppade[0].varfor, /dagar sedan/);
+});
+
+test('en aktie kräver en källa om bolaget, och utan fungerande sökning köps bara fonder', () => {
+  assert.match(prova([kop('1', { kallor: [2] })]).stoppade[0].varfor, /handlar om bolaget/);
+  const [a] = prova([kop('1', { kallor: [2, 1] })]).kop;
+  assert.deepEqual(a.motiv.kallor[0], { titel: 'Fed höjer räntan', url: 'https://example.com/fed' });
+  assert.equal(prova([kop('3', { kallor: [2] })]).kop.length, 1);
+  const utan = granska({ laget: '', salj: [], kop: [kop('1'), kop('BTC'), kop('3')], avstod: [], lardom: null }, kandidater, [], tomt, kallor, dag(9), ['Nyheterna']);
+  assert.deepEqual(utan.kop.map((k) => k.papper), ['3']);
+  assert.match(utan.stoppade[0].varfor, /inget underlag: nyheterna/);
+});
+
+test('bolaget känns igen fast listan och artikeln skriver namnet olika', () => {
+  const n = (namn, titel, url = 'https://example.com/1') => namnerBolaget(namn, { titel, url });
+  for (const [namn, titel] of [
+    ['CF Industries', 'CF Industries Holdings, Inc. Reports Q3'], ['PBF Energy A', 'PBF Energy beats'], ['TKH GROUP N.V.', 'TKH Q3 trading update'],
+    ['Taiwan Semicond Mfg Co', 'Taiwan Semiconductor profit up'], ['H&M B', 'H&M ökar'], ['K & S AG', 'K+S hebt Prognose'],
+    ['The Hershey', 'Hershey cuts'], ['Petroleo Brasileiro Petrobras SA ADR Class A share    ', 'Petróleo Brasileiro output'], ["L'Oreal", 'L’Oréal Q3'],
+  ]) assert.ok(n(namn, titel), namn);
+  assert.ok(n('CF Industries', 'Resultat', 'https://example.com/cf-industries-q3'));
+  for (const [namn, titel] of [['CF Industries', 'FOMC December: Fed Hikes'], ['PBF Energy A', 'SM Energy beats'], ['HP', 'HPE results'], ['Orion B', 'Orionid meteor']]) {
+    assert.ok(!n(namn, titel), `${namn}: ${titel}`);
+  }
 });
 
 test('modellen får aldrig se hur en kryptovaluta gått', () => {

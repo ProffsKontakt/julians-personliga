@@ -61,6 +61,8 @@ async function pappersvar(fraga, res, e, svar) {
 }
 
 export const tillJarvis = new Map();
+/** Namnen på de sökningar i algoritmen som ska svara utan en enda källa. */
+export const tysta = new Set();
 
 /** Jarvis svarar med ett belopp som inte finns och ett som delas mitt i namnet. */
 async function jarvissvar(fraga, res, e, svar) {
@@ -84,16 +86,22 @@ async function jarvissvar(fraga, res, e, svar) {
 
 export function modell(fraga, res) {
   const svar = { id: 'm', type: 'message', role: 'assistant', model: 'x', usage };
+  // Söker modellen genom egen kod följer inga källor med. Därför får det aldrig stå kvar som förval.
+  if (fraga.tools?.some((t) => t.name === 'web_search' && t.allowed_callers?.join() !== 'direct')) return void res.writeHead(400).end('{}');
   if (fraga.stream) {
     res.setHeader('content-type', 'text/event-stream');
     const e = (type, o) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...o })}\n\n`);
     const kalla = { type: 'web_search_result_location', url: 'https://example.com/a', title: 'En källa', cited_text: 'x', encrypted_index: 'y' };
     if (String(fraga.system).includes('BEDÖMNING')) return void pappersvar(fraga, res, e, svar);
     if (String(fraga.system).startsWith('Du är Jarvis')) return void jarvissvar(fraga, res, e, svar);
+    // Källan säger något om vart och ett av bolagen i frågan.
+    const sokt = JSON.stringify(fraga.messages);
+    kalla.cited_text = [...sokt.matchAll(/- id \d+ · (.*?) · /g)].map((m) => `${m[1]} växte.`).join(' ');
+    const tyst = tysta.has('nyheterna') && sokt.includes('viktigaste om\\nkryptomarknaden');
     e('message_start', { message: { ...svar, content: [], stop_reason: null } });
     e('content_block_start', { index: 0, content_block: { type: 'text', text: '', citations: [] } });
     e('content_block_delta', { index: 0, delta: { type: 'text_delta', text: UNDERLAG } });
-    e('content_block_delta', { index: 0, delta: { type: 'citations_delta', citation: kalla } });
+    if (!tyst) e('content_block_delta', { index: 0, delta: { type: 'citations_delta', citation: kalla } });
     e('content_block_stop', { index: 0 });
     e('message_delta', { delta: { stop_reason: 'end_turn' }, usage });
     e('message_stop', {});
@@ -111,7 +119,8 @@ export function modell(fraga, res) {
   if (String(fraga.system).startsWith('Du sköter ett simulerat')) {
     const fick = fraga.messages[0].content;
     const agt = fick.match(/^- id (\d+) · .* av kontot/m)?.[1];
-    const aktie = fick.match(/^- id (\d+) · .* poäng/m)[1];
+    const aktier = [...fick.matchAll(/^- id (\d+) · .* poäng/gm)].map((m) => m[1]);
+    const aktie = aktier[0];
     const kop = (id, o) => ({
       id, andel: 15, stopp: 12, tes: 'Marknaden underskattar hur länge efterfrågan håller i sig efter rapporten.', skal: ['Ordrarna växte.', 'Marginalen steg.'],
       fel: 'Om ordrarna krymper i nästa rapport.', dagar: 90, overtygelse: 'medel', kallor: [1], ...o,
@@ -119,7 +128,7 @@ export function modell(fraga, res) {
     const ut = {
       laget: 'Räntorna faller och börserna stiger.', lardom: null, avstod: [{ namn: 'Guld', varfor: 'Har redan stigit.' }],
       salj: agt ? [{ id: agt, varfor: 'Tesen har slagit in.' }] : [],
-      kop: agt ? [] : [kop(aktie), kop('384747', { andel: 50 }), kop('BTC', { kallor: [] }), kop('123456789')],
+      kop: agt ? [kop(aktier.at(-1))] : [kop(aktie), kop('384747', { andel: 50 }), kop('BTC', { kallor: [] }), kop('123456789')],
     };
     res.setHeader('content-type', 'application/json');
     return res.end(JSON.stringify({ ...svar, content: [{ type: 'text', text: JSON.stringify(ut) }], stop_reason: 'end_turn' }));

@@ -291,7 +291,7 @@ function Besluten({ omgangar, poster }: { omgangar: Omgang[]; poster: Post[] }) 
               {lardom && <p className="text-[14px] leading-relaxed text-[var(--ink-2)]"><span className="text-white">Lärdom:</span> {lardom}</p>}
               <Lista rubrik="Avstod" rader={avstod} />
               <Lista rubrik="Stoppades av reglerna" rader={stoppade} />
-              {missade.length > 0 && <p className="text-[12px] text-[var(--ink-3)]">Hann inte klart: {missade.join(', ').toLowerCase()}.</p>}
+              {missade.length > 0 && <p className="text-[12px] text-[var(--ink-3)]">Sökningar som inte gav något: {missade.join(', ').toLowerCase()}.</p>}
             </GlassCard>
           );
         })}
@@ -360,6 +360,7 @@ function Regler() {
             Högst {TAK.aktie * 100} % i en aktie, {TAK.etf * 100} % i en börshandlad fond, {TAK.krypto * 100} % i en kryptovaluta och {KRYPTOTAK * 100} % i krypto totalt.
             Minst {MINSTA_AFFAR} dollar per köp, högst {HOGST_NYA} köp per omgång och {HOGST_INNEHAV} innehav. Bara hela aktier.
           </li>
+          <li>En aktie köps bara om minst en av källorna nämner bolaget. Ger nyhets- eller bolagssökningen inga källor köps bara börshandlade fonder den omgången.</li>
           <li>Varje innehav har ett stopp som följer kursen uppåt. Öppnar kursen under stoppet säljs det till den sämre kursen.</li>
           <li>Ingen belåning, ingen blankning. Appen lägger aldrig en riktig order.</li>
           <li>Jämförelsen är en global indexfond, köpt dagen efter starten med samma avgifter. Den får med utdelningarna, det gör inte aktierna på kontot.</li>
