@@ -6,7 +6,8 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '@/lib/store';
 import { arAktiv, FLIKAR, type TronAccent } from './flikar';
-import { IconBulb, IconWarning } from './icons';
+import { IconBulb, IconJarvis, IconWarning } from './icons';
+import { useJarvis } from './jarvis/Jarvis';
 import { GlassCard } from './ui';
 
 interface ShellProps {
@@ -50,7 +51,7 @@ export default function Shell({ title, tron, egenKarna = false, children, ...pro
       <div className="relative min-w-0 flex-1">
         <App theme="ios" dark safeAreas>
           <Page className="!bg-transparent">
-            <Topprad title={title} subtitle={subtitle} right={right} karna={!egenKarna} />
+            <Topprad title={title} subtitle={subtitle} right={right} karna={!egenKarna} jarvis={!okand} />
 
             {/* Desktop: egen rubrikrad. En 34px-titel längst ut till vänster
                 medan innehållet ligger centrerat hade läst som ett fel. */}
@@ -88,7 +89,9 @@ function Topprad({
   subtitle,
   right,
   karna,
-}: Pick<ShellProps, 'title' | 'subtitle' | 'right'> & { karna: boolean }) {
+  jarvis,
+}: Pick<ShellProps, 'title' | 'subtitle' | 'right'> & { karna: boolean; jarvis: boolean }) {
+  const oppnaJarvis = useJarvis();
   const rubrik = useRef<HTMLDivElement>(null);
   const [rullad, setRullad] = useState(false);
 
@@ -113,8 +116,11 @@ function Topprad({
           >
             {title}
           </span>
-          {right && (
+          {jarvis && (
             <div className="glas tryck toppknapp pointer-events-auto flex h-11 min-w-11 items-center justify-center">
+              <button type="button" onClick={oppnaJarvis} aria-label="Fråga Jarvis" className="text-[var(--accent)]">
+                <IconJarvis className="h-6 w-6" />
+              </button>
               {right}
             </div>
           )}
@@ -180,6 +186,7 @@ function Statusrad() {
  */
 function Rail({ pathname }: { pathname: string }) {
   const { user } = useStore();
+  const oppnaJarvis = useJarvis();
   return (
     <aside className="relative z-40 hidden w-[92px] shrink-0 flex-col items-center border-r-[0.5px] border-[var(--hair)] py-7 lg:flex">
       <Link href="/" className="mb-8 block" aria-label="Hem">
@@ -226,11 +233,21 @@ function Rail({ pathname }: { pathname: string }) {
         })}
       </nav>
 
+      <button
+        type="button"
+        onClick={oppnaJarvis}
+        aria-label="Fråga Jarvis"
+        className="mt-auto flex w-full flex-col items-center gap-1.5 py-3 text-white opacity-45 transition-opacity hover:opacity-100"
+      >
+        <IconJarvis className="h-[24px] w-[24px]" />
+        <span className="text-[10px] font-semibold tracking-[0.1em] uppercase">Jarvis</span>
+      </button>
+
       <Link
         href="/tankar"
         prefetch
         aria-current={pathname === '/tankar' ? 'page' : undefined}
-        className={`mt-auto flex w-full flex-col items-center gap-1.5 py-3 transition-opacity hover:opacity-100 ${
+        className={`flex w-full flex-col items-center gap-1.5 py-3 transition-opacity hover:opacity-100 ${
           pathname === '/tankar' ? 'text-[var(--accent)]' : 'text-white opacity-45'
         }`}
       >

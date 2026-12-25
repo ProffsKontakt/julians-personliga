@@ -3,6 +3,7 @@ import { cookies, headers } from 'next/headers';
 import { connection } from 'next/server';
 import Flikrad from '@/components/Flikrad';
 import Infallning from '@/components/Infallning';
+import { JarvisProvider } from '@/components/jarvis/Jarvis';
 import Rymd from '@/components/Rymd';
 import Tryckljus from '@/components/Tryckljus';
 import { AKTIVT_BOLAG } from '@/lib/forstaBolag';
@@ -64,7 +65,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {/* Ambienten renderas av <Shell> (och av inloggningssidan), inte här:
             den måste ligga inuti det data-tron-satta trädet för att kunna
             ärva skärmens accentfärg. */}
-        <StoreProvider forsta={forsta} forstaBolag={bolag}>{children}</StoreProvider>
+        <StoreProvider forsta={forsta} forstaBolag={bolag}>
+          <JarvisProvider>{children}</JarvisProvider>
+        </StoreProvider>
         {/* Utanför sidorna: raden ska leva kvar mellan dem, annars har linsen
             ingenstans att glida ifrån. */}
         <Rymd />

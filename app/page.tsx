@@ -4,7 +4,8 @@ import { Block } from 'konsta/react';
 import Link from 'next/link';
 import { useMemo } from 'react';
 import { ColumnChart, Reactor, StackedShare, TIER_COLORS } from '@/components/charts';
-import { IconArrowRight } from '@/components/icons';
+import { IconArrowRight, IconJarvis } from '@/components/icons';
+import { useJarvis } from '@/components/jarvis/Jarvis';
 import Shell from '@/components/Shell';
 import { Snabbtanke } from '@/components/Tankar';
 import { GlassCard, Grid, RuleHeading, Siffra, StatTile } from '@/components/ui';
@@ -40,6 +41,7 @@ import { daysAgo, kr, monthLabel, monthLongLabel, num, pct, today } from '@/lib/
 export default function HomePage() {
   const { state, ready, activeCompany, valutor } = useStore();
   useKurser();
+  const oppnaJarvis = useJarvis();
   const manad = today().slice(0, 7);
 
   /* --- Företag: det aktiva bolaget ---------------------------------- */
@@ -159,6 +161,15 @@ export default function HomePage() {
                 <Mini label="Vunna" value={String(foretag.antalVunna)} />
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={oppnaJarvis}
+              className="field tryck relative flex min-h-12 items-center gap-3 !rounded-full px-4 text-left text-[15px] text-[var(--ink-2)]"
+            >
+              <IconJarvis className="h-6 w-6 shrink-0 text-[var(--accent)]" />
+              Fråga om fonderna, bolaget eller läget
+            </button>
 
             {ready && !tomt && (
               <GlassCard accent className="rapport">

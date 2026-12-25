@@ -14,6 +14,7 @@ import {
 import type { Valutor } from './kurstolk';
 import { AKTIVT_BOLAG } from './forstaBolag';
 import { glomFondsvar } from './fondsvar';
+import { lasSamtal, rensaSamtal, type Replik } from './jarvis/lager';
 import type { Papper } from './marknad/papper';
 import * as lager from './marknad/lager';
 import { summarize } from './analytics';
@@ -124,6 +125,8 @@ interface StoreValue {
   removeTanke: (id: string) => Promise<boolean>;
   /** Fonderna, aktierna och köptipsen. Läses av sidan som visar dem, inte vid start. */
   marknad: Marknad;
+  /** Samtalet med Jarvis. Läses när rutan öppnas. */
+  jarvis: Jarvissamtal;
   uploadImage: (blob: Blob) => Promise<string | undefined>;
   imageUrl: (path: string) => Promise<string | null>;
 }
@@ -145,6 +148,12 @@ export interface Marknad {
   fragor: (papper: string) => Promise<lager.Fraga[]>;
   senasteFragor: () => Promise<lager.Fragehuvud[]>;
   raderaFraga: (id: string) => Promise<void>;
+}
+
+export interface Jarvissamtal {
+  las: () => Promise<Replik[]>;
+  /** Hela samtalet. */
+  rensa: () => Promise<void>;
 }
 
 type Utfall<T> = { ok: true; value: T } | { ok: false };
@@ -416,6 +425,13 @@ export function StoreProvider({
       raderaFraga: async (id: string) => lager.raderaFraga(db(), id),
     };
   }, [uppdateraMarknad]);
+  const jarvis = useMemo<Jarvissamtal>(() => {
+    const db = () => {
+      if (!dbRef.current) throw new Error('Du är inte inloggad.');
+      return dbRef.current;
+    };
+    return { las: async () => lasSamtal(db()), rensa: async () => rensaSamtal(db()) };
+  }, []);
   const marknad = useMemo<Marknad>(() => ({ ...inlasning, ...lasningar }), [inlasning, lasningar]);
 
   // Dagens värde, till kurvan under Konton. Väntar tills nya kurser hunnit komma,
@@ -571,6 +587,7 @@ export function StoreProvider({
       },
 
       marknad,
+      jarvis,
       hubben,
       synkaHubben,
       kopplaFranHubben: async (bolag) => {
@@ -668,7 +685,7 @@ export function StoreProvider({
         return repo.receiptImageUrl(db, path);
       },
     }),
-    [state, ready, error, loadFailed, reload, user, write, activeCompany, activeCompanyId, valutor, senasteKopia, hubben, synkaHubben, marknad],
+    [state, ready, error, loadFailed, reload, user, write, activeCompany, activeCompanyId, valutor, senasteKopia, hubben, synkaHubben, marknad, jarvis],
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

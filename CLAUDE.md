@@ -377,6 +377,20 @@ tre lägen. Sidan har ingen flik; man når den från Hem och från sidoraden på
 - `Snabbtanke` på Hem ska gå att använda med ett fält och ett tryck. Lägg inget krav till där.
 - Tankarna är privata och finns bara i databasen, aldrig som exempel i repot eller testerna.
 
+### Jarvis
+
+Chatten (`components/jarvis/`, `/api/jarvis`, tabellen `samtal`) nås från toppraden, sidoraden och Hem.
+
+- **Kronor går aldrig till modellen.** `jarvisunderlag()` ger den andelar, index, procent och antal, och
+  beloppen ligger i en egen lista. Modellen skriver `{{bolag.2026-11.ordervarde}}` och `fyllI()` sätter in
+  siffran när svaret visas. Den råa texten sparas, så att även historiken är fri från kronor.
+- Kunder, säljare, tankar och egna namn på mål och kostnader skickas inte: namnen brukar innehålla belopp.
+  `test/jarvis.test.mjs` fäller ett underlag där något av det syns.
+- Servern läser datan själv genom RLS. Telefonen skickar frågan, sidan, bolaget och fondernas innehåll i andelar.
+- Den kan läsa och svara, aldrig ändra. Får den verktyg som skriver krävs ett ja per ändring.
+- `<JarvisProvider>` ligger i layouten så att ett svar överlever ett flikbyte. `Ruta` hämtas först när den öppnas.
+- `lib/modellstrom.ts` och `useStromsvar()` delas med frågorna om ett papper.
+
 ### Säkerhetsregler som inte får brytas
 
 1. **Ingen secret- eller service-nyckel i appen.** Allt går som den inloggade
