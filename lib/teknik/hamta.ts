@@ -18,8 +18,8 @@ const AKTIE: Record<Upplosning, string> = {
 };
 
 /** Direkt från källan. För den som ska spara ett värde och inte får läsa en gammal kopia. */
-export async function farskaljus(fond: boolean, id: string, u: Upplosning) {
-  const vag = fond ? `/fund-guide/chart/${id}/${u === 'dag' ? 'one_year' : 'infinity'}` : `/price-chart/stock/${id}?${AKTIE[u]}`;
+export async function farskaljus(fond: boolean, id: string, u: Upplosning, period = AKTIE[u]) {
+  const vag = fond ? `/fund-guide/chart/${id}/${u === 'dag' ? 'one_year' : 'infinity'}` : `/price-chart/stock/${id}?${period}`;
   const res = await fetch(AVANZA + vag, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
   if (!res.ok) throw new Error(`Avanza svarade ${res.status} på grafen.`);
   const svar = await res.json();
@@ -27,7 +27,16 @@ export async function farskaljus(fond: boolean, id: string, u: Upplosning) {
   return u === 'manad' ? samla(tolkaFondljus(svar), 'manad') : tolkaFondljus(svar);
 }
 
-export const avanzaljus = unstable_cache(farskaljus, ['graf-1', AVANZA], { revalidate: 10 * 60 });
+/**
+ * Dagsstaplar som räcker tillbaka till `fran`, direkt från källan. Fem år är fem gånger så mycket att hämta som
+ * ett, och det märks när det gäller flera hundra papper.
+ */
+export function dagsserie(id: string, fran: string) {
+  const dagar = (Date.now() - Date.parse(fran)) / 86_400_000;
+  return farskaljus(false, id, 'dag', `timePeriod=${dagar < 355 ? 'one_year' : dagar < 1_085 ? 'three_years' : 'five_years'}&resolution=day`);
+}
+
+export const avanzaljus = unstable_cache((fond: boolean, id: string, u: Upplosning) => farskaljus(fond, id, u), ['graf-1', AVANZA], { revalidate: 10 * 60 });
 
 export async function grafen(typ: Graftyp, id: string, u: Upplosning): Promise<Graf> {
   if (typ === 'krypto') {

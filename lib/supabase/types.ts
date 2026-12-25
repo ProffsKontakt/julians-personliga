@@ -7,6 +7,7 @@
  */
 
 import type { Omgangsinnehall } from '../algoritm/beslut';
+import type { Breddrad, Breddutfall } from '../algoritm/bredd';
 import type { Motiv, Post } from '../algoritm/konto';
 import type { Affarsfacit, Skal } from '../algoritm/larande';
 import type { Forslag } from '../jarvis/forslag';
@@ -289,6 +290,21 @@ export type AlgoritmbetygRow = {
   utfall_84: number | null;
 }
 
+export type AlgoritmbreddRow = {
+  id: string;
+  user_id: string;
+  dag: string;
+  skapad: string;
+  status: 'kor' | 'klar' | 'fel';
+  kors_sedan: string;
+  modell: string | null;
+  kostnad: number;
+  rader: Breddrad[] | null;
+  utfall_7: Breddutfall | null;
+  utfall_28: Breddutfall | null;
+  utfall_84: Breddutfall | null;
+}
+
 export type AlgoritmfacitRow = {
   id: string;
   user_id: string;
@@ -485,6 +501,7 @@ export type Database = {
       algoritmposter: Table<AlgoritmpostRow>;
       algoritmbetyg: Table<AlgoritmbetygRow>;
       algoritmfacit: Table<AlgoritmfacitRow>;
+      algoritmbredd: Table<AlgoritmbreddRow>;
       exercises: Table<ExerciseRow>;
       programs: Table<ProgramRow>;
       workouts: Table<WorkoutRow, WorkoutRels>;
@@ -524,6 +541,7 @@ export type Database = {
         Args: { p_omgang: Record<string, unknown>; p_kop: Record<string, unknown>[]; p_salj: Record<string, unknown>[]; p_dag: string; p_betyg: Record<string, unknown>[]; p_facit: Record<string, unknown>[] };
         Returns: string;
       };
+      ta_algoritmbredd: { Args: { p_dag: string; p_auto: boolean }; Returns: string | null };
       mat_algoritmbetyg: { Args: { p_rader: Record<string, unknown>[] }; Returns: number };
       facitveckor: { Args: Record<never, never>; Returns: string[] };
       poangens_facit: {

@@ -3,7 +3,8 @@ import test from 'node:test';
 import { affarsfacit, attStamma, betygen, granska, SYSTEM } from '../lib/algoritm/beslut.ts';
 import { TAK } from '../lib/algoritm/konto.ts';
 import { aktietaket, borsdag, kraven, larandet, larandetext, matUtfall, mogna, motIndex, omdome, rangsamband } from '../lib/algoritm/larande.ts';
-import { lott, REGLER, skuggkonto, skuggorna, skuggpapper } from '../lib/algoritm/skuggor.ts';
+import { lott } from '../lib/algoritm/lott.ts';
+import { REGLER, skuggkonto, skuggorna, skuggpapper } from '../lib/algoritm/skuggor.ts';
 
 const NOLL = Date.UTC(2027, 0, 4);
 const dag = (n) => new Date(NOLL + n * 86_400_000).toISOString().slice(0, 10);
@@ -77,17 +78,21 @@ test('skuggkontot köper efter betyget, håller sina dagar och betalar avgift', 
   const kurser = new Map([['1', serie(0.5)], ['2', serie(-0.5)], ['3', serie(0)]]);
   const rader = Array.from({ length: 12 }, (_, n) =>
     [['1', 70, 10], ['2', 30, 90], ['3', 40, 50]].map(([papper, sannolikhet, poang]) => betyg({ omgang: `o${n}`, dag: dag(n * 7), papper, sannolikhet, poang }))).flat();
-  const [lugn, snabb, poang, slump] = skuggorna(rader, kurser, serie(0), ett, dag(90));
+  const u = { bred: rader, djup: rader };
+  const [djup, lugn, snabb, poang, slump] = skuggorna(u, kurser, serie(0), ett, dag(90));
+  assert.deepEqual({ ...djup, id: '' }, { ...lugn, id: '' });
   assert.ok(lugn.utveckling > 0 && poang.utveckling < lugn.utveckling);
   assert.equal(lugn.index, -0.6);
   assert.ok(snabb.avslutade >= 1);
-  assert.equal(slump.id, 'slump');
+  assert.equal(slump.id, 'bred-slump');
   // Samma svar varje gång, och framtida kurser ändrar inget.
   const kapade = new Map([...kurser].map(([k, l]) => [k, l.filter((x) => x.t <= NOLL + 90 * 86_400_000)]));
-  assert.deepEqual(skuggorna(rader, kapade, serie(0), ett, dag(90)), [lugn, snabb, poang, slump]);
-  assert.equal(skuggorna(rader, new Map([['1', serie(0)]]), serie(0), ett, dag(90)), null);
-  assert.equal(skuggorna([], new Map(), [], ett, dag(1)), null);
-  assert.deepEqual(skuggpapper(rader).sort(), ['1', '2', '3']);
+  assert.deepEqual(skuggorna(u, kapade, serie(0), ett, dag(90)), [djup, lugn, snabb, poang, slump]);
+  // Varje konto handlar på sina egna betyg.
+  assert.deepEqual(skuggorna({ bred: rader, djup: [] }, kurser, serie(0), ett, dag(90)).map((k) => k.id), ['bred-lugn', 'bred-snabb', 'bred-poang', 'bred-slump']);
+  assert.equal(skuggorna(u, new Map([['1', serie(0)]]), serie(0), ett, dag(90)), null);
+  assert.equal(skuggorna({ bred: [], djup: [] }, new Map(), [], ett, dag(1)), null);
+  assert.deepEqual(skuggpapper(u).sort(), ['1', '2', '3']);
 });
 
 test('lotten är jämn och beror inte på id:ts sista siffra', () => {
@@ -97,12 +102,13 @@ test('lotten är jämn och beror inte på id:ts sista siffra', () => {
 });
 
 test('ett år med en omgång per börsdag räknas på några sekunder', () => {
-  const papper = Array.from({ length: 60 }, (_, i) => String(i));
+  const papper = Array.from({ length: 300 }, (_, i) => String(i));
   const kurser = new Map(papper.map((p, i) => [p, serie((i % 7) / 20 - 0.1, 400)]));
-  const rader = Array.from({ length: 250 }, (_, n) => Array.from({ length: 24 }, (_, i) => betyg({ omgang: `o${n}`, dag: dag(n), papper: papper[(n + i) % 60], sannolikhet: 30 + ((i * 13 + n) % 50) }))).flat();
+  const rader = Array.from({ length: 250 }, (_, n) => papper.map((p, i) => betyg({ omgang: `o${n}`, dag: dag(n), papper: p, sannolikhet: 30 + ((i * 13 + n) % 50), poang: (i * 7) % 100 }))).flat();
   const t = performance.now();
-  assert.ok(skuggkonto(REGLER[1], rader, kurser, serie(0, 400), ett, dag(260)).avslutade > 50);
-  skuggorna(rader, kurser, serie(0, 400), ett, dag(260));
+  assert.ok(skuggkonto(REGLER[2], rader, kurser, serie(0, 400), ett, dag(260)).avslutade > 50);
+  skuggorna({ bred: rader, djup: rader.filter((_, i) => i % 12 === 0) }, kurser, serie(0, 400), ett, dag(260));
+  larandet(rader.map((b, i) => ({ ...b, utfall: { 7: i % 9, 28: i % 11, 84: i % 13 } })), 20);
   assert.ok(performance.now() - t < 15_000, `${performance.now() - t} ms`);
 });
 
@@ -143,9 +149,9 @@ test('kraven: inget är uppfyllt av sig självt', () => {
   assert.ok(tomt.every((k) => !k.klart));
   const sk = (id, utveckling) => ({ id, utveckling, index: 5, fall: 0, innehav: 0, avslutade: 120, vinster: 1 });
   const bra = larandet(Array.from({ length: 7 }, (_, n) => omgang(n, (s, j) => s + ((j * 7 + n) % 5))).flat());
-  const allt = kraven(bra, [sk('modell-lugn', 20), sk('modell-snabb', 1), sk('poang', 8), sk('slump', 4)], { utveckling: 12, index: 10, indexFall: -14, avslutade: 30 });
+  const allt = kraven(bra, [sk('modell-lugn', 20), sk('bred-snabb', 1), sk('bred-poang', 8), sk('bred-slump', 4)], { utveckling: 12, index: 10, indexFall: -14, avslutade: 30 });
   assert.ok(allt.every((k) => k.klart), JSON.stringify(allt));
-  assert.ok(!kraven(bra, [sk('modell-lugn', 7), sk('poang', 8), sk('slump', 4)], { utveckling: 12, index: 10, indexFall: -14, avslutade: 30 })[3].klart);
+  assert.ok(!kraven(bra, [sk('modell-lugn', 7), sk('bred-poang', 8), sk('bred-slump', 4)], { utveckling: 12, index: 10, indexFall: -14, avslutade: 30 })[3].klart);
 });
 
 test('börsdagar: helger, nyårsdagen, juldagen och långfredagen är stängda', () => {

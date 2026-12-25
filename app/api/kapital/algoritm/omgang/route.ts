@@ -1,4 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { gaVidare, ordnade } from '@/lib/algoritm/bredd';
+import { dagensBredd } from '@/lib/algoritm/breddhamta';
 import { affarsfacit, attStamma, BeslutSchema, betygen, granska, kontotext, kortCitat, stamtext, SYSTEM, turochretur, VERSION, type Kandidat } from '@/lib/algoritm/beslut';
 import { dagsljus, KORTID, lasAlgoritmen } from '@/lib/algoritm/hamta';
 import type { Post, Valuta } from '@/lib/algoritm/konto';
@@ -46,6 +48,11 @@ export async function POST(request: Request) {
     if (error) throw new Error('Databasen svarade inte. Försök igen om en stund.');
     if (!konto || (auto && konto.pausad)) return Response.json({ kord: false });
 
+    // Aktierna väljs ur den breda granskningen. Pågår den går det inte att välja än.
+    if ((await dagensBredd(db, today(), KORTID)).pagar) {
+      return Response.json({ error: 'pagar', message: 'Den breda granskningen pågår. Försök igen om ett par minuter.' }, { status: 409 });
+    }
+
     // Den som får raden kör. En automatisk omgång som misslyckats provas inte igen förrän nästa dag.
     const senast = today(new Date(Date.now() - (auto ? konto.takt : 1) * DYGN));
     const lasFore = new Date(Date.now() - (auto ? 20 * 3_600_000 : KORTID)).toISOString();
@@ -74,16 +81,25 @@ export async function POST(request: Request) {
   }
 }
 
+/** Reserven när den breda granskningen saknas: drygt hälften på poäng, resten på styrka i kursen. */
+function utanBredd(mojliga: Papper[]): Papper[] {
+  const basta = kortlista(mojliga, 2, 14);
+  const starka = mojliga
+    .filter((p) => p.poang! >= 50 && p.tal.m3 > 0 && !basta.includes(p))
+    .sort((a, b) => b.tal.m3 + (b.tal.ar1 ?? 0) / 4 - (a.tal.m3 + (a.tal.ar1 ?? 0) / 4));
+  return [...basta, ...kortlista(starka.map((p, i) => ({ ...p, poang: 1000 - i })), 2, 10).map((p) => starka.find((s) => s.id === p.id)!)];
+}
+
 async function omgang(db: Db, anthropic: Anthropic): Promise<object> {
   const start = Date.now();
   const kvar = () => BUDGET - (Date.now() - start);
   const idag = today();
   const fran = today(new Date(start - 90 * DYGN));
 
-  const [nu, lista] = await Promise.all([
-    lasAlgoritmen(db),
-    db.from('marknad').select('*').eq('slag', 'aktie').in('valuta', VALUTOR).not('poang', 'is', null).order('poang', { ascending: false }).order('id').limit(900),
-  ]);
+  const [nu, { rader: bredd }] = await Promise.all([lasAlgoritmen(db), dagensBredd(db, idag, KORTID)]);
+  // Hundra räcker även när många faller på branschtaket eller på priset.
+  const marknaden = db.from('marknad').select('*').eq('slag', 'aktie').in('valuta', VALUTOR).not('poang', 'is', null);
+  const lista = await (bredd ? marknaden.in('id', ordnade(bredd).slice(0, 100).map((r) => r[0])) : marknaden.order('poang', { ascending: false }).order('id').limit(900));
   if (!nu) throw new Error('Kontot är inte startat.');
   if (lista.error) throw new Error('Databasen svarade inte. Försök igen om en stund.');
   if (lista.data.length === 0) throw new ForLangTid('Aktierna är inte inlästa än. Öppna Köptips och vänta tills listan är klar.');
@@ -96,13 +112,9 @@ async function omgang(db: Db, anthropic: Anthropic): Promise<object> {
   const stammas = attStamma(nu.poster, facit, idag);
 
   const pris = (p: Papper) => p.kurs * nu.vaxel(p.valuta as Valuta, idag);
-  // En aktie som är dyrare än taket går inte att köpa. Hälften väljs på poäng, resten på styrka i kursen.
-  const mojliga = (lista.data as Papper[]).filter((p) => pris(p) <= tak.tak * nu.lage.varde * 0.95);
-  const basta = kortlista(mojliga, 2, 14);
-  const starka = mojliga
-    .filter((p) => p.poang! >= 50 && p.tal.m3 > 0 && !basta.includes(p))
-    .sort((a, b) => b.tal.m3 + (b.tal.ar1 ?? 0) / 4 - (a.tal.m3 + (a.tal.ar1 ?? 0) / 4));
-  const aktier = [...basta, ...kortlista(starka.map((p, i) => ({ ...p, poang: 1000 - i })), 2, 10).map((p) => starka.find((s) => s.id === p.id)!)];
+  // En aktie som är dyrare än taket går inte att köpa.
+  const ryms = (p: Papper) => pris(p) <= tak.tak * nu.lage.varde * 0.95;
+  const aktier = bredd ? gaVidare(bredd, lista.data as Papper[], ryms) : utanBredd((lista.data as Papper[]).filter(ryms));
 
   const agda = nu.lage.innehav.map((i) => i.post).filter((p) => p.typ !== 'krypto');
   const attLasa = [
@@ -189,7 +201,7 @@ ${larandetext(larande, facit.slice(-8).map((f) => f.lardom))}
 Högst ${tak.tak * 100} % av kontot i en aktie. ${tak.varfor}
 ${stammas.length ? `\n# Att stämma av\n${stamtext(stammas, mot)}\n` : ''}
 # Aktier att välja mellan
-Poängen är bolagets plats bland sina likar, 0 till 100.
+${bredd ? `De stod högst när en enklare modell betygsatte ${bredd.length} aktier på siffror och rubriker. Det är skälet till att de står här, inte ett skäl att köpa.\n` : ''}Poängen är bolagets plats bland sina likar, 0 till 100.
 ${aktierader}
 
 # Börshandlade fonder, köp och sälj kostar ${turochretur('etf', 'EUR')}
@@ -213,7 +225,7 @@ ${kallor.map((k, i) => `[${i + 1}] ${k.titel}${citat[i] ? `\n  Källans ord: ${k
   const { error } = await db.rpc('skriv_algoritmomgang', {
     p_omgang: {
       version: VERSION, modell: BESLUT, underlag, kostnad: Math.round(kostnad * 10_000) / 10_000,
-      innehall: { laget: svar.laget, lardom: svar.lardom, avstod: svar.avstod.slice(0, 4), stoppade, kallor, missade, kostnader, aktietak: tak, utanBetyg: satta.utan },
+      innehall: { laget: svar.laget, lardom: svar.lardom, avstod: svar.avstod.slice(0, 4), stoppade, kallor, missade, kostnader, aktietak: tak, utanBetyg: satta.utan, bredd: bredd?.length ?? null },
     },
     p_kop: kop,
     p_salj: salj,
@@ -222,6 +234,6 @@ ${kallor.map((k, i) => `[${i + 1}] ${k.titel}${citat[i] ? `\n  Källans ord: ${k
     p_facit: stamda.map(({ motIndex: mot_index, ...f }) => ({ ...f, mot_index })),
   });
   if (error) throw new Error(`Omgången gick inte att spara: ${error.message}`);
-  console.info('algoritm', { kop: kop.length, salj: salj.length, stoppade: stoppade.length, betyg: satta.rader.length, facit: stamda.length, missade, kostnad, steg: JSON.stringify(kostnader), sekunder: Math.round((Date.now() - start) / 1000) });
+  console.info('algoritm', { kop: kop.length, salj: salj.length, stoppade: stoppade.length, betyg: satta.rader.length, bredd: bredd?.length ?? null, facit: stamda.length, missade, kostnad, steg: JSON.stringify(kostnader), sekunder: Math.round((Date.now() - start) / 1000) });
   return { kord: true, kop: kop.length, salj: salj.length };
 }

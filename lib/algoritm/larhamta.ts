@@ -3,23 +3,25 @@ import { unstable_cache } from 'next/cache';
 import { iTur } from '../marknad/hamta';
 import { alla, type Db } from '../repo';
 import type { AlgoritmbetygRow } from '../supabase/types';
-import { farskaljus } from '../teknik/hamta';
+import { dagsserie } from '../teknik/hamta';
 import type { Ljus } from '../teknik/verktyg.ts';
 import { today } from '../utils';
+import { ordnade, snittet, somBetyg, type Bredd } from './bredd.ts';
+import { lasBredden } from './breddhamta';
 import { INDEX } from './utbud.ts';
-import { aktietaket, kraven, larandet, matUtfall, mogna, type Affarsfacit, type Betyg, type Krav, type Larande } from './larande.ts';
+import { aktietaket, kraven, larandet, matUtfall, mogna, TOPP, type Affarsfacit, type Betyg, type Krav, type Larande } from './larande.ts';
 import { resultat, type Post, type Vaxel } from './konto.ts';
 import { skuggorna, skuggpapper, type Skugga } from './skuggor.ts';
 import type { Algoritmsvar } from './hamta';
 
 const SAMTIDIGT = 10;
-const FORST = Date.parse('2026-12-01');
+const FORST = '2026-12-01';
 const nr = (v: number | null) => (v === null ? null : Number(v));
 
 /** Skuggkontona räknas om varje gång, så en kurs som är några timmar gammal rättar sig själv. */
 const kortaljus = unstable_cache(
-  async (id: string) => (await farskaljus(false, id, 'dag')).filter((x) => x.t >= FORST),
-  ['algoritm-kort-1', process.env.AVANZA_URL ?? ''],
+  async (id: string) => (await dagsserie(id, FORST)).filter((x) => x.t >= Date.parse(FORST)),
+  ['algoritm-kort-2', process.env.AVANZA_URL ?? ''],
   { revalidate: 3 * 3600 },
 );
 
@@ -47,7 +49,7 @@ async function mat(db: Db, rader: Betyg[], vaxel: Vaxel): Promise<Betyg[]> {
   const idag = today();
   const nu = rader.filter((b) => mogna(b, idag).length > 0);
   if (nu.length === 0) return rader;
-  const hamta = (id: string) => farskaljus(false, id, 'dag').catch((): Ljus[] => []);
+  const hamta = (id: string) => dagsserie(id, nu[0].dag).catch((): Ljus[] => []);
   const [index, ljus] = await Promise.all([
     hamta(INDEX),
     iTur([...new Set(nu.map((b) => b.papper))], async (id) => [id, await hamta(id)] as const, SAMTIDIGT),
@@ -79,16 +81,42 @@ export interface Larsvar {
   senaste: { dag: string; rader: Pick<Betyg, 'papper' | 'namn' | 'sannolikhet' | 'skal'>[] } | null;
   antal: number;
   forsta: string | null;
+  /** Den breda granskningen. `null` innan den första är gjord. */
+  bredd: {
+    larande: Larande;
+    antal: number;
+    forsta: string;
+    senaste: { dag: string; antal: number; rader: { papper: string; namn: string; snitt: number; lagst: number; hogst: number }[] };
+  } | null;
+}
+
+const VISAS = 20;
+async function breddsvaret(db: Db, alla: Bredd[], betygen: Betyg[]): Promise<Larsvar['bredd']> {
+  const sist = alla.at(-1);
+  if (!sist) return null;
+  const topp = ordnade(sist.rader).slice(0, VISAS);
+  const { data } = await db.from('marknad').select('id, namn').in('id', topp.map((r) => r[0]));
+  const namn = new Map((data ?? []).map((r) => [r.id, r.namn]));
+  return {
+    larande: larandet(betygen, TOPP.bred),
+    antal: betygen.length,
+    forsta: alla[0].dag,
+    senaste: {
+      dag: sist.dag, antal: sist.rader.length,
+      rader: topp.map(([papper, , b]) => ({ papper, namn: namn.get(papper) ?? `Aktie ${papper}`, snitt: snittet(b), lagst: Math.min(...b), hogst: Math.max(...b) })),
+    },
+  };
 }
 
 export async function larsvaret(db: Db, nu: Algoritmsvar & { vaxel: Vaxel }): Promise<Larsvar> {
-  const { betyg: rader, facit } = await lasLarandet(db, nu.vaxel);
-  const papper = skuggpapper(rader);
+  const [{ betyg: rader, facit }, bredden] = await Promise.all([lasLarandet(db, nu.vaxel), lasBredden(db)]);
+  const underlag = { djup: rader, bred: somBetyg(bredden) };
+  const papper = skuggpapper(underlag);
   const [index, ljus] = await Promise.all([
     papper.length ? kortaljus(INDEX) : [],
     iTur(papper, async (id) => [id, await kortaljus(id).catch((): Ljus[] => [])] as const, SAMTIDIGT),
   ]);
-  const skuggor = skuggorna(rader, new Map(ljus), index, nu.vaxel, today());
+  const skuggor = skuggorna(underlag, new Map(ljus), index, nu.vaxel, today());
   const larande = larandet(rader);
   const poster = new Map<string, Post>(nu.poster.map((p) => [p.id, p]));
   const sist = rader.at(-1);
@@ -117,5 +145,6 @@ export async function larsvaret(db: Db, nu: Algoritmsvar & { vaxel: Vaxel }): Pr
       : null,
     antal: rader.length,
     forsta: rader[0]?.dag ?? null,
+    bredd: await breddsvaret(db, bredden, underlag.bred),
   };
 }

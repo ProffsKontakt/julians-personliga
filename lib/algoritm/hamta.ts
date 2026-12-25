@@ -62,7 +62,7 @@ export interface Algoritmsvar {
   lage: Lage;
   poster: Post[];
   omgangar: Omgang[];
-  /** Vad alla omgångar kostat hos modellens leverantör, i dollar. */
+  /** Vad alla omgångar och breda granskningar kostat hos modellens leverantör, i dollar. */
   driftkostnad: number;
 }
 
@@ -78,12 +78,13 @@ const fel = (error: { message: string } | null, vad: string) => {
  * affär till fel pris.
  */
 export async function lasAlgoritmen(db: Db): Promise<(Algoritmsvar & { kurser: Map<string, Ljus[]>; vaxel: Vaxel }) | null> {
-  const [k, p, o] = await Promise.all([
+  const [k, p, o, b] = await Promise.all([
     db.from('algoritmkonton').select('*').maybeSingle(),
     db.from('algoritmposter').select('*').order('skapad').order('id').limit(1000),
     db.from('algoritmomgangar').select('id, skapad, version, kostnad, innehall').order('skapad', { ascending: false }).order('id').limit(400),
+    db.from('algoritmbredd').select('dag, status, kors_sedan, kostnad').order('dag', { ascending: false }).limit(400),
   ]);
-  fel(k.error ?? p.error ?? o.error, 'Kontot gick inte att läsa');
+  fel(k.error ?? p.error ?? o.error ?? b.error, 'Kontot gick inte att läsa');
   if (!k.data) return null;
   const konto = k.data;
   const start = Number(konto.start);
@@ -125,12 +126,12 @@ export async function lasAlgoritmen(db: Db): Promise<(Algoritmsvar & { kurser: M
   return {
     konto: {
       start, dag, takt: konto.takt, pausad: konto.pausad, senaste: konto.senaste,
-      kor: !!konto.kors_sedan && Date.now() - Date.parse(konto.kors_sedan) < KORTID,
+      kor: [konto.kors_sedan, ...(b.data ?? []).filter((r) => r.status === 'kor').map((r) => r.kors_sedan)].some((t) => !!t && Date.now() - Date.parse(t) < KORTID),
     },
     lage: laget({ start, dag }, poster, kurser, index, vaxel, idag),
     poster,
     omgangar: (o.data ?? []).map((r) => ({ ...r, kostnad: Number(r.kostnad) })),
-    driftkostnad: (o.data ?? []).reduce((a, r) => a + Number(r.kostnad), 0),
+    driftkostnad: [...(o.data ?? []), ...(b.data ?? [])].reduce((a, r) => a + Number(r.kostnad), 0),
     kurser,
     vaxel,
   };

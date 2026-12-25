@@ -7,7 +7,7 @@ import { SKAL, type Affarsfacit, type Betyg } from './larande.ts';
 import type { Steg } from '../modellpris.ts';
 
 /** Höjs när reglerna eller instruktionen ändras, så att utfallet går att dela upp efteråt. */
-export const VERSION = 4;
+export const VERSION = 5;
 
 const Kop = z.object({
   id: z.string().describe('Id:t från kandidatlistan, exakt.'),
@@ -64,6 +64,8 @@ export interface Omgangsinnehall {
   aktietak?: { tak: number; varfor: string };
   /** Aktier som modellen hoppade över när den satte betyg. */
   utanBetyg?: string[];
+  /** Hur många aktier listan valdes ur, eller `null` när den breda granskningen saknades. Saknas före version 5. */
+  bredd?: number | null;
 }
 
 export interface Kandidat {
